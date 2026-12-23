@@ -17,6 +17,8 @@
   that `package.json` does not declare: an app could not load it. Add the
   dependency, or pass `copyKit: false`. It only warns about an optional peer,
   about an import that is only in a `.d.ts` file, and in a `private` package.
+- **Rebuild your design system** (#597), so that layout props work for an app
+  that imports your `css/tokens` and `css/<component>` files.
 - **`@sigx/cli` is a peer dependency** (#596). List it in your project, as the
   README says. npm and pnpm install it when it is missing.
 - `dist/zero-kit/` belongs to the build now. Rename a folder of that name in your
@@ -29,6 +31,14 @@
   into `dist/zero-kit/`, with the licence, and points their imports there.
   Nothing is bundled and the kit has no new dependency. Skipped when the package
   lists the kit under `dependencies` or as a required peer.
+
+### Fixed
+
+- **`css/tokens.css` includes the layout step table (#597).** `layoutCss(tokens)`
+  went into `css/index.css` alone, so layout props did nothing with
+  per-component imports. The other entries of a design system's `css` stay in
+  `index.css`. `CompiledDesignSystem` gains `layoutTableCss`; `tokensCss` and the
+  manifest's `tokens.properties` are unchanged.
 
 ### Changed
 

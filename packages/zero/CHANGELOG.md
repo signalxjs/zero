@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **Layout props work with per-component CSS imports (#597).** With
+  `/css/tokens` and `/css/stack` instead of the full stylesheet,
+  `<Row gap="md">` had no gap and `<Grid cols={2}>` had one column: the rules
+  that give the props their values were in the full stylesheet only. They are
+  now in each design system's `/css/tokens` too, which grows by about 2 kB
+  gzipped. No import changes.
+
+- **A design system made with `@sigx/create-zero-ds` works in an app without
+  `@sigx/zero-kit` (#591).** Its main entry and `/design-system` imported the
+  kit, which the generated `package.json` listed only as a dev dependency. The
+  build now copies the helpers it uses, and the kit is an optional peer. For a
+  design system you made earlier, see "Upgrading" in the kit's changelog.
+
 ### Added
 
 - **The form prop types and `settleHiddenSelect` are exported (#595).** An
@@ -10,14 +25,6 @@
   (the first four with `WithDisabled`) and `WithModelModifiers` are on
   `@sigx/zero/contract`; `settleHiddenSelect` is on `@sigx/zero/behaviors`. Both
   are on the package root too.
-
-### Fixed
-
-- **A design system made with `@sigx/create-zero-ds` works in an app without
-  `@sigx/zero-kit` (#591).** Its main entry and `/design-system` imported the
-  kit, which the generated `package.json` listed only as a dev dependency. The
-  build now copies the helpers it uses, and the kit is an optional peer. For a
-  design system you made earlier, see "Upgrading" in the kit's changelog.
 
 ## [0.18.0] - 2026-12-23
 
