@@ -123,7 +123,7 @@ pnpm test:types    # compile-time type tests (zero's ZeroVocabulary seam), 7 iso
 pnpm lint          # oxlint packages
 pnpm lint:fix
 pnpm verify:catalog  # catalog: usage check for @sigx core deps
-pnpm verify:pack   # publish dry-run
+pnpm verify:pack   # packs every published package, uses them from a scratch app, and imports each one alone in plain Node
 pnpm --filter @sigx/zero-kit gen:css-properties  # regenerate the CSS property list from the pinned @webref/css (a test fails when it is stale)
 ```
 
@@ -527,7 +527,10 @@ slides, is fine).
   scaffolding belongs to a `create-*` package — and `eject` remains open,
   #11), and the design-system generation agent skill, and the JSON schemas
   for manifest/tokens/recipes (shipped in `schemas/`, referenced by
-  `manifest.json`). devDependency of DS packages; never a runtime dependency.
+  `manifest.json`). devDependency of DS packages, and an optional peer for
+  whoever extends one; never a runtime dependency. A skin's build copies the
+  `/define` helpers and types it uses into its own `dist`
+  (`scripts/bundle-skin.mjs`, #589), so an app installs a skin without the kit.
   It ships no binary of its own — commands are discovered by `@sigx/cli`
   through the `"sigx-cli"` field in its package.json.
 - `packages/zero-basic` → `@sigx/zero-basic` — neutral starter design system

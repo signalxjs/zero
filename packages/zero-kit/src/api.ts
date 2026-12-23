@@ -20,7 +20,7 @@ import type { ManifestComponent } from './contract.js';
 import { DOMAIN_FLAG_PREFIX, RESERVED_AXES, TOKEN_KEY_PATTERN, VARIANT_AXES, carrierPart, resolveRoles, resolveSizes } from './contract.js';
 import type { RolesDecl } from './tokens.js';
 import type { CompiledComponentAxes } from './design-system.js';
-import type { ValidationIssue } from './resolve/validate.js';
+import type { ValidationIssue } from './resolve/issue.js';
 
 /** How one zero axis surfaces on the vendor-named component module. */
 export interface AxisApi {
