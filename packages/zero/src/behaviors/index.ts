@@ -55,7 +55,7 @@ export type { CaretPoint, TextAnchor } from './caret-anchor.js';
 export { useFieldContext, provideFieldContext, useFieldsetContext, provideFieldsetContext } from './field.js';
 export type { FieldContext, FieldsetContext, FieldValidity, FieldValidityReport, ValidatableElement, ValidityKey } from './field.js';
 
-export { createFormControl } from './form-control.js';
+export { createFormControl, settleHiddenSelect } from './form-control.js';
 export type { FormControl, FormControlOptions, FormControlProps, FormControlFlags } from './form-control.js';
 export { onFormReset } from './form-reset.js';
 export type { FormOwned } from './form-reset.js';

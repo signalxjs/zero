@@ -7,6 +7,14 @@
  * byte-for-byte as before (the four-design-system playground depends on it).
  */
 import type {
+    WithName,
+    WithForm,
+    WithDisabled,
+    WithInvalid,
+    WithRequired,
+    WithReadonly,
+    WithFormControl,
+    WithModelModifiers,
     AxesFor,
     ColorValue,
     ModsFor,
@@ -22,6 +30,15 @@ import type {
     StackRootProps,
 } from '@sigx/zero';
 import type { Equal, MustBeTrue } from '../assert.js';
+
+// The prop fragments of a form control are public (#595), so an ecosystem
+// control declares the same props zero's own do.
+const formProps: WithFormControl & WithReadonly & WithModelModifiers = {
+    name: 'pin', form: 'checkout', disabled: false, invalid: false, required: true, readonly: false,
+    modelModifiers: { trim: true },
+};
+export type _formControl = MustBeTrue<Equal<WithFormControl, WithName & WithForm & WithDisabled & WithInvalid & WithRequired>>;
+export { formProps };
 
 // The scoped forms ARE the open unions — not merely compatible, identical.
 export type _colorIsOpen = MustBeTrue<Equal<ColorValueFor<'button'>, ColorValue>>;

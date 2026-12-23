@@ -95,6 +95,13 @@ export {
 export type {
     WithClass,
     WithDisabled,
+    WithName,
+    WithForm,
+    WithInvalid,
+    WithRequired,
+    WithReadonly,
+    WithFormControl,
+    WithModelModifiers,
     WithColor,
     WithSize,
     WithVariant,

@@ -19,6 +19,8 @@
   about an import that is only in a `.d.ts` file, and in a `private` package.
 - **Rebuild your design system** (#597), so that layout props work for an app
   that imports your `css/tokens` and `css/<component>` files.
+- **`@sigx/cli` is a peer dependency** (#596). List it in your project, as the
+  README says. npm and pnpm install it when it is missing.
 - `dist/zero-kit/` belongs to the build now. Rename a folder of that name in your
   sources.
 
@@ -37,6 +39,13 @@
   per-component imports. The other entries of a design system's `css` stay in
   `index.css`. `CompiledDesignSystem` gains `layoutTableCss`; `tokensCss` and the
   manifest's `tokens.properties` are unchanged.
+
+### Changed
+
+- **The kit no longer brings its own `@sigx/cli` (#596).** It depended on
+  `^0.12.0`, so a project on a newer cli got a second copy. It is a peer
+  dependency now, `>=0.12.0`, so the kit uses the project's copy. Projects from
+  `@sigx/create-zero-ds` start on `^0.15.0`.
 
 ## [0.18.0] - 2026-12-23
 

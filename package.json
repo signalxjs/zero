@@ -30,7 +30,7 @@
         "size": "size-limit"
     },
     "devDependencies": {
-        "@sigx/cli": "^0.12.0",
+        "@sigx/cli": "^0.15.0",
         "@size-limit/preset-small-lib": "^12.1.0",
         "@types/node": "^26.6.12",
         "@vitest/coverage-v8": "^4.1.12",

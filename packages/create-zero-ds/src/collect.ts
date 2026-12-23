@@ -62,7 +62,7 @@ export async function collectTemplates(
     if (kit.version !== basic.version) {
         throw new Error(`[create-zero-ds] lockstep broken: zero-kit ${kit.version} vs zero-basic ${basic.version}`);
     }
-    const sigxCli = kit.dependencies?.['@sigx/cli'];
+    const sigxCli = kit.devDependencies?.['@sigx/cli'];
     const typescript = root.devDependencies?.typescript;
     if (!sigxCli || !typescript) {
         throw new Error('[create-zero-ds] could not read the @sigx/cli or typescript range from the workspace');

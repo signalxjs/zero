@@ -33,6 +33,15 @@
   build now copies the helpers it uses, and the kit is an optional peer. For a
   design system you made earlier, see "Upgrading" in the kit's changelog.
 
+### Added
+
+- **The form prop types and `settleHiddenSelect` are exported (#595).** An
+  earlier changelog named them, but no entry point had them. `WithName`,
+  `WithForm`, `WithInvalid`, `WithRequired`, `WithReadonly`, `WithFormControl`
+  (the first four with `WithDisabled`) and `WithModelModifiers` are on
+  `@sigx/zero/contract`; `settleHiddenSelect` is on `@sigx/zero/behaviors`. Both
+  are on the package root too.
+
 ## [0.18.0] - 2026-12-23
 
 ### Upgrading

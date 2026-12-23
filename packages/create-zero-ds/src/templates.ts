@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 export interface Versions {
     /** The lockstep version of `@sigx/zero`, `@sigx/zero-kit` and `@sigx/zero-basic`. */
     version: string;
-    /** The `@sigx/cli` range zero-kit itself depends on. */
+    /** The `@sigx/cli` range zero-kit is built and tested with. */
     sigxCli: string;
     /** The TypeScript range the workspace builds with. */
     typescript: string;
