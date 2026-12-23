@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **`Grid`'s `justify` takes `start`, `center` and `end` only (#598).** A Grid
+  places each item in its own column, so `between`, `around` and `evenly` never
+  did anything. They are a type error now; remove them. At run time they are
+  still accepted, and still do nothing. New type `GridJustify`. `Stack`, `Row`
+  and `Col` keep all six values.
+
 ### Fixed
 
 - **A design system made with `@sigx/create-zero-ds` works in an app without
