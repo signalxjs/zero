@@ -115,12 +115,15 @@ jobs:
       - name: Typed-app typecheck (emitted artifacts)
         run: pnpm --filter zero-typed-app typecheck
 
-      # Browser binaries are cached on the Playwright version (#196). The
-      # system libraries still come from apt every run — `install-deps` —
-      # so a hit only saves the download, not the whole step.
+      # Browser binaries are cached on the Playwright version (#196), and the
+      # apt packages of the system libraries on that plus the runner image
+      # (#587): apt still installs them every run, but downloads only what the
+      # cache lacks.
       - name: Resolve Playwright version
         id: playwright
-        run: echo "version=$(pnpm --filter zero-playground exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "version=$(pnpm --filter zero-playground exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+          echo "image=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
 
       - name: Cache Playwright browsers
         id: playwright-cache
@@ -129,18 +132,54 @@ jobs:
           path: ~/.cache/ms-playwright
           key: ms-playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
 
+      # 140 MB of packages per shard: at the 200 KB/s a slow mirror gave, that
+      # outlasted both attempts below (#587). A new runner image starts from
+      # the previous one's packages. Pull requests and the merge queue read what
+      # a push to main saved.
+      - name: Restore apt packages
+        id: apt-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/apt-archives/*.deb
+          key: apt-playwright-${{ steps.playwright.outputs.version }}-${{ steps.playwright.outputs.image }}
+          restore-keys: apt-playwright-${{ steps.playwright.outputs.version }}-
+
+      # The cache action runs without root, so it can't restore into apt's own
+      # directory.
+      - name: Point apt at the cached packages
+        run: |
+          mkdir -p ~/.cache/apt-archives/partial
+          printf '%s\n' "Dir::Cache::archives \"$HOME/.cache/apt-archives\";" \
+            'APT::Keep-Downloaded-Packages "true";' | sudo tee /etc/apt/apt.conf.d/99-cached-packages
+
       # Normally about 30 s (median 27 s for the system libraries, 40 s with
       # the download, 95% within a minute), so 4 minutes per attempt means a
-      # hang. The step limit is a backstop for two attempts.
+      # hang. The step limit is a backstop for two attempts. Without cached apt
+      # packages both are longer: 140 MB at 200 KB/s takes 12 minutes, and the
+      # second attempt continues where the first one stopped.
       - name: Install Playwright browsers
         if: steps.playwright-cache.outputs.cache-hit != 'true'
-        timeout-minutes: 10
-        run: .github/scripts/install-with-retry.sh 4m pnpm --filter zero-playground exec playwright install --with-deps chromium firefox webkit
+        timeout-minutes: ${{ steps.apt-cache.outputs.cache-matched-key && 10 || 18 }}
+        run: .github/scripts/install-with-retry.sh ${{ steps.apt-cache.outputs.cache-matched-key && '4m' || '8m' }} pnpm --filter zero-playground exec playwright install --with-deps chromium firefox webkit
 
       - name: Install Playwright system dependencies
         if: steps.playwright-cache.outputs.cache-hit == 'true'
-        timeout-minutes: 10
-        run: .github/scripts/install-with-retry.sh 4m pnpm --filter zero-playground exec playwright install-deps chromium firefox webkit
+        timeout-minutes: ${{ steps.apt-cache.outputs.cache-matched-key && 10 || 18 }}
+        run: .github/scripts/install-with-retry.sh ${{ steps.apt-cache.outputs.cache-matched-key && '4m' || '8m' }} pnpm --filter zero-playground exec playwright install-deps chromium firefox webkit
+
+      # Packages a newer version replaced would otherwise stay in the cache.
+      - name: Drop outdated apt packages
+        if: steps.apt-cache.outputs.cache-hit != 'true'
+        run: sudo apt-get autoclean
+
+      # Here rather than at the end of the job, so that a failing test doesn't
+      # throw the download away.
+      - name: Save apt packages
+        if: steps.apt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cache/apt-archives/*.deb
+          key: ${{ steps.apt-cache.outputs.cache-primary-key }}
 
       # `exec`, not the `e2e` script: `pnpm --filter … e2e -- <args>` drops
       # the arguments (AGENTS.md).

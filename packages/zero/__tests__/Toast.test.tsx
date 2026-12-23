@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, onTestFinished, vi } from 'vitest';
 import { render } from '@sigx/runtime-dom';
 import { component, signal } from 'sigx';
 import { Toast, createToaster, toastAnatomy } from '@sigx/zero';
@@ -9,6 +9,18 @@ import { expectAnatomy } from './helpers';
 const settle = () =>
     new Promise<void>((resolve) =>
         requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0))));
+
+/**
+ * Timers and frames on a fake clock until the test ends. For every test about
+ * auto-dismiss: on a real clock a slow runner can use up the toast's duration
+ * before the test gets to pause it (#587).
+ */
+function fakeClock() {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+        vi.useRealTimers();
+    });
+}
 
 describe('toaster (store)', () => {
     beforeEach(() => {
@@ -501,92 +513,97 @@ describe('Toast (component)', () => {
     });
 
     it('hovering the viewport pauses auto-dismiss; leaving resumes it', async () => {
-        const t = mount(createToaster({ duration: 50 }));
+        fakeClock();
+        const t = mount(createToaster({ duration: 1000 }));
         t.create({ title: 'Hover me' });
-        await settle();
+        await vi.advanceTimersByTimeAsync(100);
         const viewport = container.querySelector<HTMLElement>('[data-part="viewport"]')!;
         viewport.dispatchEvent(new PointerEvent('pointerenter'));
-        await new Promise((r) => setTimeout(r, 120));
+        await vi.advanceTimersByTimeAsync(2000);
         expect(container.querySelector('[data-part="root"]')!.getAttribute('data-state')).toBe('open');
         viewport.dispatchEvent(new PointerEvent('pointerleave'));
-        await new Promise((r) => setTimeout(r, 120));
+        await vi.advanceTimersByTimeAsync(2000);
         expect(container.querySelector('[data-part="root"]')).toBeNull();
     });
 
     it('the pointer leaving keeps the pause while focus is still inside', async () => {
-        const t = mount(createToaster({ duration: 50 }));
+        fakeClock();
+        const t = mount(createToaster({ duration: 1000 }));
         t.create({ title: 'Focused' });
-        await settle();
+        await vi.advanceTimersByTimeAsync(100);
         const viewport = container.querySelector<HTMLElement>('[data-part="viewport"]')!;
         viewport.dispatchEvent(new PointerEvent('pointerenter'));
         container.querySelector<HTMLElement>('[data-part="close"]')!.focus();
         viewport.dispatchEvent(new PointerEvent('pointerleave'));
-        await new Promise((r) => setTimeout(r, 120));
+        await vi.advanceTimersByTimeAsync(2000);
         expect(container.querySelector('[data-part="root"]')!.getAttribute('data-state')).toBe('open');
         // Focus leaves the viewport: now it resumes.
         container.querySelector<HTMLElement>('[data-part="close"]')!.blur();
-        await new Promise((r) => setTimeout(r, 200));
+        await vi.advanceTimersByTimeAsync(2000);
         expect(container.querySelector('[data-part="root"]')).toBeNull();
     });
 
     it('closing the focused toast releases the focus pause (#168)', async () => {
+        fakeClock();
         // Removing a focused node fires no focusout (happy-dom, Firefox,
         // WebKit), so the viewport must notice focus left with the toast.
-        const t = mount(createToaster({ duration: 50 }));
+        const t = mount(createToaster({ duration: 1000 }));
         t.create({ title: 'A', duration: Infinity });
-        await settle();
+        await vi.advanceTimersByTimeAsync(100);
         const close = container.querySelector<HTMLElement>('[data-part="close"]')!;
         close.focus();
         close.click();
-        await settle();
+        await vi.advanceTimersByTimeAsync(100);
         expect(container.querySelector('[data-part="root"]')).toBeNull();
         t.create({ title: 'B' });
-        await settle();
-        await new Promise((r) => setTimeout(r, 200));
+        await vi.advanceTimersByTimeAsync(100);
+        await vi.advanceTimersByTimeAsync(2000);
         expect(container.querySelector('[data-part="root"]')).toBeNull();
     });
 
     it('closing one of two toasts hands focus to the other, keeping the pause', async () => {
-        const t = mount(createToaster({ duration: 50 }));
+        fakeClock();
+        const t = mount(createToaster({ duration: 1000 }));
         t.create({ title: 'A', duration: Infinity });
         t.create({ title: 'B' });
-        await settle();
+        await vi.advanceTimersByTimeAsync(100);
         const [closeA, closeB] = container.querySelectorAll<HTMLElement>('[data-part="close"]');
         closeA!.focus();
         closeB!.focus(); // focus moves within the viewport: still paused
-        await new Promise((r) => setTimeout(r, 120));
+        await vi.advanceTimersByTimeAsync(2000);
         expect(t.toasts().find((x) => x.title === 'B')?.open).toBe(true);
         closeA!.focus();
         closeA!.click(); // A leaves; focus moves on to B, never to body
-        await settle();
+        await vi.advanceTimersByTimeAsync(100);
         const rootB = container.querySelector<HTMLElement>('[data-part="root"]')!;
         expect(rootB.textContent).toContain('B');
         expect(document.activeElement).toBe(rootB);
-        await new Promise((r) => setTimeout(r, 120));
+        await vi.advanceTimersByTimeAsync(2000);
         expect(t.toasts().find((x) => x.title === 'B')?.open).toBe(true);
         rootB.blur(); // focus leaves: B's timer resumes
-        await new Promise((r) => setTimeout(r, 200));
+        await vi.advanceTimersByTimeAsync(2000);
         expect(container.querySelector('[data-part="root"]')).toBeNull();
     });
 
     it('closing the focused toast at the cap keeps focus in the viewport until it leaves', async () => {
+        fakeClock();
         // A removal at `max` promotes a queued toast, so the viewport stays
         // shown — and with no other toast rendered yet and nowhere focus came
         // from, the viewport itself takes focus (and holds the pause).
-        const t = mount(createToaster({ duration: 50, max: 1 }));
+        const t = mount(createToaster({ duration: 1000, max: 1 }));
         t.create({ title: 'A', duration: Infinity });
         t.create({ title: 'B' });
-        await settle();
+        await vi.advanceTimersByTimeAsync(100);
         const close = container.querySelector<HTMLElement>('[data-part="close"]')!;
         close.focus();
         close.click();
-        await settle();
+        await vi.advanceTimersByTimeAsync(100);
         const viewport = container.querySelector<HTMLElement>('[data-part="viewport"]')!;
         expect(document.activeElement).toBe(viewport);
-        await new Promise((r) => setTimeout(r, 120));
+        await vi.advanceTimersByTimeAsync(2000);
         expect(t.count()).toBe(1);
         viewport.blur();
-        await new Promise((r) => setTimeout(r, 200));
+        await vi.advanceTimersByTimeAsync(2000);
         expect(t.count()).toBe(0);
     });
 
@@ -922,9 +939,10 @@ describe('Toast (component)', () => {
     });
 
     it('swiping holds the queue\'s timers', async () => {
-        const t = mount(createToaster({ duration: 80 }));
+        fakeClock();
+        const t = mount(createToaster({ duration: 1000 }));
         t.create({ title: 'Held' });
-        await settle();
+        await vi.advanceTimersByTimeAsync(100);
         const root = container.querySelector<HTMLElement>('[data-part="root"]')!;
         const at = (type: string, x: number) => root.dispatchEvent(new PointerEvent(type, {
             bubbles: true, pointerId: 1, isPrimary: true, button: 0, clientX: x, clientY: 0,
@@ -932,12 +950,12 @@ describe('Toast (component)', () => {
         at('pointerdown', 0);
         at('pointermove', 20);
         expect(root.hasAttribute('data-swiping')).toBe(true);
-        await new Promise((r) => setTimeout(r, 200));
+        await vi.advanceTimersByTimeAsync(2000);
         expect(root.getAttribute('data-state')).toBe('open');
         // Let go short and slow: it springs back, and the timer runs again.
         at('pointerup', 20);
         expect(root.hasAttribute('data-swiping')).toBe(false);
-        await new Promise((r) => setTimeout(r, 200));
+        await vi.advanceTimersByTimeAsync(2000);
         expect(container.querySelector('[data-part="root"]')).toBeNull();
     });
 
