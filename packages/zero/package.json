@@ -155,6 +155,14 @@
             "types": "./dist/components/toggle-group/index.d.ts",
             "import": "./dist/components/toggle-group/index.js"
         },
+        "./chip": {
+            "types": "./dist/components/chip/index.d.ts",
+            "import": "./dist/components/chip/index.js"
+        },
+        "./chip-group": {
+            "types": "./dist/components/chip-group/index.d.ts",
+            "import": "./dist/components/chip-group/index.js"
+        },
         "./number-input": {
             "types": "./dist/components/number-input/index.d.ts",
             "import": "./dist/components/number-input/index.js"
@@ -331,9 +339,9 @@
     ],
     "sideEffects": false,
     "scripts": {
-        "build": "vite build && tsgo --emitDeclarationOnly && node scripts/gen-manifest.mjs",
-        "build:types": "tsgo --emitDeclarationOnly",
-        "typecheck": "tsgo --noEmit"
+        "build": "vite build && tsc --emitDeclarationOnly && node scripts/gen-manifest.mjs",
+        "build:types": "tsc --emitDeclarationOnly",
+        "typecheck": "tsc --noEmit"
     },
     "keywords": [
         "SignalX",
@@ -370,8 +378,8 @@
         "happy-dom": "^20.14.5",
         "sigx": "catalog:",
         "typescript": "^7.0.2",
-        "vite": "^8.3.0",
-        "vitest": "^4.1.1"
+        "vite": "^8.4.5",
+        "vitest": "^4.1.12"
     },
     "publishConfig": {
         "access": "public"

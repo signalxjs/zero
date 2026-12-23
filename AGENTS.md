@@ -24,7 +24,7 @@ design-system-neutral component foundation for the web: unstyled, accessible
 compound components that render a stable `data-scope`/`data-part`/`data-state`
 anatomy, plus the authoring kit that compiles typed tokens+recipes into plain
 CSS. Published to npm under the `@sigx` scope, **lockstep-versioned**.
-Tech stack: TypeScript (strict), tsgo, Vite 8, Vitest (happy-dom), oxlint.
+Tech stack: TypeScript (strict, `tsc` 7), Vite 8, Vitest (happy-dom), oxlint.
 
 ## Development workflow (issue → PR → Copilot review → merge)
 
@@ -112,13 +112,13 @@ Never commit straight to `main`.** Repo: `signalxjs/zero`, base branch `main`.
 
 ```bash
 pnpm install
-pnpm build         # all packages (vite lib build / tsgo per package + CSS compile for DS packages)
+pnpm build         # all packages (vite lib build / tsc per package + CSS compile for DS packages)
 pnpm test          # vitest run
 pnpm test -- packages/zero            # single test file/dir (substring match)
 pnpm test -- -t "name of test"        # single test by name (vitest -t)
 pnpm test:watch
 pnpm test:coverage
-pnpm typecheck     # tsgo --noEmit against package sources (path-aliased)
+pnpm typecheck     # tsc --noEmit against package sources (path-aliased)
 pnpm test:types    # compile-time type tests (zero's ZeroVocabulary seam), 7 isolated tsconfig projects under packages/zero/type-tests/
 pnpm lint          # oxlint packages
 pnpm lint:fix
@@ -188,7 +188,12 @@ trigger into the card's links, keyboard focus opening it and focus inside
 holding it open, Escape handing focus back to the trigger without reopening
 it, and the arrow's geometry), tabs (one roving tab stop, automatic
 activation, and the #283 indicator landing on the active tab within 1px and
-sliding there — and not under reduced motion), accordion (#276: arrows/Home/End move focus between triggers
+sliding there — and not under reduced motion; `tabs-content-width` holds
+material's primary indicator to the active `tab-label` in both directions
+and its secondary one to the tab, #530), navbar-scrolled (#530: a real
+wheel flags `data-scrolled` on the bar over the scroller it watches — the
+document, or its `scrollContainer` — and on no other bar; material fills
+the scrolled bar with surface-container), accordion (#276: arrows/Home/End move focus between triggers
 that all stay tabbable, panels are regions named by their triggers, and a
 close PLAYS — sampled per frame, the panel shrinks inside a still-open
 `<details>` and never snaps back before it shuts, for Collapsible too), slider drag under implicit pointer capture (and, since
@@ -231,7 +236,12 @@ field without ever blurring it, Escape clears a search field, keyboard Tab
 skips the untabbable clear trigger for the visibility toggle; and, per
 skin in both directions, every affordance sits inside the control at the
 reading edge it names — the recipes order with `order`, which the
-physical-direction lint cannot check), hotkeys (#460: a `<Hotkeys>`
+physical-direction lint cannot check), input-outline (#468, chromium: in
+Material the `notch` legend spans the floated label's painted box in both
+directions, for an `Input.Label` and an adopted `Field.Label`, closes while
+the label rests and opens on focus, and the border's row inside it shows a
+backdrop no stand-in paint could guess; the other skins leave the part
+undisplayed), hotkeys (#460: a `<Hotkeys>`
 binding fires from the page but not while typing in an Input, nor while a
 real `showModal()` dialog or a `:popover-open` menu is up), and
 the `createVirtualList` behavior (#56: measured rows tile with no gap
@@ -309,7 +319,8 @@ not mirror (#291), a
 while `data-placement` stays the logical `bottom-start` (#264), a divider
 label placed at `start` sits in the reading-start half of its rule and one
 at `end` in the other (#298), and in the
-skins that draw it, the tabs indicator lands on the active tab (#283). It
+skins that draw it, the tabs indicator lands on the active tab (#283) — on
+its label, in a content-width skin (#530). It
 exists because a `transform` has no logical spelling, so the kit's
 physical-direction lint cannot see it — the two checks are complementary, not
 redundant;
@@ -545,7 +556,7 @@ slides, is fine).
   (`danger-soft` is one member), a declared three-step size ramp, and
   HeroUI's `isIconOnly`/`isPending` as `data-mod-*` modifiers. Where
   zero-material proves vocabularies can be *extended*, this proves they can be
-  a different *shape*. Full component coverage (58 recipes, plus the kit's layout tier), with `variant`
+  a different *shape*. Full component coverage (60 recipes, plus the kit's layout tier), with `variant`
   wired on button only (the repo-wide decision, #175) — it exercises the axis
   surface, not a product. Private.
 - `packages/zero-carbon` → `@sigx/zero-carbon` — Carbon-flavoured skin, and
@@ -578,7 +589,7 @@ slides, is fine).
 - `packages/create-zero-ds` → `@sigx/create-zero-ds` — the scaffold behind
   `pnpm create @sigx/zero-ds <name> --brief <id>` (#401): a Node-only bin with
   zero runtime deps that lays down a design-system package from nothing —
-  the brief's tokens + Button, `@sigx/zero-basic`'s 58 recipes as
+  the brief's tokens + Button, `@sigx/zero-basic`'s 60 recipes as
   `src/baseline.ts`, and a `src/recipes.ts` composing them through the kit's
   `fitRecipesToVocabulary` (on `/define`) so any axis shape compiles on the
   first build. Templates are embedded at build time
@@ -720,8 +731,13 @@ reopen the PR (or push an empty commit to it) to start CI.
 - Contract variant props pass through as `data-color` / `data-size` /
   `data-variant`. Zero attaches **no styling** to any of these. Every
   component carries the axis surface (`WithVariantAxes`); for the
-  fragment-rooted scopes (dialog, menu, popover, tooltip, hover-card) the props live on
-  the Trigger, which renders the carrier part.
+  fragment-rooted scopes (dialog, menu, popover, tooltip, hover-card,
+  drawer) the props live on the Trigger, which renders the carrier part.
+  The popup (drawer's panel) declares `mirrorsAxes: true` (#514): the
+  runtime copies every axis attribute the Trigger renders — named, custom
+  and `data-mod-*` — onto it, kept in step (`createAxisMirror`), and the
+  compiler anchors axis rules for the popup and the parts inside it on the
+  popup. No second prop surface: the popup takes no axis prop of its own.
 - A non-carrier part that takes an axis prop of its own declares it:
   `carries: ['color']` on `timeline.marker` (#94), `steps.item` (#112) and
   `stats.item` (#161).

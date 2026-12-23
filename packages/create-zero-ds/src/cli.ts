@@ -31,7 +31,7 @@ const USAGE = `Usage: create-zero-ds <name> --brief <id> [options]
                        to the brief's vocabulary; none: the brief's Button only
   --targets web[,lynx] emit targets (default: web)
   --dir <path>         output directory (default: ./<last segment of name>)
-  --workspace          link @sigx/* with workspace:^, tsgo scripts, private —
+  --workspace          link @sigx/* with workspace:^, private —
                        for a package inside the zero monorepo
   --dry-run            print the file plan, write nothing (same
                        non-empty check as a real run)
@@ -189,7 +189,7 @@ export async function main(argv: readonly string[], io: CliIo = {
         io.stdout('Next:');
         io.stdout(`  cd ${dir}`);
         io.stdout('  pnpm install');
-        io.stdout(`  pnpm build                       # ${options.workspace ? 'tsgo' : 'tsc'} + compile to dist/css`);
+        io.stdout('  pnpm build                       # tsc + compile to dist/css');
         io.stdout('  export ZERO_ITERATION_LOG=.zero-iterations.jsonl  # optional: a trend line per validate run');
         io.stdout('  npx sigx zero:validate --report  # then iterate — see node_modules/@sigx/zero-kit/skills/design-system/SKILL.md');
         io.stdout('  npx sigx zero:audit              # does what you built say what it claims (the compiled CSS)');

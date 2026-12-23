@@ -38,6 +38,8 @@ import type { Toast as ZToast } from '@sigx/zero/toast';
 import type { Combobox as ZCombobox } from '@sigx/zero/combobox';
 import type { Toggle as ZToggle } from '@sigx/zero/toggle';
 import type { ToggleGroup as ZToggleGroup } from '@sigx/zero/toggle-group';
+import type { Chip as ZChip } from '@sigx/zero/chip';
+import type { ChipGroup as ZChipGroup } from '@sigx/zero/chip-group';
 import type { NumberInput as ZNumberInput } from '@sigx/zero/number-input';
 import type { RatingGroup as ZRatingGroup } from '@sigx/zero/rating-group';
 import type { TreeView as ZTreeView } from '@sigx/zero/tree-view';
@@ -148,12 +150,13 @@ type AccordionProps = {
 type AccordionAdapted = Adapted<typeof ZAccordion, ZeroAxisProp, AccordionProps>;
 export declare const Accordion: AccordionAdapted & AdaptedStatics<typeof ZAccordion> & { Root: AccordionAdapted };
 
-/** dialog — no vendor route; the wired surface keeps zero's names. */
+/** dialog — variant ← variant. Attributes stay zero-spelled. */
 type DialogProps = {
     color?: 'primary' | 'secondary' | 'tertiary' | 'error' | 'neutral' | 'info' | 'success' | 'warning';
     size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+    'variant'?: 'basic' | 'full-screen';
 };
-type DialogAdapted = Adapted<typeof ZDialog, ZeroAxisProp, DialogProps>;
+type DialogAdapted = Adapted<typeof ZDialog, ZeroAxisProp | 'variant', DialogProps>;
 export declare const Dialog: DialogAdapted & AdaptedStatics<typeof ZDialog> & { Root: DialogAdapted };
 
 /** popover — no vendor route; the wired surface keeps zero's names. */
@@ -164,12 +167,13 @@ type PopoverProps = {
 type PopoverAdapted = Adapted<typeof ZPopover, ZeroAxisProp, PopoverProps>;
 export declare const Popover: PopoverAdapted & AdaptedStatics<typeof ZPopover> & { Root: PopoverAdapted };
 
-/** tooltip — no vendor route; the wired surface keeps zero's names. */
+/** tooltip — variant ← variant. Attributes stay zero-spelled. */
 type TooltipProps = {
     color?: 'primary' | 'secondary' | 'tertiary' | 'error' | 'neutral' | 'info' | 'success' | 'warning';
     size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+    'variant'?: 'plain' | 'rich';
 };
-type TooltipAdapted = Adapted<typeof ZTooltip, ZeroAxisProp, TooltipProps>;
+type TooltipAdapted = Adapted<typeof ZTooltip, ZeroAxisProp | 'variant', TooltipProps>;
 export declare const Tooltip: TooltipAdapted & AdaptedStatics<typeof ZTooltip> & { Root: TooltipAdapted };
 
 /** hover-card — no vendor route; the wired surface keeps zero's names. */
@@ -321,6 +325,23 @@ type ToggleGroupProps = {
 };
 type ToggleGroupAdapted = Adapted<typeof ZToggleGroup, ZeroAxisProp, ToggleGroupProps>;
 export declare const ToggleGroup: ToggleGroupAdapted & AdaptedStatics<typeof ZToggleGroup> & { Root: ToggleGroupAdapted };
+
+/** chip — variant ← variant. Attributes stay zero-spelled. */
+type ChipProps = {
+    color?: 'primary' | 'secondary' | 'tertiary' | 'error' | 'neutral' | 'info' | 'success' | 'warning';
+    size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+    'variant'?: 'outlined' | 'elevated';
+};
+type ChipAdapted = Adapted<typeof ZChip, ZeroAxisProp | 'variant', ChipProps>;
+export declare const Chip: ChipAdapted & AdaptedStatics<typeof ZChip> & { Root: ChipAdapted };
+
+/** chip-group — no vendor route; the wired surface keeps zero's names. */
+type ChipGroupProps = {
+    color?: 'primary' | 'secondary' | 'tertiary' | 'error' | 'neutral' | 'info' | 'success' | 'warning';
+    size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+};
+type ChipGroupAdapted = Adapted<typeof ZChipGroup, ZeroAxisProp, ChipGroupProps>;
+export declare const ChipGroup: ChipGroupAdapted & AdaptedStatics<typeof ZChipGroup> & { Root: ChipGroupAdapted };
 
 /** number-input — variant ← variant. Attributes stay zero-spelled. */
 type NumberInputProps = {

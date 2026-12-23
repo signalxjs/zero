@@ -579,6 +579,10 @@ export const tabs: RecipeInput = {
             },
             selectors: { ...pressedInk },
         },
+        // The tab's optional text wrapper (#530), which the indicator
+        // measures for its content geometry: an icon beside the text sits on
+        // its centre line, and the ink stays the tab's.
+        'tab-label': { base: { display: 'inline-flex', alignItems: 'center', gap: 'var(--space-xs)' } },
         panel: {
             base: { fontSize: 'var(--text-md)', fontVariantNumeric: 'tabular-nums' },
             states: { active: {}, inactive: {} },
@@ -624,10 +628,12 @@ const quietTriggerSizes: Record<string, Record<string, PartStyles>> = {
 
 /**
  * The colour wiring for a trigger-carried overlay scope (#321). Dialog, menu,
- * popover and tooltip carry their axis attributes on the TRIGGER — the
- * anatomy's carrier part — and their popup is a top-layer sibling the
- * compiler's `@scope` donut can never reach. So colour here means the
- * trigger: the label takes the role's readable ink (`softInk`, the same
+ * popover and tooltip carry their axis props on the TRIGGER — the anatomy's
+ * carrier part. The popup, a top-layer sibling, mirrors every axis attribute
+ * the trigger renders (#514, `mirrorsAxes`), so a recipe could style the
+ * surface too; this skin keeps colour on the opener, where the choice reads
+ * as an action colour, and leaves the surface neutral. So colour here means
+ * the trigger: the label takes the role's readable ink (`softInk`, the same
  * deepening every on-paper ink in this file uses) and `open` holds the role
  * on the hairline instead of the neutral wash alone. The focus ring stays
  * petrol — one-ink focus is design-system law.
@@ -992,8 +998,8 @@ export const dialog: RecipeInput = {
         // dismiss chrome; the destructive sibling is the app's own button.
         cancel: dismissAction,
     },
-    // Trigger-carried axes — see `quietTriggerColors` for why the popup is
-    // out of reach and the trigger is the whole colour story here.
+    // Trigger-carried axes — see `quietTriggerColors` for why colour stays
+    // on the trigger although the popup mirrors it (#514).
     variants: { color: quietTriggerColors(), size: quietTriggerSizes },
 };
 
@@ -1392,8 +1398,8 @@ export const menu: RecipeInput = {
             },
         },
     },
-    // Trigger-carried axes — same wiring as dialog, same reason. The popup
-    // and its items are top-layer siblings the donut cannot reach.
+    // Trigger-carried axes — same wiring as dialog, same reason: the popup
+    // and its items see them (#514), and stay neutral by choice.
     variants: { color: quietTriggerColors(), size: quietTriggerSizes },
     // The marker rail's pulled-back padding, restated physically: logical
     // spellings resolve on iOS but not on Android (measured,
@@ -3997,6 +4003,237 @@ export const toggleGroup: RecipeInput = {
     defaultVariants: { color: 'primary' },
 };
 
+/**
+ * Chip (#544) — toggle's furniture, compacted: a hairline pill with a
+ * base-content label until a selectable chip is on, when it takes the
+ * soft-chip grammar (softMix wash, role ink, the hairline re-inked at 20%
+ * role). `root` is the box and `action` fills it, so the hover and press
+ * films land on the action alone and a trailing `remove` keeps a wash of its
+ * own.
+ *
+ * The accent reads the group's first: a `color` on `chip-group` publishes
+ * `--chip-group-*`, which every chip inside falls back to — a group recolours
+ * its chips without either scope reaching into the other, and a chip's own
+ * `color` still wins.
+ */
+export const chip: RecipeInput = {
+    component: 'chip',
+    hooks: {
+        properties: {
+            '--chip-accent': 'The accent colour.',
+            '--chip-soft': 'The soft fill of a selected chip.',
+            '--chip-ink': 'The ink of a selected chip.',
+        },
+    },
+    tokens: {
+        '--chip-accent': 'var(--chip-group-accent, var(--color-primary))',
+        '--chip-soft': 'var(--chip-group-soft, var(--color-primary-soft))',
+        '--chip-ink': `var(--chip-group-ink, ${softInk('primary')})`,
+    },
+    parts: {
+        root: {
+            base: {
+                display: 'inline-flex',
+                alignItems: 'center',
+                verticalAlign: 'middle',
+                maxWidth: '100%',
+                background: 'transparent',
+                color: 'var(--color-base-content)',
+                border: hairline,
+                borderRadius: 'var(--radius-selector)',
+                fontSize: 'var(--text-sm)',
+                transition: 'background var(--duration-fast) var(--ease-standard), '
+                    + 'color var(--duration-fast) var(--ease-standard), '
+                    + 'border-color var(--duration-fast) var(--ease-standard)',
+            },
+            states: {
+                on: {
+                    background: 'var(--chip-soft)',
+                    color: 'var(--chip-ink)',
+                    borderColor: 'color-mix(in oklch, var(--chip-accent) 20%, transparent)',
+                },
+                off: {},
+                selected: {},
+                disabled: { opacity: 'var(--disabled-opacity)' },
+            },
+            // Forced colours revalue every author fill, so a selected chip
+            // would read exactly like an unselected one: the system's
+            // selection pair says it instead (Material's rule).
+            at: {
+                'forced-colors': {
+                    states: { on: { background: 'Highlight', color: 'HighlightText', borderColor: 'Highlight' } },
+                },
+            },
+        },
+        action: {
+            base: {
+                appearance: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 'var(--space-xs)',
+                minWidth: '0',
+                margin: '0',
+                padding: 'var(--space-xs) var(--space-md)',
+                background: 'transparent',
+                color: 'inherit',
+                border: 'none',
+                borderRadius: 'inherit',
+                font: 'inherit',
+                fontWeight: 'var(--weight-medium)',
+                lineHeight: 'var(--leading-none)',
+                fontVariantNumeric: 'tabular-nums',
+                textDecoration: 'none',
+                cursor: 'pointer',
+                transition: 'background var(--duration-fast) var(--ease-standard)',
+            },
+            states: {
+                hover: { background: inkWash },
+                on: {},
+                off: {},
+                disabled: { cursor: 'not-allowed' },
+                ...focusRing,
+            },
+            selectors: {
+                // Hover on an on chip raises the tint one step rather than
+                // fading toward the furniture wash (toggle's rule).
+                '&[data-state="on"]:hover': {
+                    background: 'color-mix(in oklch, var(--chip-accent) 6%, var(--chip-soft))',
+                },
+                '&[data-disabled]:hover': { background: 'transparent' },
+                ...pressedInk,
+            },
+        },
+        icon: {
+            base: {
+                display: 'inline-flex',
+                flexShrink: '0',
+                fontSize: '1.1em',
+                lineHeight: 'var(--leading-none)',
+            },
+        },
+        label: {
+            base: {
+                overflow: 'hidden',
+                whiteSpace: 'nowrap',
+                textOverflow: 'ellipsis',
+            },
+        },
+        // combobox's tag-remove, at the chip's own scale: a glyph inside the
+        // pill, washed on hover, never an accented control.
+        remove: {
+            base: {
+                appearance: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: '0',
+                margin: '0 var(--space-2xs)',
+                padding: 'var(--space-2xs) var(--space-xs)',
+                border: 'none',
+                background: 'transparent',
+                color: 'inherit',
+                font: 'inherit',
+                lineHeight: 'var(--leading-none)',
+                borderRadius: 'var(--radius-selector)',
+                cursor: 'pointer',
+                transition: 'background var(--duration-fast) var(--ease-standard)',
+            },
+            states: {
+                hover: { background: inkWash },
+                disabled: { cursor: 'not-allowed' },
+                ...focusRing,
+            },
+            selectors: {
+                '&[data-disabled]:hover': { background: 'transparent' },
+                ...pressedInk,
+            },
+        },
+    },
+    variants: {
+        color: Object.fromEntries(
+            ROLES.map((c) => [
+                c,
+                {
+                    root: {
+                        base: {
+                            '--chip-accent': `var(--color-${c})`,
+                            '--chip-soft': `var(--color-${c}-soft)`,
+                            '--chip-ink': softInk(c),
+                        },
+                    },
+                },
+            ]),
+        ),
+        size: {
+            xs: { root: { base: { fontSize: 'var(--text-xs)' } }, action: { base: { padding: 'var(--space-2xs) var(--space-sm)' } } },
+            sm: { root: { base: { fontSize: 'var(--text-xs)' } }, action: { base: { padding: 'var(--space-xs) var(--space-sm)' } } },
+            // The base IS the middle step (toggle-group's rule).
+            md: {},
+            lg: { root: { base: { fontSize: 'var(--text-md)' } }, action: { base: { padding: 'var(--space-sm) var(--space-lg)' } } },
+            xl: { root: { base: { fontSize: 'var(--text-lg)' } }, action: { base: { padding: 'var(--space-md) var(--space-xl)' } } },
+        },
+    },
+};
+
+/**
+ * ChipGroup (#544) — a wrapping row of chips. The chips are chip parts and
+ * keep the chip recipe; the group owns the flow and publishes its `color` as
+ * `--chip-group-*` for the chips inside to read (see `chip`).
+ */
+export const chipGroup: RecipeInput = {
+    component: 'chip-group',
+    hooks: {
+        properties: {
+            '--chip-group-accent': 'The accent colour the chips inside fall back to.',
+            '--chip-group-soft': 'The soft fill the chips inside fall back to.',
+            '--chip-group-ink': 'The selected ink the chips inside fall back to.',
+        },
+    },
+    tokens: {
+        '--chip-group-accent': 'var(--color-primary)',
+        '--chip-group-soft': 'var(--color-primary-soft)',
+        '--chip-group-ink': softInk('primary'),
+    },
+    parts: {
+        root: {
+            base: {
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: 'var(--space-sm)',
+            },
+            // Each chip carries the flag itself; the root only lays them out.
+            states: { disabled: {}, invalid: {}, required: {} },
+            selectors: {
+                '&[data-orientation="vertical"]': { flexDirection: 'column', alignItems: 'flex-start' },
+            },
+        },
+    },
+    variants: {
+        color: Object.fromEntries(
+            ROLES.map((c) => [
+                c,
+                {
+                    root: {
+                        base: {
+                            '--chip-group-accent': `var(--color-${c})`,
+                            '--chip-group-soft': `var(--color-${c}-soft)`,
+                            '--chip-group-ink': softInk(c),
+                        },
+                    },
+                },
+            ]),
+        ),
+        size: {
+            xs: { root: { base: { gap: 'var(--space-xs)' } } },
+            sm: { root: { base: { gap: 'var(--space-xs)' } } },
+            md: {},
+            lg: { root: { base: { gap: 'var(--space-md)' } } },
+            xl: { root: { base: { gap: 'var(--space-lg)' } } },
+        },
+    },
+};
+
 export const numberInput: RecipeInput = {
     component: 'number-input',
     tokens: { '--number-input-accent': 'var(--color-primary)' },
@@ -4804,6 +5041,12 @@ export const input: RecipeInput = {
             },
             selectors: { ...pressedInk },
         },
+        // The optional outline (#468) exists to be notched for a floated
+        // label. This skin's label sits above the field and never floats,
+        // so the control keeps its own plain border and the outline stays
+        // undisplayed: placing one changes nothing.
+        outline: { base: { display: 'none' } },
+        notch: { base: { display: 'none' } },
     },
     // The visible ring lives on `control`; the input delegates.
     skipStates: { input: ['focus-visible'] },
@@ -7199,8 +7442,8 @@ export const drawer: RecipeInput = {
         },
         close: dismissAction,
     },
-    // Trigger-carried axes — see `quietTriggerColors` for why the panel is
-    // out of reach and the trigger is the whole colour story here.
+    // Trigger-carried axes — see `quietTriggerColors` for why colour stays
+    // on the trigger although the panel mirrors it (#514).
     variants: { color: quietTriggerColors(), size: quietTriggerSizes },
     targets: {
         // Swipe to dismiss (#293) — web only, since the runtime's `--swipe-*`
@@ -7245,9 +7488,6 @@ export const table: RecipeInput = {
         },
     },
     tokens: {
-        // The column spec's alignment (#55): a cell that names an aligned
-        // column overrides it inline; everything else reads `start`.
-        '--table-cell-align': 'start',
         '--table-accent': 'var(--color-base-content)',
         '--table-pad-block': 'var(--space-sm)',
         '--table-pad-inline': 'var(--space-md)',
@@ -7314,7 +7554,6 @@ export const table: RecipeInput = {
         'header-cell': {
             base: {
                 padding: 'var(--table-pad-block) var(--table-pad-inline)',
-                textAlign: 'var(--table-cell-align)',
                 fontFamily: 'var(--font-mono)',
                 fontWeight: 'var(--weight-medium)',
                 fontSize: 'var(--text-xs)',
@@ -7377,7 +7616,6 @@ export const table: RecipeInput = {
         cell: {
             base: {
                 padding: 'var(--table-pad-block) var(--table-pad-inline)',
-                textAlign: 'var(--table-cell-align)',
                 fontVariantNumeric: 'tabular-nums',
             },
             at: tableStackAt(tokens, 'cell', { paddingInline: '0', paddingBlock: 'var(--space-xs)' }),
@@ -7426,6 +7664,21 @@ export const table: RecipeInput = {
                         background: inkWash,
                     },
                 },
+            },
+        },
+    },
+    targets: {
+        // The column spec's alignment (#55, #538): a cell that names an
+        // aligned column writes `--table-cell-align` inline, and everything
+        // else reads the `start` default here. A runtime-written property is
+        // web-only (lynx has no inline write to read), so the default and
+        // both reads live in the web section; lynx cells keep the engine's
+        // start alignment.
+        web: {
+            tokens: { '--table-cell-align': 'start' },
+            parts: {
+                'header-cell': { base: { textAlign: 'var(--table-cell-align)' } },
+                cell: { base: { textAlign: 'var(--table-cell-align)' } },
             },
         },
     },
@@ -8026,7 +8279,7 @@ export const diff: RecipeInput = {
 export const recipes: RecipeInput[] = [
     tabs, collapsible, switchRecipe, dialog, popover, tooltip, hoverCard, menu, menubar,
     field, fieldset, checkbox, checkboxGroup, radioGroup, progress, slider, accordion, select, button, avatar, avatarGroup, toast, combobox,
-    toggle, toggleGroup, numberInput, ratingGroup, treeView, input, textarea,
+    toggle, toggleGroup, chip, chipGroup, numberInput, ratingGroup, treeView, input, textarea,
     card, alert, emptyState, badge, divider, skeleton, spinner,
     kbd, status, indicator, stats, timeline, chat, chatLog, radialProgress, join,
     navbar, navList, breadcrumbs, pagination, steps, drawer,

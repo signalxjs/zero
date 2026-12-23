@@ -20,6 +20,9 @@ beforeEach(() => {
     document.body.appendChild(container);
 });
 afterEach(() => {
+    // Unmount, or an exit still in flight keeps its fallback timer, which can
+    // fire after the environment (and cancelAnimationFrame) is gone.
+    render(null, container);
     container.remove();
 });
 

@@ -51,8 +51,8 @@
     ],
     "sideEffects": false,
     "scripts": {
-        "build": "tsgo -p tsconfig.json && node build.mjs",
-        "typecheck": "tsgo --noEmit"
+        "build": "tsc -p tsconfig.json && node build.mjs",
+        "typecheck": "tsc --noEmit"
     },
     "author": "Andreas Ekdahl",
     "license": "MIT",

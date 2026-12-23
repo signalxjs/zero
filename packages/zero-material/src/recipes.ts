@@ -503,9 +503,12 @@ const TF_FILLED: CssProps = {
 /**
  * The outlined field: a 1dp outline (2dp focused, drawn as an inset ring so
  * nothing reflows), extra-small corners all round, and the floated label
- * notched into the top edge — its background is the surface behind the field
- * (`--tf-surface`, the page's `surface` unless a container says otherwise),
- * since CSS cannot cut a gap in a border it cannot measure (#468).
+ * notched into the top edge. An input holding `Input.Outline` has a real
+ * notch: the outline is its fieldset, cut by a legend the runtime sizes to
+ * the label (#468, `tfOutline`). A scope without that part — textarea,
+ * number-input, select, combobox — still backs the floated label with the
+ * surface behind the field (`--tf-surface`, the page's `surface` unless a
+ * container says otherwise), which is right on a flat surface only.
  */
 const TF_OUTLINED: CssProps = {
     '--tf-fill': 'transparent',
@@ -706,6 +709,73 @@ const tfLabelRules = (host: string, floated: string): Record<string, CssProps> =
         color: 'color-mix(in oklch, var(--color-base-content) 38%, transparent)',
         opacity: '1',
     },
+});
+
+/**
+ * A host whose input holds the optional outline part (#468): the outline
+ * really is cut behind the floated label, so the label needs no backing.
+ */
+const NOTCHED = ':has([data-scope="input"][data-part="outline"])';
+
+/**
+ * The label over a notched outline: transparent, so it sits in the cut
+ * rather than over a painted stand-in for the surface. Forced colours hide
+ * the outline (the box's own system border stays), so there the label
+ * backs itself with Canvas, as the surface paint did.
+ */
+const tfNotchedLabel = (host: string, floated: string): Pick<PartStyles, 'selectors' | 'at'> => ({
+    selectors: { [`${host}${NOTCHED} > &`]: { background: 'transparent' } },
+    at: { 'forced-colors': { selectors: { [`${host}${NOTCHED}${floated} > &`]: { background: 'Canvas' } } } },
+});
+
+/**
+ * The outline part (#468): a fieldset laid over the box's border, drawing
+ * M3's outline — 1dp, 2dp and the accent while focused — with its legend,
+ * the notch, cut as wide as the floated label. The runtime publishes the
+ * label's layout inline size (`--input-label-inline-size`); the notch takes
+ * it at the 0.75 the label floats with, starts where the floated label
+ * does, and closes to nothing while the label rests. A filled field has no
+ * outline width, so the part draws nothing there.
+ */
+const TF_FLOATED = ':is(:focus-within, :not([data-placeholder]))';
+
+const tfOutline = (): PartStyles => ({
+    base: {
+        position: 'absolute',
+        inset: 'calc(-1 * var(--tf-outline-width))',
+        boxSizing: 'border-box',
+        margin: '0',
+        padding: '0',
+        minInlineSize: '0',
+        border: 'calc(var(--tf-outline-width) + var(--tf-ring)) solid var(--tf-outline-color)',
+        borderRadius: 'var(--tf-radius)',
+        pointerEvents: 'none',
+        transition: motion('border-color'),
+    },
+    at: {
+        'reduced-motion': { base: { transition: 'none' } },
+        'forced-colors': { base: { display: 'none' } },
+    },
+});
+
+const tfNotch = (scope: string): PartStyles => ({
+    base: {
+        display: 'block',
+        boxSizing: 'border-box',
+        inlineSize: '0',
+        blockSize: '0',
+        padding: '0',
+        marginInlineStart: 'calc(var(--tf-label-start-floated) - var(--tf-outline-width) - var(--tf-ring))',
+        fontSize: '0',
+        lineHeight: '0',
+        transition: 'inline-size var(--duration-short3) var(--ease-standard)',
+    },
+    selectors: {
+        [`[data-scope="${scope}"][data-part="root"]${TF_FLOATED} &`]: {
+            inlineSize: 'calc(var(--input-label-inline-size, 0px) * 0.75)',
+        },
+    },
+    at: { 'reduced-motion': { base: { transition: 'none' } } },
 });
 
 /** A text-field scope's own label (`Input.Label` & co). */
@@ -1020,11 +1090,12 @@ export const tabs: RecipeInput = {
     component: 'tabs',
     // Accent default in `tokens:` — the un-attributed render IS the primary
     // variant; `variants.color` only rebinds the custom property.
-    // M3's tabs (#419): primary (3dp rounded indicator, the active label in
-    // the role) or secondary (2dp flat indicator, the active label
-    // on-surface). The indicator spans the tab: zero publishes the tab's box,
-    // not its label's, so M3's content-width primary indicator is out of
-    // reach (#530).
+    // M3's tabs (#419): primary (3dp rounded indicator under the label, the
+    // active label in the role) or secondary (2dp flat indicator across the
+    // tab, the active label on-surface). The primary indicator is
+    // content-width: it reads the `--tabs-indicator-content-*` pair, which
+    // is the active tab's `Tabs.TabLabel` when it holds one and the tab's
+    // own extent when not (#530).
     tokens: {
         '--tabs-accent': 'var(--color-primary)',
         '--tabs-active-ink': 'var(--tabs-accent)',
@@ -1073,16 +1144,21 @@ export const tabs: RecipeInput = {
             },
         }),
         // MD3's primary-tab indicator: the 3px accent bar with rounded top
-        // corners, sliding to the active tab's box. A border rather than a
+        // corners, sliding to the active tab's LABEL — content-width, at
+        // least 24dp, centred on the label when it is narrower (#530). The
+        // secondary variant widens it to the tab. A border rather than a
         // fill, so forced colours keep it.
         indicator: {
             base: {
+                '--tabs-ind-inline': `max(${dp(24)}, var(--tabs-indicator-content-inline-size))`,
+                '--tabs-ind-at': 'calc(var(--tabs-indicator-content-inset-inline-start) '
+                    + '+ (var(--tabs-indicator-content-inline-size) - var(--tabs-ind-inline)) / 2)',
                 position: 'absolute',
                 boxSizing: 'border-box',
                 pointerEvents: 'none',
-                insetInlineStart: 'var(--tabs-indicator-inset-inline-start)',
+                insetInlineStart: 'var(--tabs-ind-at)',
                 insetBlockStart: 'calc(var(--tabs-indicator-inset-block-start) + var(--tabs-indicator-block-size) - var(--tabs-ind-size))',
-                inlineSize: 'var(--tabs-indicator-inline-size)',
+                inlineSize: 'var(--tabs-ind-inline)',
                 blockSize: 'var(--tabs-ind-size)',
                 borderBlockEnd: 'var(--tabs-ind-size) solid var(--tabs-accent)',
                 borderStartStartRadius: 'var(--tabs-ind-radius)',
@@ -1103,6 +1179,10 @@ export const tabs: RecipeInput = {
             },
             at: { 'reduced-motion': { base: { transition: 'none' } } },
         },
+        // The tab's optional text wrapper (#530), which the indicator
+        // measures for its content geometry: an icon beside the text sits on
+        // its centre line, and the ink stays the tab's.
+        'tab-label': { base: { display: 'inline-flex', alignItems: 'center', gap: 'var(--space-xs)' } },
         panel: {
             base: { fontFamily: 'var(--font-sans)', fontSize: 'var(--text-md)', lineHeight: 'var(--leading-normal)' },
             states: { active: {}, inactive: {} },
@@ -1125,11 +1205,18 @@ export const tabs: RecipeInput = {
         } } }])),
         variant: {
             primary: {},
-            secondary: { root: { base: {
-                '--tabs-active-ink': 'var(--color-base-content)',
-                '--tabs-ind-size': '2px',
-                '--tabs-ind-radius': '0',
-            } } },
+            secondary: {
+                root: { base: {
+                    '--tabs-active-ink': 'var(--color-base-content)',
+                    '--tabs-ind-size': '2px',
+                    '--tabs-ind-radius': '0',
+                } },
+                // The secondary indicator spans the whole tab.
+                indicator: { base: {
+                    '--tabs-ind-inline': 'var(--tabs-indicator-inline-size)',
+                    '--tabs-ind-at': 'var(--tabs-indicator-inset-inline-start)',
+                } },
+            },
         },
     },
     defaultVariants: { variant: 'primary' },
@@ -1403,12 +1490,16 @@ const overlayTriggerTokens = {};
 
 /**
  * The axes for the outlined overlay triggers (#321). Dialog, popover,
- * tooltip and menu carry their axis attributes on the TRIGGER — the
- * anatomy's carrier part — and their popups are top-layer siblings the
- * compiled `@scope` donut can never reach, so the axes style the pill
- * itself: colour re-inks the label (Material's role tokens are inks by
- * construction — the same raw-role ink the button's outlined variant
- * uses), size steps the pill on the button's own ramp.
+ * tooltip and menu carry their axis props on the TRIGGER — the anatomy's
+ * carrier part. Colour and size style the pill itself: colour re-inks the
+ * label (Material's role tokens are inks by construction — the same
+ * raw-role ink the button's outlined variant uses), size steps the pill on
+ * the button's own ramp. The popup mirrors every axis attribute the trigger
+ * renders (#514, `mirrorsAxes`), so an axis COULD reach the surface; these
+ * two deliberately leave it alone — a Material menu or dialog does not take
+ * its opener's role or size. The surface-level choices M3 does make are
+ * popup variants: dialog's `basic` / `full-screen` and tooltip's `plain` /
+ * `rich`.
  */
 const overlayTriggerColors = (): Record<string, Record<string, PartStyles>> =>
     Object.fromEntries(ROLES.map((c) => [c, { trigger: { base: {
@@ -1434,43 +1525,30 @@ export const dialog: RecipeInput = {
             states: { open: {}, closed: {}, disabled: disabledFade, ...focusRing },
         }),
         popup: withPresence(popupPresence('translateY(24px) scale(0.94)'), {
-            // Mobile-first: Material's full-screen dialog below `sm`.
+            // M3's basic dialog, at every width: a full-screen dialog is
+            // chosen per use (a long form), not per viewport, so it is the
+            // `full-screen` variant below — the trigger's `variant`, which
+            // the popup mirrors (#514).
             base: {
                 // A <dialog> keeps the UA's `content-box`, and zero ships no
                 // reset — so a width or max-width meant to leave a gutter
                 // grew by the padding, and at phone width the popup ran past
                 // both edges (#101). Its box is the border box.
                 boxSizing: 'border-box',
-                width: '100%',
-                height: '100dvh',
-                maxWidth: 'none',
-                maxHeight: 'none',
-                margin: '0',
+                width: 'calc(100% - var(--space-2xl))',
+                // M3's basic dialog: 280-560dp wide.
+                minWidth: `min(${dp(280)}, calc(100% - var(--space-2xl)))`,
+                maxWidth: '35rem',
+                // `auto` stretches an inset-positioned modal to fill; `fit-content`
+                // is the UA's own dialog default and hugs the content (#114).
+                height: 'fit-content',
+                maxHeight: 'calc(100% - var(--space-2xl))',
+                margin: 'auto',
                 padding: 'var(--space-lg)',
-                background: 'var(--color-surface-container-high)',
-                color: 'var(--color-surface-container-high-content)',
-                border: 'none',
-                borderRadius: '0',
-                boxShadow: 'none',
+                ...raised('level3'),
                 '--tf-surface': 'var(--color-surface-container-high)',
             },
             states: { open: {}, closed: {} },
-            at: {
-                sm: {
-                    base: {
-                        width: 'calc(100% - var(--space-2xl))',
-                        // M3's basic dialog: 280-560dp wide.
-                        minWidth: `min(${dp(280)}, calc(100% - var(--space-2xl)))`,
-                        maxWidth: '35rem',
-                        // `auto` stretches an inset-positioned modal to fill; `fit-content`
-                        // is the UA's own dialog default and hugs the content (#114).
-                        height: 'fit-content',
-                        maxHeight: 'calc(100% - var(--space-2xl))',
-                        margin: 'auto',
-                        ...raised('level3'),
-                    },
-                },
-            },
         }),
         backdrop: {
             base: { background: 'color-mix(in oklch, var(--color-scrim) 32%, transparent)' },
@@ -1514,9 +1592,33 @@ export const dialog: RecipeInput = {
         }),
     },
     keyframes: rippleKeyframes('dialog'),
-    // Trigger-carried axes — see `overlayTriggerColors` for why the popup is
-    // out of reach and the trigger is the whole story here.
-    variants: { color: overlayTriggerColors(), size: overlayTriggerSizes },
+    // Colour and size style the trigger — see `overlayTriggerColors`. The
+    // variant styles the SURFACE, through the axes the popup mirrors from
+    // its trigger (#514): `basic` is the base above, and `full-screen` is
+    // M3's full-screen dialog — the whole viewport, square, flat, on the
+    // same container — chosen per use, at any width.
+    variants: {
+        color: overlayTriggerColors(),
+        size: overlayTriggerSizes,
+        variant: {
+            basic: {},
+            'full-screen': {
+                popup: {
+                    base: {
+                        width: '100%',
+                        minWidth: '0',
+                        maxWidth: 'none',
+                        height: '100dvh',
+                        maxHeight: 'none',
+                        margin: '0',
+                        borderRadius: '0',
+                        boxShadow: 'none',
+                    },
+                },
+            },
+        },
+    },
+    defaultVariants: { variant: 'basic' },
 };
 
 // ── Floating surfaces ─────────────────────────────────────────────────────
@@ -1545,7 +1647,8 @@ const floating: CssProps = {
 };
 
 /**
- * M3's rich tooltip (#418) — what Popover and HoverCard are here:
+ * M3's rich tooltip (#418) — what Popover and HoverCard are here, and the
+ * surface of Tooltip's `rich` variant (#514):
  * surface-container at level 2 on the medium corner, 12dp over 8dp and 16dp
  * in, a title-small subhead and body-medium supporting text, both
  * on-surface-variant, at most 320dp wide.
@@ -1644,10 +1747,13 @@ export const tooltip: RecipeInput = {
         },
         popup: withPresence(popupPresence('scale(0.85)'), {
             // M3's plain tooltip: inverse-surface, body-small, 24dp tall at
-            // least, 4 x 8dp in, at most 200dp wide, no elevation.
+            // least, 4 x 8dp in, at most 200dp wide, no elevation. The
+            // surface is a variable the arrow reads too, so the `rich`
+            // variant below repaints both.
             base: {
                 boxSizing: 'border-box',
-                background: 'var(--color-inverse-surface)',
+                '--tooltip-surface': 'var(--color-inverse-surface)',
+                background: 'var(--tooltip-surface)',
                 color: 'var(--color-inverse-surface-content)',
                 borderRadius: 'var(--radius-extra-small)',
                 minBlockSize: dp(24),
@@ -1660,11 +1766,32 @@ export const tooltip: RecipeInput = {
             states: { open: {}, closed: {} },
             selectors: popupArrowHost('tooltip'),
         }),
-        arrow: surfaceArrow('tooltip', 'var(--color-inverse-surface)'),
+        arrow: surfaceArrow('tooltip', 'var(--tooltip-surface)'),
     },
-    // Trigger-carried axes — same wiring as dialog, same reason. The bubble
-    // stays Material's inverse-surface tooltip whatever the trigger's colour.
-    variants: { color: overlayTriggerColors(), size: overlayTriggerSizes },
+    // Colour and size style the trigger, same as dialog: the bubble stays
+    // Material's tooltip whatever the trigger's colour. The variant picks
+    // the bubble (#514 — the popup mirrors its trigger's axes): `plain` is
+    // the base above, and `rich` is M3's rich tooltip surface, the one
+    // Popover and HoverCard wear. A tooltip is never interactive, so a rich
+    // tooltip with a subhead and actions stays a Popover or a HoverCard.
+    variants: {
+        color: overlayTriggerColors(),
+        size: overlayTriggerSizes,
+        variant: {
+            plain: {},
+            rich: {
+                popup: {
+                    base: {
+                        ...richTooltip,
+                        '--tooltip-surface': 'var(--color-surface-container)',
+                        background: 'var(--tooltip-surface)',
+                        minBlockSize: '0',
+                    },
+                },
+            },
+        },
+    },
+    defaultVariants: { variant: 'plain' },
 };
 
 /**
@@ -1867,8 +1994,8 @@ export const menu: RecipeInput = {
         },
     },
     keyframes: rippleKeyframes('menu'),
-    // Trigger-carried axes — same wiring as dialog, same reason. The popup
-    // and its items are top-layer siblings the donut cannot reach.
+    // Trigger-carried axes — same wiring as dialog, same reason: the popup
+    // and its items see them (#514), and stay M3's menu by choice.
     variants: { color: overlayTriggerColors(), size: overlayTriggerSizes },
 };
 
@@ -2803,10 +2930,14 @@ export const field: RecipeInput = {
                 // field holds no value and is unfocused. `Field.Root` mirrors
                 // its control's emptiness as its own `data-placeholder`
                 // (#469), so the label reads its field, not the control.
-                ...tfLabelRules(FIELD_HOST, ':is(:focus-within, :not([data-placeholder]))'),
+                ...tfLabelRules(FIELD_HOST, TF_FLOATED),
+                ...tfNotchedLabel(FIELD_HOST, TF_FLOATED).selectors,
                 [`${FIELD_HOST} > &[data-required]::after`]: { color: 'inherit' },
             },
-            at: { 'reduced-motion': { selectors: { [`${FIELD_HOST} > &`]: { transition: 'none' } } } },
+            at: {
+                'reduced-motion': { selectors: { [`${FIELD_HOST} > &`]: { transition: 'none' } } },
+                ...tfNotchedLabel(FIELD_HOST, TF_FLOATED).at,
+            },
         },
         // M3's supporting text and error text: body-small, 16dp in so it
         // lines up with the field's text, error in the error role.
@@ -2892,13 +3023,20 @@ export const fieldset: RecipeInput = {
 };
 
 /**
- * The M3 Expressive handle as a box shadow list: the gap it stands in (the
- * surface behind the slider, painted over the track either side — CSS cannot
- * cut a track it does not own, the #468 answer), and on keyboard focus the
- * two-tone ring outside that gap.
+ * The M3 Expressive handle stands in a gap cut out of the track (#468). The
+ * runtime publishes where each handle is — `--slider-fraction`, and the low
+ * one's `--slider-start-fraction` while a range model has two — so the
+ * track is painted with the gap left out rather than the surface behind
+ * the slider painted over it. On keyboard focus a ring outside the gap: an
+ * outline offset by the gap, which leaves the gap itself unpainted.
  */
-const sliderGap = '0 0 0 var(--slider-gap) var(--tf-surface)';
-const sliderFocusRing = `${sliderGap}, 0 0 0 calc(var(--slider-gap) + 2px) var(--color-secondary)`;
+const sliderFocusRing: CssProps = {
+    outline: '2px solid var(--color-secondary)',
+    outlineOffset: 'var(--slider-gap)',
+};
+
+/** Half the handle plus its gap: how far the track stops short of a handle's centre. */
+const sliderClear = 'calc(var(--slider-handle-width) / 2 + var(--slider-gap))';
 
 /** The native thumb, shared by both engines' pseudo: the bar in its gap. */
 const sliderNativeThumb: CssProps = {
@@ -2909,7 +3047,6 @@ const sliderNativeThumb: CssProps = {
     borderRadius: 'calc(var(--slider-handle-width) / 2)',
     border: 'none',
     background: 'var(--slider-accent)',
-    boxShadow: sliderGap,
     // Width and height: upright, the narrowing handle is its height.
     transition:
         'width var(--duration-spatial-fast) var(--ease-spatial-fast), '
@@ -2949,8 +3086,9 @@ export const slider: RecipeInput = {
         // A custom skin (`appearance: none`): Blink ignores thumb-pseudo
         // styling on a native slider, and Chrome treats a range input as
         // always `:focus-visible`, so a generic ring would stay on after a
-        // mouse press. The filled track reads the runtime-published
-        // `--slider-percent` (set on the root, inherited) as a gradient stop.
+        // mouse press. The track reads the runtime-published
+        // `--slider-fraction` (set on the root, inherited, #468) to stop the
+        // fill and resume the inactive track a gap either side of the thumb.
         //
         // The inactive track is M3's surface-container-highest
         // (md.comp.slider.inactive.track.color) — never the accent. M3
@@ -2966,8 +3104,15 @@ export const slider: RecipeInput = {
                 cursor: 'pointer',
                 outline: 'none',
                 accentColor: 'var(--slider-accent)',
+                // The native thumb's leading edge travels 0 → 100% minus its
+                // own width; the fill stops a gap before it and the inactive
+                // track resumes a gap after it.
+                '--slider-track-dir': 'to right',
                 '--slider-track':
-                    'linear-gradient(to right, var(--slider-accent) var(--slider-percent, 50%), var(--slider-inactive) 0)',
+                    'linear-gradient(var(--slider-track-dir), '
+                    + 'var(--slider-accent) calc((100% - var(--slider-handle-width)) * var(--slider-fraction, 0.5) - var(--slider-gap)), '
+                    + 'transparent 0 calc((100% - var(--slider-handle-width)) * var(--slider-fraction, 0.5) + var(--slider-handle-width) + var(--slider-gap)), '
+                    + 'var(--slider-inactive) 0)',
             },
             states: {
                 // `invalid` is semantic, not an accent: it stays error under
@@ -2986,6 +3131,8 @@ export const slider: RecipeInput = {
                 },
             },
             selectors: {
+                // The thumb travels from the reading start.
+                [`&${rtl}`]: { '--slider-track-dir': 'to left' },
                 '&::-webkit-slider-runnable-track': {
                     height: 'var(--slider-track-size)',
                     borderRadius: 'calc(var(--slider-track-size) / 2)',
@@ -2995,14 +3142,14 @@ export const slider: RecipeInput = {
                     ...sliderNativeThumb,
                     marginTop: 'calc((var(--slider-track-size) - var(--slider-handle-size)) / 2)',
                 },
-                '&[data-focus-visible]::-webkit-slider-thumb': { boxShadow: sliderFocusRing },
+                '&[data-focus-visible]::-webkit-slider-thumb': sliderFocusRing,
                 '&::-moz-range-track': {
                     height: 'var(--slider-track-size)',
                     borderRadius: 'calc(var(--slider-track-size) / 2)',
                     background: 'var(--slider-track)',
                 },
                 '&::-moz-range-thumb': sliderNativeThumb,
-                '&[data-focus-visible]::-moz-range-thumb': { boxShadow: sliderFocusRing },
+                '&[data-focus-visible]::-moz-range-thumb': sliderFocusRing,
             },
             at: {
                 // Native rendering knows forced colors better than we do; the
@@ -3017,18 +3164,35 @@ export const slider: RecipeInput = {
             },
         },
         // The composed range projection (#325): the same track, handle and
-        // gap as real parts, and the stop indicator at the track's end.
+        // gap as real parts, and the stop indicator at the track's end. The
+        // inactive track is the `::before`, cut around each handle from the
+        // published geometry (#468): a handle's centre sits at its fraction
+        // of the track. Without a start fraction (one value) the first cut
+        // falls off the track's start.
         track: {
             base: {
                 position: 'relative',
                 height: 'var(--slider-track-size)',
                 marginBlock: 'calc((var(--slider-handle-size) - var(--slider-track-size)) / 2)',
                 borderRadius: 'calc(var(--slider-track-size) / 2)',
-                background: 'var(--slider-inactive)',
                 cursor: 'pointer',
+                '--slider-track-dir': 'to right',
             },
             states: { readonly: { cursor: 'default' }, disabled: { cursor: 'not-allowed' } },
             selectors: {
+                [`&${rtl}`]: { '--slider-track-dir': 'to left' },
+                '&::before': {
+                    content: '""',
+                    position: 'absolute',
+                    inset: '0',
+                    borderRadius: 'inherit',
+                    pointerEvents: 'none',
+                    background:
+                        'linear-gradient(var(--slider-track-dir), '
+                        + `var(--slider-inactive) calc(var(--slider-start-fraction, -1) * 100% - ${sliderClear}), `
+                        + `transparent 0 calc(var(--slider-fraction, 0.5) * 100% + ${sliderClear}), `
+                        + 'var(--slider-inactive) 0)',
+                },
                 // M3's stop indicator: a 4dp dot in the accent at the end of a
                 // continuous track, showing where the range ends.
                 '&::after': {
@@ -3045,13 +3209,24 @@ export const slider: RecipeInput = {
                 '&:has([data-part="mark"])::after': { content: 'none' },
             },
         },
+        // The filled span stops a gap short of each handle on it: a
+        // transparent border at the handle's end (both ends between two
+        // handles), the fill clipped inside it.
         range: {
             base: {
+                boxSizing: 'border-box',
                 height: '100%',
                 borderRadius: 'calc(var(--slider-track-size) / 2)',
                 background: 'var(--slider-accent)',
+                backgroundClip: 'padding-box',
+                borderInlineEnd: `${sliderClear} solid transparent`,
             },
             states: { disabled: {} },
+            selectors: {
+                '[data-part="track"]:has(> [data-part="thumb"] ~ [data-part="thumb"]) > &': {
+                    borderInlineStart: `${sliderClear} solid transparent`,
+                },
+            },
         },
         thumb: {
             base: {
@@ -3063,7 +3238,6 @@ export const slider: RecipeInput = {
                 marginInlineStart: 'calc(var(--slider-handle-width) / -2)',
                 borderRadius: 'calc(var(--slider-handle-width) / 2)',
                 background: 'var(--slider-accent)',
-                boxShadow: sliderGap,
                 cursor: 'pointer',
                 outline: 'none',
                 touchAction: 'none',
@@ -3075,7 +3249,7 @@ export const slider: RecipeInput = {
             states: {
                 // M3 Expressive's press: the handle narrows to 2dp.
                 pressed: { '--slider-handle-width': dp(2) },
-                'focus-visible': { boxShadow: sliderFocusRing },
+                'focus-visible': sliderFocusRing,
                 // Readonly answers to nothing, so it does not invite a click.
                 readonly: { cursor: 'default' },
                 disabled: { cursor: 'not-allowed' },
@@ -3170,7 +3344,7 @@ export const slider: RecipeInput = {
                         '&[data-orientation="vertical"]': {
                             width: 'var(--slider-handle-size)',
                             height: 'var(--slider-length)',
-                            '--slider-track': 'linear-gradient(to top, var(--slider-accent) var(--slider-percent, 50%), var(--slider-inactive) 0)',
+                            '--slider-track-dir': 'to top',
                         },
                         '&[data-orientation="vertical"]::-webkit-slider-runnable-track': {
                             width: 'var(--slider-track-size)',
@@ -3214,6 +3388,7 @@ export const slider: RecipeInput = {
                             width: 'var(--slider-track-size)',
                             height: 'var(--slider-length)',
                             marginBlock: '0',
+                            '--slider-track-dir': 'to top',
                             marginInline: 'calc((var(--slider-handle-size) - var(--slider-track-size)) / 2)',
                         },
                         // The stop indicator sits at the top of an upright track.
@@ -3223,9 +3398,20 @@ export const slider: RecipeInput = {
                         },
                     },
                 },
+                // Upright, the span grows from the foot: its handle end is
+                // the top, the low handle's the bottom.
                 range: {
                     selectors: {
-                        '&[data-orientation="vertical"]': { insetInlineStart: '0', width: '100%' },
+                        '&[data-orientation="vertical"]': {
+                            insetInlineStart: '0',
+                            width: '100%',
+                            borderInline: '0',
+                            borderBlockStart: `${sliderClear} solid transparent`,
+                        },
+                        '[data-part="track"]:has(> [data-part="thumb"] ~ [data-part="thumb"]) > &[data-orientation="vertical"]': {
+                            borderInlineStart: '0',
+                            borderBlockEnd: `${sliderClear} solid transparent`,
+                        },
                     },
                 },
                 thumb: {
@@ -3283,7 +3469,10 @@ export const progress: RecipeInput = {
     tokens: {
         '--progress-accent': 'var(--color-primary)',
         // M3's linear indicator: 4dp, the active bar standing in a 4dp gap
-        // (painted in the surface behind it, #468) with a 4dp stop at the end.
+        // with a 4dp stop at the end. The gap is still the surface behind
+        // it (`--tf-surface`): unlike the slider's handles (#468), the
+        // indeterminate sweep's position is a keyframe, not published
+        // geometry, so there is nothing to cut the track at.
         '--progress-track-size': dp(4),
     },
     keyframes: {
@@ -4235,6 +4424,315 @@ export const toggleGroup: RecipeInput = {
     defaultVariants: { color: 'secondary' },
 };
 
+// ── Chips ─────────────────────────────────────────────────────────────────
+/**
+ * `pressable()` without its ripple: M3's state layer alone on `::before`,
+ * leaving `::after` free for a drawn glyph (the chip's check). The segmented
+ * button gave this up for an `item-indicator` part (#437); a chip has no
+ * indicator part, so it keeps the trade.
+ */
+const stateLayerOnly = (ink: string): PartStyles => {
+    const layer = pressable('unused', ink);
+    const {
+        '&::after': _ripple,
+        '&[data-press-animating]::after': _wave,
+        ...selectors
+    } = layer.selectors ?? {};
+    return {
+        ...layer,
+        selectors,
+        at: { ...layer.at, 'forced-colors': { selectors: { '&::before': { display: 'none' } } } },
+    };
+};
+
+/**
+ * M3's chips (#544) — assist, filter, input and suggestion are one anatomy:
+ * a 32dp container on the small corner with a 1dp outline-variant stroke
+ * (`outlined`, M3's "flat") or a surface-container-low fill on level 1
+ * (`elevated`), label-large text, 16dp side padding that drops to 8dp beside
+ * a leading icon, a check or a trailing remove.
+ *
+ * Selected (a filter or input chip) moves to secondary-container with no
+ * stroke, and M3's check slides in before the label — segmented button's
+ * check, the same `::after` grown from zero width, so the label moves over
+ * rather than jumping; a leading icon gives its slot up to it. The action
+ * keeps M3's state layer and gives up the ripple for the check (the
+ * segmented button's trade). The trailing remove is M3's 18dp icon with its
+ * own circular state layer.
+ *
+ * `--chip-group-fill` / `--chip-group-on-fill` are the group's `color`,
+ * which the chips inside fall back to (see `chipGroup`).
+ */
+export const chip: RecipeInput = {
+    component: 'chip',
+    hooks: {
+        properties: {
+            '--chip-fill': 'The fill of a selected chip.',
+            '--chip-on-fill': 'The ink on --chip-fill.',
+            '--chip-icon': 'The leading icon ink of an unselected chip.',
+        },
+    },
+    tokens: {
+        '--chip-fill': 'var(--chip-group-fill, var(--color-secondary-container))',
+        '--chip-on-fill': 'var(--chip-group-on-fill, var(--color-secondary-container-content))',
+        '--chip-icon': 'var(--color-primary)',
+        '--chip-height': dp(32),
+    },
+    parts: {
+        root: {
+            base: {
+                boxSizing: 'border-box',
+                display: 'inline-flex',
+                alignItems: 'stretch',
+                verticalAlign: 'middle',
+                maxInlineSize: '100%',
+                blockSize: 'var(--chip-height)',
+                background: 'transparent',
+                color: 'var(--color-surface-variant-content)',
+                border: 'var(--border) solid var(--color-outline-variant)',
+                borderRadius: 'var(--radius-small)',
+                ...label,
+                lineHeight: 'var(--leading-label-large)',
+                transition: motion('background, color, border-color, box-shadow'),
+            },
+            states: {
+                on: {
+                    background: 'var(--chip-fill)',
+                    color: 'var(--chip-on-fill)',
+                    borderColor: 'transparent',
+                },
+                off: {},
+                selected: {},
+                disabled: {
+                    color: 'color-mix(in oklch, var(--color-base-content) 38%, transparent)',
+                    borderColor: 'color-mix(in oklch, var(--color-base-content) 12%, transparent)',
+                },
+            },
+            selectors: {
+                '&[data-state="on"][data-disabled]': {
+                    background: 'color-mix(in oklch, var(--color-base-content) 12%, transparent)',
+                },
+            },
+            at: {
+                'forced-colors': {
+                    states: { on: { background: 'Highlight', color: 'HighlightText', borderColor: 'Highlight' } },
+                },
+            },
+        },
+        action: withPresence(stateLayerOnly('currentColor'), {
+            base: {
+                appearance: 'none',
+                boxSizing: 'border-box',
+                display: 'inline-flex',
+                alignItems: 'center',
+                flex: '1 1 auto',
+                gap: dp(8),
+                minInlineSize: '0',
+                margin: '0',
+                paddingBlock: '0',
+                paddingInline: dp(16),
+                background: 'transparent',
+                color: 'inherit',
+                border: 'none',
+                borderRadius: 'inherit',
+                font: 'inherit',
+                textDecoration: 'none',
+                cursor: 'pointer',
+                transition: motion('padding'),
+            },
+            states: {
+                on: { paddingInlineStart: dp(8) },
+                off: {},
+                disabled: { cursor: 'not-allowed' },
+                ...focusRing,
+            },
+            selectors: {
+                // A leading icon takes M3's 8dp inset.
+                '&:has(> [data-scope="chip"][data-part="icon"])': { paddingInlineStart: dp(8) },
+                // The trailing remove owns the end inset; the action stops at
+                // M3's 8dp gap before it.
+                '[data-scope="chip"][data-part="root"]:has(> [data-scope="chip"][data-part="remove"]) > &': {
+                    paddingInlineEnd: dp(8),
+                },
+                // The check (see the recipe's doc).
+                '&::after': {
+                    content: '""',
+                    order: '-1',
+                    flex: 'none',
+                    inlineSize: '0',
+                    blockSize: dp(18),
+                    marginInlineEnd: `calc(${dp(8)} * -1)`,
+                    background: 'currentColor',
+                    mask: CHECK_MASK,
+                    opacity: '0',
+                    transition:
+                        'inline-size var(--duration-short4) var(--ease-emphasized-decelerate), '
+                        + 'margin var(--duration-short4) var(--ease-emphasized-decelerate), '
+                        + 'opacity var(--duration-short2) var(--ease-standard)',
+                },
+                '&[data-state="on"]::after': { inlineSize: dp(18), marginInlineEnd: '0', opacity: '1' },
+            },
+            at: {
+                'reduced-motion': { base: { transition: 'none' }, selectors: { '&::after': { transition: 'none' } } },
+                'forced-colors': { selectors: { '&::after': { forcedColorAdjust: 'none' } } },
+            },
+        }),
+        icon: {
+            base: {
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flex: 'none',
+                inlineSize: dp(18),
+                blockSize: dp(18),
+                fontSize: dp(18),
+                lineHeight: '1',
+                color: 'var(--chip-icon)',
+            },
+            selectors: {
+                // Selected, the check takes the leading slot.
+                '[data-scope="chip"][data-part="action"][data-state="on"] > &': { display: 'none' },
+                '[data-scope="chip"][data-part="root"][data-disabled] &': { color: 'inherit' },
+            },
+        },
+        label: {
+            base: {
+                overflow: 'hidden',
+                whiteSpace: 'nowrap',
+                textOverflow: 'ellipsis',
+            },
+        },
+        remove: withPresence(pressableCentered('chip', dp(24), 'currentColor'), {
+            base: {
+                appearance: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                alignSelf: 'center',
+                flex: 'none',
+                inlineSize: dp(18),
+                blockSize: dp(18),
+                marginInline: dp(8),
+                padding: '0',
+                border: 'none',
+                borderRadius: 'var(--radius-full)',
+                background: 'transparent',
+                color: 'inherit',
+                fontFamily: 'var(--font-sans)',
+                fontSize: dp(18),
+                lineHeight: '1',
+                cursor: 'pointer',
+            },
+            states: {
+                disabled: { cursor: 'not-allowed' },
+                ...focusRing,
+            },
+        }),
+    },
+    keyframes: rippleKeyframes('chip'),
+    variants: {
+        // M3's flat chip is the outlined base; `elevated` trades the stroke
+        // for surface-container-low on level 1, and lifts to level 2 on hover.
+        variant: {
+            outlined: {},
+            elevated: {
+                root: {
+                    base: {
+                        background: 'var(--color-surface-container-low)',
+                        borderColor: 'transparent',
+                        boxShadow: 'var(--shadow-level1)',
+                    },
+                    states: {
+                        on: { background: 'var(--chip-fill)' },
+                        disabled: {
+                            background: 'color-mix(in oklch, var(--color-base-content) 12%, transparent)',
+                            boxShadow: 'none',
+                        },
+                    },
+                    selectors: {
+                        '&:has(> [data-scope="chip"][data-part="action"]:hover):not([data-disabled])': {
+                            boxShadow: 'var(--shadow-level2)',
+                        },
+                    },
+                },
+            },
+        },
+        color: Object.fromEntries(ROLES.map((c) => [
+            c,
+            {
+                root: {
+                    base: {
+                        '--chip-fill': `var(--color-${c}-soft)`,
+                        '--chip-on-fill': `var(--color-${c}-soft-content)`,
+                    },
+                },
+            },
+        ])),
+        // M3 ships one 32dp chip; the ramp steps the container around it.
+        size: {
+            xs: { root: { base: { '--chip-height': dp(24) } } },
+            sm: { root: { base: { '--chip-height': dp(28) } } },
+            md: {},
+            lg: { root: { base: { '--chip-height': dp(40) } } },
+            xl: { root: { base: { '--chip-height': dp(48) } } },
+        },
+    },
+};
+
+/**
+ * M3's chip set (#544): a wrapping row with an 8dp gap. It publishes its
+ * `color` as `--chip-group-fill` / `--chip-group-on-fill`, which the chips
+ * inside fall back to; a chip's own `color` still wins.
+ */
+export const chipGroup: RecipeInput = {
+    component: 'chip-group',
+    hooks: {
+        properties: {
+            '--chip-group-fill': 'The selected fill the chips inside fall back to.',
+            '--chip-group-on-fill': 'The ink on --chip-group-fill.',
+        },
+    },
+    tokens: {
+        '--chip-group-fill': 'var(--color-secondary-container)',
+        '--chip-group-on-fill': 'var(--color-secondary-container-content)',
+    },
+    parts: {
+        root: {
+            base: {
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: dp(8),
+            },
+            // Each chip carries the flag itself; the root only lays them out.
+            states: { disabled: {}, invalid: {}, required: {} },
+            selectors: {
+                '&[data-orientation="vertical"]': { flexDirection: 'column', alignItems: 'flex-start' },
+            },
+        },
+    },
+    variants: {
+        color: Object.fromEntries(ROLES.map((c) => [
+            c,
+            {
+                root: {
+                    base: {
+                        '--chip-group-fill': `var(--color-${c}-soft)`,
+                        '--chip-group-on-fill': `var(--color-${c}-soft-content)`,
+                    },
+                },
+            },
+        ])),
+        size: {
+            xs: { root: { base: { gap: dp(4) } } },
+            sm: { root: { base: { gap: dp(4) } } },
+            md: {},
+            lg: { root: { base: { gap: dp(12) } } },
+            xl: { root: { base: { gap: dp(16) } } },
+        },
+    },
+};
+
 // ── Number input ──────────────────────────────────────────────────────────
 /**
  * The stepper: an icon button riding inside the outlined field. Bounded
@@ -4707,13 +5205,27 @@ export const input: RecipeInput = {
         root: withPresence(tfRoot(), {
             states: { disabled: {}, invalid: {}, required: {}, readonly: {} },
         }),
-        label: withPresence(tfLabel('input'), {
+        label: withPresence(withPresence(tfLabel('input'), tfNotchedLabel('[data-scope="input"][data-part="root"]', TF_FLOATED)), {
             states: { disabled: {}, invalid: {}, required: {} },
         }),
         control: withPresence(tfBox(), {
             base: {
                 display: 'inline-flex',
                 alignItems: 'center',
+            },
+            selectors: {
+                // The outline part draws the outline (#468): the box keeps
+                // its border's room, unpainted, and drops the focus ring.
+                '&:has(> [data-part="outline"])': {
+                    position: 'relative',
+                    borderColor: 'transparent',
+                    boxShadow: 'inset 0 calc(-1 * var(--tf-indicator)) 0 var(--tf-indicator-color)',
+                },
+            },
+            at: {
+                // The outline hides under forced colours: the box's own
+                // system border is the field's bounds again.
+                'forced-colors': { selectors: { '&:has(> [data-part="outline"])': { borderColor: 'CanvasText' } } },
             },
             states: {
                 invalid: {},
@@ -4745,6 +5257,8 @@ export const input: RecipeInput = {
                 '&::-webkit-search-decoration': { appearance: 'none' },
             },
         },
+        outline: tfOutline(),
+        notch: tfNotch('input'),
         // M3's leading / trailing icon: 24dp in on-surface-variant, centred
         // in the container 12dp from its edge, ordered logically. A leading
         // one moves the resting label past it (`tfRoot`).
@@ -6221,19 +6735,18 @@ export const join: RecipeInput = {
 };
 
 /**
- * Navbar — M3's top app bar: a surface-container band, no border (Material
- * separates by tone, not line), the title area in the headline type. Colour
- * refills the band with the role pair, which is the M1-era coloured app bar
+ * Navbar — M3's top app bar: a surface band, no border (Material separates
+ * by tone, not line), the title area in the headline type. Colour refills
+ * the band with the role pair, which is the M1-era coloured app bar
  * Material still specifies for expressive products.
- */
-/**
+ *
  * M3's top app bar (#419): `small` (64dp, surface, a title-large headline),
  * `center-aligned` (the `center` part is the centred headline), `medium` and
  * `large` (112 / 152dp, the headline — the `center` part — on its own row
  * under the icons, headline-small / headline-medium), and `bottom`, the
- * bottom app bar (80dp, surface-container). M3 fills a scrolled-under top
- * bar with surface-container; zero publishes no scroll state for it to key
- * on (#530).
+ * bottom app bar (80dp, surface-container). A top bar with content
+ * scrolled under it fills with surface-container, keyed on the root's
+ * `scrolled` flag (#530); a coloured bar keeps its role pair.
  */
 export const navbar: RecipeInput = {
     component: 'navbar',
@@ -6249,7 +6762,16 @@ export const navbar: RecipeInput = {
                 background: 'var(--color-surface)',
                 color: 'var(--color-surface-content)',
                 ...type('body-medium'),
+                transition: motion('background-color, color'),
             },
+            selectors: {
+                // Scrolled under: surface-container, M3's on-scroll fill.
+                '&[data-scrolled]:not([data-color])': {
+                    background: 'var(--color-surface-container)',
+                    color: 'var(--color-surface-container-content)',
+                },
+            },
+            at: { 'reduced-motion': { base: { transition: 'none' } } },
         },
         // The small bar's headline sits here, after the navigation icon:
         // title-large, 16dp in.
@@ -7971,7 +8493,7 @@ export const diff: RecipeInput = {
 export const recipes: RecipeInput[] = [
     button, tabs, collapsible, accordion, dialog, popover, tooltip, hoverCard, menu, menubar, select,
     switchRecipe, checkbox, checkboxGroup, radioGroup, field, fieldset, slider, progress, avatar, avatarGroup, toast, combobox,
-    toggle, toggleGroup, numberInput, ratingGroup, treeView, input, textarea,
+    toggle, toggleGroup, chip, chipGroup, numberInput, ratingGroup, treeView, input, textarea,
     card, alert, emptyState, badge, divider, skeleton, spinner,
     kbd, status, indicator, stats, timeline, chat, chatLog, radialProgress, join,
     navbar, navList, breadcrumbs, pagination, steps, drawer,

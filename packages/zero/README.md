@@ -32,7 +32,7 @@ import '@sigx/zero-basic/css';         // ← the design system (swappable)
 
 Button · Tabs · Collapsible · Accordion · Dialog · Popover · Tooltip · HoverCard · Menu · Menubar ·
 Select · Switch · Checkbox · CheckboxGroup · RadioGroup · Slider · Progress ·
-Field · Fieldset · Avatar · AvatarGroup · Toast · Combobox · Toggle · ToggleGroup · NumberInput ·
+Field · Fieldset · Avatar · AvatarGroup · Toast · Combobox · Toggle · ToggleGroup · Chip · ChipGroup · NumberInput ·
 RatingGroup · TreeView · Input · Textarea · Card · Alert · EmptyState · Badge · Divider ·
 Skeleton · Spinner · Kbd · Status · Indicator · Stats · Timeline · Chat · ChatLog · RadialProgress · Join ·
 Navbar · NavList · Breadcrumbs · Pagination · Steps · Drawer · Table · FileUpload · Carousel · Swap · Countdown · Diff
@@ -70,7 +70,7 @@ run once at the component boundary; timing reaches the element.
 `createControllableState` (public, `@sigx/zero/behaviors`) returns that
 Model, and `createInertState` seeds a part's fallback context.
 
-**Value shapes follow `multiple`.** Select, Combobox and ToggleGroup hold
+**Value shapes follow `multiple`.** Select, Combobox, ToggleGroup and a selectable ChipGroup hold
 one value in single mode (`T | null` / `V | null` for a data-driven Select or
 Combobox, `string` for hand-written items and for ToggleGroup) and an array
 under `multiple` — typed through the overloads, so a string signal never
@@ -78,7 +78,7 @@ binds a multiple group. RadioGroup takes `items` too (`itemKey` is the
 posted value, `itemLabel`, `itemDisabled`, the `item` slot); its model stays
 the string a native radio group posts.
 
-**One roving tab stop, whatever the model says.** Tabs, ToggleGroup, Steps
+**One roving tab stop, whatever the model says.** Tabs, ToggleGroup, ChipGroup, Steps
 and TreeView keep exactly one item in the tab order: the selected item while
 it is rendered and enabled, else the first enabled item. Once the group has
 mounted, a value that names nothing (a typo, a removed item) or only
@@ -88,6 +88,44 @@ because an unregistered value may still name an item that renders later.
 Horizontal arrow keys follow the reading direction: under `dir="rtl"`
 ArrowRight moves to the item on the visual right, which is the previous one
 in DOM order.
+
+**Chips: action, selection, removal (#544).** A `Chip` is some mix of
+three behaviours, and the design system decides which one looks like an
+assist, filter, input or suggestion chip:
+
+```tsx
+<ChipGroup.Root label="Filters" selectable multiple model={() => state.filters}>
+    <Chip.Root value="open"><Chip.Action>Open</Chip.Action></Chip.Root>
+    <Chip.Root value="mine"><Chip.Action><Chip.Icon>★</Chip.Icon>Mine</Chip.Action></Chip.Root>
+</ChipGroup.Root>
+
+<ChipGroup.Root label="Recipients">
+    <Chip.Root value="ada" removable onRemove={() => drop('ada')}>
+        <Chip.Action><Chip.Label>Ada Lovelace</Chip.Label></Chip.Action>
+        <Chip.Remove />
+    </Chip.Root>
+</ChipGroup.Root>
+```
+
+- **Action.** `Chip.Action` is a `<button>`, or a link through `asChild`.
+- **Selection.** A `selectable` chip is a toggle: the action carries
+  `aria-pressed`, and `root` and `action` hold `data-state="on" | "off"`
+  (with `data-selected` on `root`). Standalone, it binds its own boolean
+  model (`model` / `defaultSelected` / `selectedChange`). Inside a
+  `selectable` group, the group's value decides it.
+- **Removal.** `removable` enables Backspace/Delete on the action (announced
+  through `aria-keyshortcuts`), and `Chip.Remove` is the trailing button
+  (default glyph `×`, name `Remove <text>`). The button is out of the tab
+  order, the combobox tag's rule. Both emit `remove`, and the app drops the
+  chip. Inside a group, focus first moves to the next enabled chip, else the
+  previous one.
+
+`ChipGroup.Root` is a `role="group"` named by `label`, with one roving tab
+stop across the actions. Without `selectable` it has no model, and the chips
+only act or remove. With it, the value is a `string` (`''` when nothing is
+chosen; `deselectable={false}` keeps one) or, under `multiple`, a
+`string[]`. The group posts it through a hidden `<select>` while `name` is
+set.
 
 **A disabled TreeView node still navigates.** A pointer can focus a disabled
 node, and from there the arrow keys, Home/End and typeahead move to its
@@ -286,6 +324,31 @@ so they flip with the reading direction.
         <Input.Affix placement="start">https://</Input.Affix>
         <Input.Input />
         <Input.Affix placement="end">.com</Input.Affix>
+    </Input.Control>
+</Input.Root>
+```
+
+**An outline a floated label can notch (#468).** `Input.Outline` (optional,
+inside `Input.Control`) renders the field's outline as an `aria-hidden`
+`<fieldset>` (part `outline`) holding an empty `<legend>` (part `notch`).
+The runtime publishes the layout inline size of the input's visible label —
+its `Input.Label`, or a `Field.Label` whose field the input adopted — on
+the outline as `--input-label-inline-size` (px, measured before transforms
+and kept current by a `ResizeObserver`; `0px` for a visually hidden label or
+none). A design system whose label floats onto the border sizes the notch
+from it at the scale it floats the label with, and the engine cuts the
+fieldset's border behind the label: no paint stands in for the surface
+behind the field, so the notch is right over an image or a gradient too.
+Material's outlined field draws its outline this way; the other five skins,
+whose labels never float, leave the part undisplayed and keep the control's
+own border.
+
+```tsx
+<Input.Root variant="outlined" model={() => state.name}>
+    <Input.Label>Full name</Input.Label>
+    <Input.Control>
+        <Input.Input />
+        <Input.Outline />
     </Input.Control>
 </Input.Root>
 ```
@@ -608,6 +671,21 @@ it and hand the active tab's own underline over to it; daisyui, brutalist
 and heroui keep their static active style and render it `display: none`.
 The four names are the tabs anatomy's declared `runtimeProperties` (#537).
 
+**A Tabs indicator can run under the label** (#530). Wrap a tab's text in the
+optional `Tabs.TabLabel` span and the indicator also publishes that label's
+inline extent, in the same list coordinates, as
+`--tabs-indicator-content-inset-inline-start` and
+`--tabs-indicator-content-inline-size`. A skin reads them for a
+content-width mark — Material 3's primary tabs underline the label, not the
+tab — and keeps the full-tab quartet for everything else. Without a label
+the pair repeats the tab's own inline offset and size, so a recipe may use
+it unconditionally. The label is only a measuring hook: the tab keeps the
+role, the name and the ink.
+
+```tsx
+<Tabs.Tab value="a"><Tabs.TabLabel>Profile</Tabs.TabLabel></Tabs.Tab>
+```
+
 ```tsx
 <Tabs.Root defaultValue="a" lazyMount>
     <Tabs.List aria-label="Account">
@@ -743,7 +821,10 @@ root and handle, `aria-disabled`, out of the tab order, no keys, no drag.
 **Values a recipe can read** (#537). Progress and RadialProgress write
 `--progress-percent` on their root (one name for both, so one recipe idiom
 paints a bar and a ring; absent while indeterminate), Slider
-`--slider-percent` and Diff `--diff-percent` on theirs, and Countdown the
+`--slider-percent` — beside it the unitless `--slider-fraction` and, while
+several thumbs share the rail, the lowest one's `--slider-start-fraction`
+(#468), so a recipe can cut the track around a handle — and Diff
+`--diff-percent` on theirs, and Countdown the
 raw number as `--countdown-value` on its value part. Each anatomy declares
 its names as `runtimeProperties`, so `manifest.json` lists them per
 component; they are web-only runtime properties (`RUNTIME_PROPERTIES`) a
@@ -1059,6 +1140,24 @@ then scrolls in a box inside the panel). Both properties are web-only
 runtime properties (`RUNTIME_PROPERTIES`). A press on an interactive
 descendant, a secondary button, or a press while text in the part is
 selected never starts a swipe.
+
+**Popup axes (#514).** Dialog, Drawer, Popover, Tooltip, Menu and HoverCard
+take their axis props on the Trigger, and the popup (Drawer's panel) — a
+top-layer sibling of it — renders the same `data-color`, `data-size`,
+`data-variant`, custom `data-<axis>` and `data-mod-*` attributes, kept in
+step with the Trigger's props and present in server markup. So a design
+system can vary the surface per use, not only the button that opens it:
+
+```tsx
+<Dialog.Root>
+    <Dialog.Trigger variant="full-screen">Edit profile</Dialog.Trigger>
+    <Dialog.Popup>…</Dialog.Popup>   {/* renders data-variant="full-screen" */}
+</Dialog.Root>
+```
+
+The popup has no axis props of its own, so it can never disagree with its
+Trigger, and a popup opened without a Trigger (only through its model)
+carries none.
 
 Popup geometry is published the same way (#278). Every popup the built-in
 position strategy places — Select, Combobox, Menu and its submenus, Popover,
@@ -1655,8 +1754,10 @@ widths as a `<colgroup>` of `column` parts: each `<col>` carries
 property, never a `width` literal, so a responsive rule can take it back. A
 `Table.Cell` or `Table.HeaderCell` that names its column (`column={2}` or
 `column="age"`) takes the alignment as `--table-cell-align`, which every
-skin's cell recipe reads. A header cell with no children renders its
-column's label. Naming a column the spec doesn't have throws.
+skin's cell recipe reads. Both are the table anatomy's declared
+`runtimeProperties` (#538) — web runtime properties (`RUNTIME_PROPERTIES`),
+so a lynx build reads them only inside `targets.web`. A header cell with no
+children renders its column's label. Naming a column the spec doesn't have throws.
 
 ```tsx
 <Table.Root columns={[{ label: 'Time', width: '8rem' }, { label: 'What' }, { key: 'cost', label: 'Cost', align: 'end' }]}>
@@ -1768,7 +1869,9 @@ growing in `@layer zero.structure` with `field-sizing: content` and `lh`
 bounds — so it is right before hydration (the element's `rows` follows
 `minRows` meanwhile, for engines without `field-sizing`), and a design system has nothing to
 write (the rule also sets `resize: none`, since a manual resize would switch
-the growth off). `createAutosize` (on `@sigx/zero/behaviors`) is the runtime
+the growth off). The two bounds are the textarea anatomy's declared
+`runtimeProperties` (#538), web-only like every inline write.
+`createAutosize` (on `@sigx/zero/behaviors`) is the runtime
 half: it measures the block padding + border a `border-box` element's bounds
 must add (`--textarea-block-chrome`), and on an engine without
 `field-sizing` it measures `scrollHeight` and writes the height inline. Like
@@ -2038,6 +2141,18 @@ navigation landmark (NavList's `<nav>`) and one `<main>` in both regimes,
 and each region scrolls on its own while the frame and the document stay
 put. Page CSS sits outside or after the four layers — `@layer zero, app;`
 first in the app's entry stylesheet (docs/architecture.md, "App CSS").
+
+**A Navbar knows when content is scrolled under it** (#530). `Navbar.Root`
+carries `data-scrolled` while the content it sits over is scrolled past its
+top — the document scroller by default. A shell whose `<main>` is the
+scroller names it with `scrollContainer`: an element, a `{ current }` ref or
+a getter, read after mount, so it may name an element rendered after the
+bar. The flag is set on mount, never in server markup. zero-material fills a
+scrolled-under top app bar with surface-container off it.
+
+```tsx
+<Navbar.Root scrollContainer={() => mainEl}>…</Navbar.Root>
+```
 
 **`Stack.Item grow` grows from zero** (#454). The design systems compile
 `grow` to `flex-grow: 1` and `flex-basis: 0`, like Tailwind's `flex-1`, so a
@@ -2766,7 +2881,9 @@ same behaviors, held to the same conformance assertion:
   (`parent` — which same-scope part each part renders inside) and, for parts
   that carry `data-placement`, the `placements` subset; parts that take
   layout attributes name theirs as `layout`; a part that re-carries a named
-  axis beside the scope's carrier names it in `carries`; a part whose job
+  axis beside the scope's carrier names it in `carries`; a top-level part
+  that renders the carrier's whole axis surface too (an overlay popup)
+  declares `mirrorsAxes` and spreads `createAxisMirror`'s attributes; a part whose job
   is paint rather than text (a check, a thumb, a dot) declares `paint` — and `toJSON()`
   emits exactly the shape zero's own `manifest.json` carries per component.
   States are governed: every value must be a member of `STATE_VOCABULARY`
@@ -2868,8 +2985,8 @@ same behaviors, held to the same conformance assertion:
   only, states from the closed set, flags declared and presence-only,
   `data-placement` from the part's declared subset, DOM nesting matching the
   declared part tree, `hidden` exactly where `hiddenIn` says, and
-  `data-color`/`data-size`/`data-variant` only on the carrier or a part that
-  declares it `carries` that axis. It throws a
+  `data-color`/`data-size`/`data-variant` only on the carrier, a part that
+  declares it `carries` that axis, or a part that declares `mirrorsAxes`. It throws a
   plain `Error`, so it works under any test runner. A component rendering
   custom axes names them: `expectAnatomy(el, anatomy, { axes: ['emphasis'] })`.
   The rules themselves are platform-neutral: `expectAnatomyElements`
@@ -2928,6 +3045,19 @@ downstream platform's build.
   color="warning">` paints one figure in a row. The nearest carrier wins: a design system's
   compiled CSS lets the part's own value outrank the carrier's, and a part
   without one follows the carrier.
+- A part's `mirrorsAxes` says it renders the carrier's whole axis surface
+  as well (#514): the overlay popups — `dialog.popup`, `popover.popup`,
+  `tooltip.popup`, `menu.popup`, `hover-card.popup`, `drawer.panel` — are
+  top-layer siblings of the Trigger that carries the axes, so the runtime
+  copies every axis attribute the Trigger renders (`data-color`,
+  `data-size`, `data-variant`, each custom `data-<axis>`, each `data-mod-*`)
+  onto the popup and keeps it in step, server markup included. The popup
+  takes no axis prop: `<Tooltip.Trigger variant="rich">` is the one way in,
+  and a design system's rules for the popup, and for every part inside it,
+  are anchored on the popup. A popup rendered without its Trigger mirrors
+  nothing. An ecosystem overlay does the same with `createAxisMirror` from
+  `@sigx/zero/behaviors`: the trigger publishes `variantAttrs(props)`, the
+  popup spreads `mirror.attrs()`.
 - A part's `paint` says its job is PAINT rather than text (#31) — a check,
   a thumb, a range, a dot, a spinner, the rating star. The contrast audit
   measures every declared paint part against the 3:1 non-text floor, in
