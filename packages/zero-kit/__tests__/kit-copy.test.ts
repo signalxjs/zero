@@ -190,9 +190,27 @@ describe('copyKit', () => {
             expect(() => p.copy()).not.toThrow();
         });
 
-        it('does not count an optional peer', () => {
-            const p = pkg({ peerDependencies: { a: '1' }, peerDependenciesMeta: { a: { optional: true } } }, { 'index.js': "import 'a';\n" });
-            expect(() => p.copy()).toThrow(/imports "a"/);
+        it('only warns about an optional peer, in the code that needs it', () => {
+            const p = pkg({
+                exports: { '.': './dist/index.js', './charts': { types: './dist/charts.d.ts', import: './dist/charts.js' } },
+                peerDependencies: { a: '1' }, peerDependenciesMeta: { a: { optional: true } },
+            }, { 'index.js': 'export {};\n', 'charts.js': "import 'a';\n", 'charts.d.ts': "export type { A } from 'a';\n" });
+            p.copy();
+            expect(p.warnings).toEqual([expect.stringMatching(/dist\/charts\.js imports "a", an optional peer/)]);
+        });
+
+        it('only warns about an import that is only in a declaration file', () => {
+            const p = pkg({}, { 'index.js': 'export {};\n', 'index.d.ts': "export type { Rgb } from 'culori';\n" });
+            p.copy();
+            expect(p.warnings).toEqual([expect.stringMatching(/dist\/index\.d\.ts imports "culori".*types are incomplete/)]);
+        });
+
+        it.each([
+            ['a name', "export type { Nope } from '@sigx/zero-kit';\n", /imports Nope from "@sigx\/zero-kit"/],
+            ['a module', "export type { X } from '@sigx/zero-kit/build';\n", /imports "@sigx\/zero-kit\/build"/],
+        ])('fails on %s of the kit that is missing from the copy, also in a declaration file', (_, source, message) => {
+            const p = pkg({}, { 'index.js': 'export {};\n', 'index.d.ts': source });
+            expect(() => p.copy()).toThrow(message);
         });
 
         it('looks only at what an app can reach', () => {

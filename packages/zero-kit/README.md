@@ -493,9 +493,10 @@ system:
 ```
 
 Nothing is copied when the kit is under `dependencies` or a required peer. The
-build then fails when an entry point still imports a package your `package.json`
-does not declare, and names the file and the import; for a `private` package it
-only warns. `copyKit: false` turns all of this off. Compiling again without
+build then fails when the code behind an entry point still imports a package your
+`package.json` does not declare, and names the file and the import. It only warns
+about an optional peer, about an import that is only in a `.d.ts` file, and in a
+`private` package. `copyKit: false` turns all of this off. Compiling again without
 building, as `sigx zero:validate` scripts do, brings the kit's imports back:
 build last before you publish, for example with `"prepack": "npm run build"`.
 

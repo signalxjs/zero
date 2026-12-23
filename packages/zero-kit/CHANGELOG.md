@@ -13,10 +13,10 @@
     without copying the helpers.
 
   `build.mjs` and the build script stay as they are.
-- **The build now fails** when an entry point of the package imports a package
-  that `package.json` lists neither under `dependencies` nor as a required peer:
-  an app could not load it. Add the dependency, or pass `copyKit: false`. A
-  `private` package gets a warning instead.
+- **The build now fails** when the code behind an entry point imports a package
+  that `package.json` does not declare: an app could not load it. Add the
+  dependency, or pass `copyKit: false`. It only warns about an optional peer,
+  about an import that is only in a `.d.ts` file, and in a `private` package.
 - `dist/zero-kit/` belongs to the build now. Rename a folder of that name in your
   sources.
 

@@ -106,8 +106,9 @@ export interface StandardBuildOptions {
      * there, so that an app can install this design system without the kit
      * (#591). Nothing is copied when the package lists the kit under
      * `dependencies` or as a required peer. The build then fails when an entry
-     * point still imports a package the manifest does not declare; for a
-     * `private` package that is a warning. Default `true`; `false` leaves the
+     * point's code still imports a package the manifest does not declare. It
+     * only warns about an optional peer, about an import that is only in a
+     * declaration file, and in a `private` package. Default `true`; `false` leaves the
      * compiled modules alone.
      */
     copyKit?: boolean;

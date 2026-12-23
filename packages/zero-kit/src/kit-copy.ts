@@ -128,8 +128,9 @@ export interface CopyKitOptions {
  * Copies what the compiled files in `outDir` use of the kit and points their
  * imports at the copy. Running it again gives the same result, also when the
  * compiler rewrote only some of the files. Throws when an app could not load
- * the package because of an import its manifest does not declare; for a
- * `private` package, which no app installs, that is a warning.
+ * the package because its code imports a package the manifest does not mention,
+ * or something of the kit that can't be copied; for a `private` package, which
+ * no app installs, that is a warning.
  */
 export function copyKit({ outDir, generated = [], name, kit = join(kitRoot, 'dist'), logger }: CopyKitOptions): void {
     const files = compiledFiles(outDir);
@@ -160,12 +161,23 @@ export function copyKit({ outDir, generated = [], name, kit = join(kitRoot, 'dis
             if (/^[./#]/.test(id) || /^[a-z]+:/i.test(id) || isBuiltin(id)) continue;
             const pkg = packageOf(id);
             if (pkg === manifest.name || required.has(pkg)) continue;
-            problems.push(`${where(file)} imports "${id}", which package.json does not list under dependencies or as a required peer`
-                + (pkg === KIT ? `. Only what ${DEFINE} exports can be copied` : ''));
+            const found = `${where(file)} imports "${id}"`;
+            if (pkg === KIT) {
+                problems.push(`${found}. Only what ${DEFINE} exports can be copied`);
+            } else if (manifest.peerDependencies?.[pkg] !== undefined) {
+                // Declared: an entry point of its own for it is a common setup.
+                // In a declaration it is no news either.
+                if (!isDts(file)) logger.warn(`[${name}] ${found}, an optional peer: an app without it can't load what imports this file`);
+            } else if (isDts(file)) {
+                // Compiled code has no type imports left, so the package loads.
+                logger.warn(`[${name}] ${found}, which package.json does not declare: the types are incomplete in an app without ${pkg}`);
+            } else {
+                problems.push(`${found}, which package.json does not list under dependencies or peerDependencies`);
+            }
         }
     }
     if (problems.length === 0) return;
-    const message = `[${name}] an app that installs this package could not load it:\n   - ${[...new Set(problems)].join('\n   - ')}`;
+    const message = `[${name}] an app that installs this package could not use it:\n   - ${[...new Set(problems)].join('\n   - ')}`;
     if (!manifest.private) throw new Error(message);
     logger.warn(message);
 
