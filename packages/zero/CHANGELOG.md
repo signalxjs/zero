@@ -2,6 +2,36 @@
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-23
+
+### Upgrading
+
+Nothing was removed: every export, subpath, part and attribute of 0.17.0 is
+still there. These can need a change:
+
+- **Install `sigx` 1.1 or later.** The peer range is `^1.1.0`.
+- **An app's own `data-x-*` attribute on a zero part throws** (#457). Rename
+  it; the prefix now belongs to domain flags. An axis named `x-...` is refused
+  as well.
+- **`Stack.Item grow` starts from zero** (#454). Several `grow` items share the
+  space equally, not by content, and in a column a growing item can be smaller
+  than its content. For the old behaviour set `flex-basis: auto` on the item.
+- **Overlay popups carry their trigger's axes** (#514). A Dialog, Drawer,
+  Popover, Tooltip, Menu or HoverCard popup now has the trigger's `data-color`,
+  `data-size` and so on. Check your own CSS that selects such an attribute
+  without a part, for example `[data-color="error"]`.
+- **`Field.Root` has `data-placeholder` while its control is empty** (#469), and
+  `Navbar.Root` has `data-scrolled` once the page is scrolled (#530). Markup
+  snapshots of a mounted page change; CSS that selects these attributes without
+  a part can match more.
+- **`slider.mark` has `data-state`** (#490). A design system that styles marks
+  should style `active` and `inactive`.
+- **Text in an `Input.Adornment`** still works. Move it to `Input.Affix`, which
+  design systems align as text (#467).
+- **Types:** TypeScript no longer checks the element type inside a `children`
+  array. `Combobox.Root` without `items` types its `filter` function's first
+  argument as `string` (the label), not `unknown`.
+
 ### Added
 
 - **`AppShell`, the app frame (#459, #542).** A new layout scope,
@@ -91,8 +121,7 @@
   declaration, and `toJSON()` emits `runtimeProperties` on the component only
   when the list is non-empty, as it does `models`. The kit's `mergeManifests`
   holds an ecosystem fragment's names to its scope's prefix; a recipe then
-  reads them bare, web-only. Zero's own anatomies do not declare theirs yet:
-  they are still listed in the kit's `RUNTIME_PROPERTIES`.
+  reads them bare, web-only.
 
 - **`Input.Outline`, an outline a floated label can notch, and the
   slider's handle geometry (#468, part of #413).** `Input.Outline`
