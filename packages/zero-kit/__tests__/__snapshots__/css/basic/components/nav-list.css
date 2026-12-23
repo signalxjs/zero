@@ -52,6 +52,7 @@
         font: inherit;
         text-align: start;
         inline-size: 100%;
+        box-sizing: border-box;
         cursor: pointer;
         color: var(--nav-ink);
         padding: var(--space-xs) var(--space-md);

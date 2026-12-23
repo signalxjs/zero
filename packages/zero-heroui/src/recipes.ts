@@ -4344,7 +4344,7 @@ export const skeleton: RecipeInput = {
 export const spinner: RecipeInput = {
     component: 'spinner',
     tokens: {
-        '--spinner-size': 'calc(var(--size-field) * 0.5)',
+        '--spinner-size': 'calc(var(--size-field) * 5)',
         '--spinner-ink': 'var(--hero-primary)',
         '--spinner-track': 'var(--hero-line)',
     },
@@ -4365,9 +4365,9 @@ export const spinner: RecipeInput = {
     },
     variants: {
         size: {
-            sm: { root: { base: { '--spinner-size': 'calc(var(--size-field) * 0.4)' } } },
+            sm: { root: { base: { '--spinner-size': 'calc(var(--size-field) * 4)' } } },
             md: {},
-            lg: { root: { base: { '--spinner-size': 'calc(var(--size-field) * 0.7)' } } },
+            lg: { root: { base: { '--spinner-size': 'calc(var(--size-field) * 7)' } } },
         },
     },
     keyframes: { 'zero-heroui-spin': 'to { transform: rotate(360deg); }' },
@@ -5195,6 +5195,7 @@ export const navList: RecipeInput = {
                 font: 'inherit',
                 textAlign: 'start',
                 inlineSize: '100%',
+                boxSizing: 'border-box',
                 cursor: 'pointer',
                 color: 'var(--hero-muted)',
                 padding: 'var(--space-sm) var(--space-md)',

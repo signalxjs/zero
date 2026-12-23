@@ -8023,7 +8023,7 @@
 
 @layer zero.recipes {
     [data-scope="spinner"][data-part="root"] {
-        --spinner-size: calc(var(--size-field) * 0.6);
+        --spinner-size: calc(var(--size-field) * 6);
         --spinner-ink: var(--color-primary);
         --spinner-track: var(--color-base-content);
     }
@@ -8072,19 +8072,19 @@
     }
 
     [data-scope="spinner"][data-part="root"][data-size="xs"] {
-        --spinner-size: calc(var(--size-field) * 0.4);
+        --spinner-size: calc(var(--size-field) * 4);
     }
 
     [data-scope="spinner"][data-part="root"][data-size="sm"] {
-        --spinner-size: calc(var(--size-field) * 0.5);
+        --spinner-size: calc(var(--size-field) * 5);
     }
 
     [data-scope="spinner"][data-part="root"][data-size="lg"] {
-        --spinner-size: calc(var(--size-field) * 0.8);
+        --spinner-size: calc(var(--size-field) * 8);
     }
 
     [data-scope="spinner"][data-part="root"][data-size="xl"] {
-        --spinner-size: var(--size-field);
+        --spinner-size: calc(var(--size-field) * 10);
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -9593,6 +9593,7 @@
         font: inherit;
         text-align: start;
         inline-size: 100%;
+        box-sizing: border-box;
         cursor: pointer;
         color: var(--nav-ink);
         padding: var(--space-xs) var(--space-md);

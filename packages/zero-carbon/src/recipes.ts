@@ -4826,7 +4826,7 @@ export const skeleton: RecipeInput = {
 export const spinner: RecipeInput = {
     component: 'spinner',
     tokens: {
-        '--spinner-size': 'calc(var(--size-field) * 0.5)',
+        '--spinner-size': 'calc(var(--size-field) * 5)',
         '--spinner-ink': 'var(--carbon-interactive)',
         '--spinner-track': 'var(--carbon-line)',
     },
@@ -4847,11 +4847,11 @@ export const spinner: RecipeInput = {
     },
     variants: {
         size: {
-            sm: { root: { base: { '--spinner-size': 'calc(var(--size-field) * 0.4)' } } },
+            sm: { root: { base: { '--spinner-size': 'calc(var(--size-field) * 4)' } } },
             md: {},
-            lg: { root: { base: { '--spinner-size': 'calc(var(--size-field) * 0.7)' } } },
-            xl: { root: { base: { '--spinner-size': 'calc(var(--size-field) * 0.9)' } } },
-            '2xl': { root: { base: { '--spinner-size': 'var(--size-field)' } } },
+            lg: { root: { base: { '--spinner-size': 'calc(var(--size-field) * 7)' } } },
+            xl: { root: { base: { '--spinner-size': 'calc(var(--size-field) * 9)' } } },
+            '2xl': { root: { base: { '--spinner-size': 'calc(var(--size-field) * 10)' } } },
         },
     },
     keyframes: { 'zero-carbon-spin': 'to { transform: rotate(360deg); }' },
@@ -5707,6 +5707,7 @@ export const navList: RecipeInput = {
                 font: 'inherit',
                 textAlign: 'start',
                 inlineSize: '100%',
+                boxSizing: 'border-box',
                 cursor: 'pointer',
                 color: 'var(--color-base-content)',
                 padding: 'var(--space-sm) var(--space-lg)',
