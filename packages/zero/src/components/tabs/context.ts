@@ -14,9 +14,19 @@ export interface TabsContext {
     orientation(): Orientation;
     activationMode(): TabsActivationMode;
     loop(): boolean;
+    /** Root `lazyMount`: a panel renders its slot only once it has been active. */
+    lazyMount(): boolean;
+    /** Root `unmountOnExit`: an inactive panel drops its slot. */
+    unmountOnExit(): boolean;
     tabId(value: string): string;
     panelId(value: string): string;
     keydown(e: KeyboardEvent, value: string): void;
+    /**
+     * Bumped whenever a `Tabs.TabLabel` mounts or unmounts (#530), so the
+     * indicator re-measures when the label it reads comes or goes.
+     */
+    labelsVersion(): number;
+    labelsChanged(): void;
 }
 
 function makeInertTabs(): TabsContext {
@@ -28,9 +38,13 @@ function makeInertTabs(): TabsContext {
         orientation: () => 'horizontal',
         activationMode: () => 'automatic',
         loop: () => true,
+        lazyMount: () => false,
+        unmountOnExit: () => false,
         tabId: (v) => `zx-tabs-inert-tab-${v}`,
         panelId: (v) => `zx-tabs-inert-panel-${v}`,
         keydown: () => {},
+        labelsVersion: () => 0,
+        labelsChanged: () => {},
     };
 }
 

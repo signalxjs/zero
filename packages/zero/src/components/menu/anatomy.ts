@@ -8,9 +8,16 @@ export const menuAnatomy = defineAnatomy('menu', {
         flags: ['disabled', 'focus-visible', 'pressed', 'press-animating'],
         tokens: ['color', 'radius-field', 'size', 'text'],
         asChild: true,
+        absorbable: true,
     },
+    // Anchor-positioned: carries `data-placement` plus the published
+    // POSITION_PROPERTIES — `--anchor-width`/`--anchor-height`,
+    // `--available-width`/`--available-height`, `--transform-origin`.
+    // Mirrors the trigger's axis attributes (#514) — see `PartSpec.mirrorsAxes`.
+    // A sub-popup is a DOM descendant of it, so the submenus follow.
     popup: {
         element: 'div',
+        mirrorsAxes: true,
         states: ['open', 'closed'],
         placements: [...PLACEMENT_VOCABULARY],
         tokens: ['color', 'radius-box'],
@@ -70,7 +77,8 @@ export const menuAnatomy = defineAnatomy('menu', {
         asChild: true,
     },
     // Distinct from `popup` so a side-attached submenu can animate on its own
-    // axis (translateX) without descendant selectors.
+    // axis (translateX) without descendant selectors. Positioned like the
+    // popup, so it carries the same POSITION_PROPERTIES.
     'sub-popup': {
         element: 'div',
         parent: 'popup',
@@ -84,11 +92,17 @@ export const menuAnatomy = defineAnatomy('menu', {
     // the surface is a tab stop whenever the consumer makes it one, Escape
     // restores focus to it, and without the flag a design system has nothing
     // to hang its own ring on — the UA default is the only alternative.
+    // Absorbable (#450): lent through asChild + `lend` to a zero host (a
+    // Card.Root, a Box), the part renders no element of its own — the host
+    // keeps its anatomy and takes the ARIA and handlers, and Shift+F10
+    // anchors to the host's box. The declaration above stays, for the
+    // wrapper a plain ContextTrigger still renders.
     'context-trigger': {
         element: 'div',
         states: ['open', 'closed'],
         flags: ['disabled', 'focus-visible'],
         asChild: true,
+        absorbable: true,
     },
     group: {
         element: 'div',
@@ -103,6 +117,28 @@ export const menuAnatomy = defineAnatomy('menu', {
         element: 'div',
         parent: 'popup',
         tokens: ['color'],
+    },
+    // The mark on the popup edge facing the anchor, rendered only when the
+    // app renders Menu.Arrow. Decorative (`aria-hidden`), and not a paint
+    // part: it is the popup's own surface continued, never a mark a reader
+    // must see. The strategy writes ARROW_PROPERTIES on it — `--arrow-x` on
+    // a `top*`/`bottom*` popup, `--arrow-y` beside — and the recipe picks
+    // the edge from the popup's `data-placement`.
+    // Root popup only: a Menu.Arrow inside a sub-popup is never positioned.
+    arrow: {
+        element: 'span',
+        parent: 'popup',
+        tokens: ['color'],
+    },
+    // The visible keyboard-shortcut hint an app places inside an item
+    // (`Menu.Shortcut`). Decorative (`aria-hidden`): the item's own
+    // `keyshortcuts` prop is what AT announces, as `aria-keyshortcuts`.
+    // `parent` names the popup, like `item-indicator`: it sits in whichever
+    // row kind hosts it. Binding the key is `createHotkeys`'s job.
+    shortcut: {
+        element: 'span',
+        parent: 'popup',
+        tokens: ['color', 'text'],
     },
 }, {
     models: [

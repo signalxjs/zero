@@ -11,7 +11,7 @@
  * tokens; the seven `kind` members each rebind the fill/ink/line channel.
  */
 import type { CssProps, PartStyles, RecipeInput } from '@sigx/zero-kit';
-import { tableStackAt } from '@sigx/zero-kit/define';
+import { popupArrow, popupArrowHost, tableStackAt } from '@sigx/zero-kit/define';
 import { tokens } from './tokens.js';
 
 const motion = (props: string): string =>
@@ -59,6 +59,14 @@ const layerActive = 'color-mix(in oklab, var(--color-base-content) 15%, transpar
 const pressedInteractiveInk = 'color-mix(in oklab, var(--carbon-interactive) 80%, var(--color-base-content))';
 
 /**
+ * The swipe-to-dismiss offset (#293): `createSwipe` publishes the drag as
+ * `--swipe-x` / `--swipe-y` on a toast root or a drawer sheet, and this is
+ * the one place it is read — composed first into the part's `transform`, so
+ * an enter/exit offset or a slide rides on top of it. Unset, it is nothing.
+ */
+const SWIPE = 'translate(var(--swipe-x, 0px), var(--swipe-y, 0px))';
+
+/**
  * Enter/exit presence for a top-layer popup — dialog, popover, tooltip, menu.
  *
  * The platform mechanism every design system in this repo uses: transition
@@ -96,14 +104,140 @@ const disclosurePresence: PartStyles = {
         '&::details-content': {
             blockSize: '0',
             overflow: 'hidden',
-            transition: 'block-size var(--duration-normal) var(--ease-standard), '
-                + 'content-visibility var(--duration-normal) allow-discrete',
         },
-        '&[open]::details-content': { blockSize: 'auto' },
+        // Open only: a close removes `open`, which hides the content before
+        // any transition could run — the panel animates that half (#276).
+        '&[open]::details-content': {
+            blockSize: 'auto',
+            transition: 'block-size var(--duration-normal) var(--ease-standard), '
+                    + 'content-visibility var(--duration-normal) allow-discrete',
+        },
     },
     at: {
-        'reduced-motion': { selectors: { '&::details-content': { transition: 'none' } } },
+        'reduced-motion': { selectors: { '&[open]::details-content': { transition: 'none' } } },
     },
+};
+
+/**
+ * The panel's close (#276). Removing `open` hides a `<details>` at once, so
+ * the close cannot live on `::details-content` the way the open does: zero
+ * flips the panel to `closed` first and holds the element open until the
+ * panel's own animation has played. The runtime publishes the panel's
+ * measured height as `--<scope>-panel-height`, which is the one value this
+ * needs — `auto` is not an endpoint any engine but Chromium can animate.
+ * `border-box` so the measured height (content + padding) is the whole box.
+ * Web-only: the property is written by the DOM runtime (`RUNTIME_PROPERTIES`).
+ */
+const disclosureExit = (scope: 'collapsible' | 'accordion'): RecipeInput['targets'] => ({
+    web: {
+        parts: {
+            panel: {
+                states: {
+                    closed: {
+                        boxSizing: 'border-box',
+                        animation: `${scope}-panel-exit var(--duration-normal) var(--ease-standard)`,
+                    },
+                },
+                at: { 'reduced-motion': { states: { closed: { animation: 'none' } } } },
+            },
+        },
+        keyframes: {
+            [`${scope}-panel-exit`]:
+                `from { block-size: var(--${scope}-panel-height); } to { block-size: 0; padding-block: 0; }`,
+        },
+    },
+});
+
+/**
+ * Collapsible's non-native mode (#453): a `<div>` root, a `<button>` trigger
+ * and a panel hidden with `hidden="until-found"`. Nothing lives on
+ * `::details-content` there, so the panel does that wrapper's work itself:
+ * collapsed while `hidden` (the UA's `content-visibility: hidden` keeps the
+ * box — padding and border included — on the page), clipped so its content
+ * never spills out of a box that is growing or shrinking, and grown
+ * from collapsed to `auto` on the open state (`interpolate-size` is the
+ * root's, and inherits); the close is `disclosureExit`'s, as in native mode.
+ * Inert in native mode: a native panel is never `hidden`, and its block size
+ * never moves.
+ *
+ * The trigger sheds the paint a UA `<button>` has and a `<summary>` never
+ * had — only where the recipe's own base leaves a property unset, since this
+ * rule (`:where(button)`, the base's specificity) is emitted after it.
+ * Web-only, like `hidden="until-found"` itself.
+ */
+const BUTTON_RESET: CssProps = {
+    appearance: 'none',
+    margin: '0',
+    padding: '0',
+    border: '0',
+    background: 'none',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 'inherit',
+    fontWeight: 'inherit',
+    fontStyle: 'inherit',
+    lineHeight: 'inherit',
+    letterSpacing: 'inherit',
+    textTransform: 'inherit',
+    textAlign: 'start',
+    inlineSize: '100%',
+    boxSizing: 'border-box',
+};
+/** The reset minus what `base` states itself (a `borderRadius` is no border). */
+const summaryLike = (base: CssProps = {}): CssProps => {
+    const own = Object.keys(base).filter((key) => !key.endsWith('Radius'));
+    return Object.fromEntries(Object.entries(BUTTON_RESET)
+        .filter(([key]) => !own.some((k) => k === key || k.startsWith(key))));
+};
+const withNonNative = (recipe: RecipeInput): RecipeInput => {
+    const web = recipe.targets?.web ?? {};
+    const trigger = web.parts?.trigger ?? {};
+    const panel = web.parts?.panel ?? {};
+    const reduced = panel.at?.['reduced-motion'] ?? {};
+    return {
+        ...recipe,
+        targets: {
+            ...recipe.targets,
+            web: {
+                ...web,
+                parts: {
+                    ...web.parts,
+                    trigger: {
+                        ...trigger,
+                        selectors: { ...trigger.selectors, '&:where(button)': summaryLike(recipe.parts.trigger?.base) },
+                    },
+                    panel: {
+                        ...panel,
+                        base: { ...panel.base, overflow: 'clip' },
+                        selectors: {
+                            ...panel.selectors,
+                            '&[data-state="closed"][hidden]': {
+                                blockSize: '0',
+                                paddingBlock: '0',
+                                borderBlockWidth: '0',
+                                animation: 'none',
+                            },
+                        },
+                        // The open half: from the collapsed box to `auto`.
+                        states: {
+                            ...panel.states,
+                            open: {
+                                ...panel.states?.open,
+                                transition: 'block-size var(--duration-normal) var(--ease-standard), padding-block var(--duration-normal) var(--ease-standard)',
+                            },
+                        },
+                        at: {
+                            ...panel.at,
+                            'reduced-motion': {
+                                ...reduced,
+                                states: { ...reduced.states, open: { transition: 'none' } },
+                            },
+                        },
+                    },
+                },
+            },
+        },
+    };
 };
 
 /**
@@ -245,7 +379,38 @@ const disclosureTrigger: PartStyles = {
             transition: motion('rotate'),
         },
         '&[data-state="open"]::after': { rotate: '270deg' },
+        // An `indicator` part (#437) draws the chevron instead: the row's own
+        // glyph steps aside, so a trigger reads the same with or without one.
+        '&:has(> :is([data-scope="collapsible"], [data-scope="accordion"])[data-part="indicator"])::after': { display: 'none' },
         '&[data-pressed]:not([data-disabled])': { background: 'var(--color-base-300)' },
+    },
+};
+
+/**
+ * Carbon's `chevron--down` (16) as a part (#437): `collapsible.indicator`
+ * and `accordion.indicator`, the optional mark an app places inside the
+ * heading. A chevron cut from a `currentColor` block, flush to the row's
+ * end, pointing down closed and swept 180° to point up open — the heading's
+ * own `::after`, drawn instead of glyphed so it keeps Carbon's 16px icon box.
+ * Symmetric, so nothing mirrors under RTL.
+ */
+const DISCLOSURE_CHEVRON = 'polygon(6% 32%, 17% 21%, 50% 54%, 83% 21%, 94% 32%, 50% 76%)';
+const disclosureIndicator: PartStyles = {
+    base: {
+        flex: 'none',
+        width: '1rem',
+        height: '1rem',
+        marginInlineStart: 'auto',
+        background: 'currentColor',
+        clipPath: DISCLOSURE_CHEVRON,
+        transition: motion('rotate'),
+    },
+    states: { open: { rotate: '180deg' }, closed: {} },
+    at: {
+        // Forced colours revalue the fill the clip cuts, and print drops
+        // backgrounds: keep the chevron the heading's ink.
+        'forced-colors': { base: { forcedColorAdjust: 'none' } },
+        print: { base: { printColorAdjust: 'exact' } },
     },
 };
 
@@ -345,6 +510,13 @@ const thumbRing = 'inset 0 0 0 2px var(--carbon-focus), inset 0 0 0 4px var(--co
 const thumbRingIdle = 'inset 0 0 0 2px transparent, inset 0 0 0 4px transparent';
 
 // ── Tabs ──────────────────────────────────────────────────────────────────
+/**
+ * A list that holds a `Tabs.Indicator` (#283): the line tab's 2px underline
+ * slides between tabs, so the active tab hands its own to it — otherwise it
+ * would snap into place under the moving one.
+ */
+const TABS_WITH_INDICATOR = '[data-scope="tabs"][data-part="list"]:has([data-scope="tabs"][data-part="indicator"])';
+
 export const tabs: RecipeInput = {
     component: 'tabs',
     parts: {
@@ -364,6 +536,9 @@ export const tabs: RecipeInput = {
                 // 2px underline covers it exactly as it covered the border.
                 overflowX: 'auto',
                 boxShadow: 'inset 0 calc(-1 * var(--border)) 0 var(--carbon-line)',
+                // The indicator's containing block: `--tabs-indicator-*` are
+                // offsets from this padding box, in its scrolled content.
+                position: 'relative',
             },
             at: {
                 // Forced colours drop every box-shadow, which would take the
@@ -407,8 +582,41 @@ export const tabs: RecipeInput = {
             },
             selectors: {
                 '&[data-pressed]:not([data-disabled])': { background: 'var(--color-base-300)' },
+                [`${TABS_WITH_INDICATOR} &[data-state="active"]`]: { borderBlockEndColor: 'transparent' },
             },
         },
+        // The line tab's underline, sliding to the active tab's box. A
+        // border rather than a fill, so forced colours keep it.
+        indicator: {
+            base: {
+                position: 'absolute',
+                boxSizing: 'border-box',
+                pointerEvents: 'none',
+                insetInlineStart: 'var(--tabs-indicator-inset-inline-start)',
+                insetBlockStart: 'calc(var(--tabs-indicator-inset-block-start) + var(--tabs-indicator-block-size) - 2px)',
+                inlineSize: 'var(--tabs-indicator-inline-size)',
+                blockSize: '2px',
+                borderBlockEnd: '2px solid var(--carbon-interactive)',
+                transition: motion('inset-inline-start, inset-block-start, inline-size, block-size'),
+            },
+            selectors: {
+                // A vertical list: the bar runs down the tab's inline-end
+                // edge instead.
+                '&[data-orientation="vertical"]': {
+                    insetInlineStart: 'calc(var(--tabs-indicator-inset-inline-start) + var(--tabs-indicator-inline-size) - 2px)',
+                    insetBlockStart: 'var(--tabs-indicator-inset-block-start)',
+                    inlineSize: '2px',
+                    blockSize: 'var(--tabs-indicator-block-size)',
+                    borderBlockEnd: 'none',
+                    borderInlineEnd: '2px solid var(--carbon-interactive)',
+                },
+            },
+            at: { 'reduced-motion': { base: { transition: 'none' } } },
+        },
+        // The tab's optional text wrapper (#530), which the indicator
+        // measures for its content geometry: an icon beside the text sits on
+        // its centre line, and the ink stays the tab's.
+        'tab-label': { base: { display: 'inline-flex', alignItems: 'center', gap: 'var(--space-xs)' } },
         panel: {
             base: { fontSize: 'var(--text-sm)', color: 'var(--color-base-content)' },
             states: { active: {}, inactive: {} },
@@ -432,8 +640,9 @@ export const tabs: RecipeInput = {
 };
 
 // ── Collapsible ───────────────────────────────────────────────────────────
-export const collapsible: RecipeInput = {
+export const collapsible: RecipeInput = withNonNative({
     component: 'collapsible',
+    targets: disclosureExit('collapsible'),
     parts: {
         root: withPresence(disclosurePresence, {
             // A standalone accordion row: hairlines above and below, the
@@ -449,10 +658,11 @@ export const collapsible: RecipeInput = {
             states: { open: {}, closed: {} },
         }),
         trigger: disclosureTrigger,
+        indicator: disclosureIndicator,
         panel: disclosurePanel,
     },
     variants: { size: disclosureSizes },
-};
+});
 
 // ── Switch ────────────────────────────────────────────────────────────────
 export const switchRecipe: RecipeInput = {
@@ -480,6 +690,8 @@ export const switchRecipe: RecipeInput = {
                 cursor: 'pointer',
             },
             states: {
+                // Readonly answers to nothing, so it does not invite a click.
+                readonly: { cursor: 'default' },
                 disabled: { opacity: 'var(--disabled-opacity)', cursor: 'not-allowed' },
                 checked: {},
                 unchecked: {},
@@ -595,8 +807,9 @@ export const switchRecipe: RecipeInput = {
 /**
  * The size axis for the four ghost overlay triggers (#321). Dialog, popover,
  * tooltip and menu carry `data-size` on the TRIGGER — the anatomy's carrier
- * part; their popups are top-layer siblings the compiled `@scope` donut can
- * never reach, so size means the control itself. The ramp is the Button's
+ * part. Their popups mirror it (#514, `mirrorsAxes`), but Carbon sizes a
+ * surface by its content, not by the button that opened it, so size means
+ * the control itself. The ramp is the Button's
  * verbatim, including its anchor: `ghostTrigger` rests at Carbon's 48px
  * `lg`, exactly as the button does, so `lg` is the empty entry and `md`
  * SHRINKS the un-attributed render — and, past `lg`, the tall steps top-align
@@ -760,6 +973,16 @@ export const dialog: RecipeInput = {
 };
 
 // ── Popover ───────────────────────────────────────────────────────────────
+/**
+ * Carbon's popover `caret` (#279): a small wedge of the surface it hangs
+ * from — 0.5rem, so the tip stands about 6px proud, Carbon's caret height.
+ * Popover and tooltip take it, as Carbon's do. Carbon's menus have no
+ * caret, so this skin paints no `Menu.Arrow`: the part renders, empty and
+ * unstyled, and the menu keeps its flush surface.
+ */
+const caret = (scope: string, paint: CssProps): PartStyles =>
+    popupArrow(scope, { size: '0.5rem', paint });
+
 export const popover: RecipeInput = {
     component: 'popover',
     parts: {
@@ -782,6 +1005,7 @@ export const popover: RecipeInput = {
                 lineHeight: 'var(--leading-normal)',
             },
             states: { open: {}, closed: {} },
+            selectors: popupArrowHost('popover'),
         }),
         title: {
             base: {
@@ -790,6 +1014,18 @@ export const popover: RecipeInput = {
                 fontWeight: 'var(--weight-semibold)',
             },
         },
+        // helper-text: the secondary ink, body-compact.
+        description: {
+            base: {
+                margin: '0 0 var(--space-sm)',
+                fontSize: 'var(--text-sm)',
+                color: 'color-mix(in oklab, var(--color-base-content) 70%, transparent)',
+            },
+        },
+        arrow: caret('popover', {
+            background: 'var(--color-base-100)',
+            border: 'var(--border) solid var(--carbon-line)',
+        }),
         close: ghostIconButton('2rem'),
     },
     // Trigger-carried size — see `overlayTriggerSizes`.
@@ -827,10 +1063,76 @@ export const tooltip: RecipeInput = {
                 lineHeight: 'var(--leading-normal)',
             },
             states: { open: {}, closed: {} },
+            selectors: popupArrowHost('tooltip'),
         }),
+        arrow: caret('tooltip', { background: 'var(--color-base-content)', border: 'none' }),
     },
     // Trigger-carried size — see `overlayTriggerSizes`.
     variants: { size: overlayTriggerSizes },
+};
+
+// ── HoverCard ─────────────────────────────────────────────────────────────
+/**
+ * Carbon's inline `Link` opening its popover. The trigger is running text in
+ * `$link-primary` (`--carbon-interactive`), underlined as Carbon's inline
+ * link is, with the focus outline drawn outside rather than inset (a link
+ * has no box to inset into). The card is the popover's surface — hairline
+ * and shadow, the caret — verbatim. Size moves the link's type (Carbon's
+ * sm/md/lg link sizes), wired on every step of the declared ramp; there is
+ * no colour axis here.
+ */
+export const hoverCard: RecipeInput = {
+    component: 'hover-card',
+    parts: {
+        trigger: {
+            base: {
+                color: 'var(--carbon-interactive)',
+                textDecoration: 'underline',
+                textUnderlineOffset: '0.15em',
+                cursor: 'pointer',
+                transition: 'color var(--duration-fast) var(--ease-standard)',
+            },
+            states: {
+                hover: { textDecorationThickness: '2px' },
+                open: { textDecorationThickness: '2px' },
+                closed: {},
+                'focus-visible': {
+                    outline: '2px solid var(--carbon-focus)',
+                    outlineOffset: '1px',
+                },
+            },
+        },
+        popup: withPresence(popupPresence('translateY(-4px)'), {
+            base: {
+                padding: 'var(--space-md)',
+                maxWidth: '20rem',
+                border: 'var(--border) solid var(--carbon-line)',
+                borderRadius: 'var(--radius-box)',
+                background: 'var(--color-base-100)',
+                color: 'var(--color-base-content)',
+                boxShadow: 'var(--shadow-lg)',
+                fontFamily: 'var(--font-sans)',
+                fontSize: 'var(--text-sm)',
+                letterSpacing: 'var(--tracking-wide)',
+                lineHeight: 'var(--leading-normal)',
+            },
+            states: { open: {}, closed: {} },
+            selectors: popupArrowHost('hover-card'),
+        }),
+        arrow: caret('hover-card', {
+            background: 'var(--color-base-100)',
+            border: 'var(--border) solid var(--carbon-line)',
+        }),
+    },
+    variants: {
+        size: {
+            sm: { trigger: { base: { fontSize: 'var(--text-xs)' } } },
+            md: { trigger: { base: { fontSize: 'var(--text-sm)' } } },
+            lg: {},
+            xl: { trigger: { base: { fontSize: 'var(--text-md)' } } },
+            '2xl': { trigger: { base: { fontSize: 'var(--text-lg)' } } },
+        },
+    },
 };
 
 // ── Menu ──────────────────────────────────────────────────────────────────
@@ -929,6 +1231,16 @@ export const menu: RecipeInput = {
                 color: 'color-mix(in oklab, var(--color-base-content) 60%, transparent)',
             },
         },
+        // Carbon's menu shortcut: helper-text ink at the row's trailing edge.
+        shortcut: {
+            base: {
+                marginInlineStart: 'auto',
+                paddingInlineStart: 'var(--space-md)',
+                fontSize: 'var(--text-xs)',
+                letterSpacing: 'var(--tracking-wide)',
+                color: 'color-mix(in oklab, var(--color-base-content) 60%, transparent)',
+            },
+        },
         separator: {
             base: {
                 height: 'var(--border)',
@@ -943,6 +1255,43 @@ export const menu: RecipeInput = {
     skipStates: { 'context-trigger': ['focus-visible'] },
     // Trigger-carried size — see `overlayTriggerSizes`.
     variants: { size: overlayTriggerSizes },
+};
+
+// Carbon's header menu bar: a flush layer-01 strip, square, no frame.
+export const menubar: RecipeInput = {
+    component: 'menubar',
+    parts: {
+        root: {
+            base: {
+                display: 'flex',
+                alignItems: 'stretch',
+                gap: '0',
+                minBlockSize: '3rem',
+                width: 'max-content',
+                maxWidth: '100%',
+                flexWrap: 'wrap',
+                background: 'var(--color-base-200)',
+                borderRadius: 'var(--radius-box)',
+                fontFamily: 'var(--font-sans)',
+            },
+            // The triggers fade themselves.
+            states: { disabled: {} },
+            selectors: {
+                '&[data-orientation="vertical"]': { flexDirection: 'column' },
+            },
+        },
+    },
+    variants: {
+        // Carbon's field heights (32/40/48/64/80px): the bar is as tall as
+        // the controls of its size, and the triggers stretch to fill it.
+        size: {
+            sm: { root: { base: { minBlockSize: '2rem' } } },
+            md: { root: { base: { minBlockSize: '2.5rem' } } },
+            lg: {},
+            xl: { root: { base: { minBlockSize: '4rem' } } },
+            '2xl': { root: { base: { minBlockSize: '5rem' } } },
+        },
+    },
 };
 
 // ── Field ─────────────────────────────────────────────────────────────────
@@ -1014,6 +1363,55 @@ export const field: RecipeInput = {
         },
     },
     skipStates: { label: ['invalid', 'required'], error: ['invalid'] },
+};
+
+/**
+ * Fieldset (#285), Carbon's `cds--fieldset`: no frame, no padding, and a
+ * legend set as the `cds--label` caption — label-01's 12px, wide tracking,
+ * muted ink — with the same 8px under it a form item's label has.
+ * `min-inline-size: 0` undoes the UA's `min-content`. Danger ink on invalid;
+ * no colour axis to wire (`roles: {}`).
+ */
+export const fieldset: RecipeInput = {
+    component: 'fieldset',
+    parts: {
+        root: {
+            base: {
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 'var(--space-md)',
+                minInlineSize: '0',
+                margin: '0',
+                padding: '0',
+                border: 'none',
+                fontFamily: 'var(--font-sans)',
+            },
+        },
+        legend: {
+            base: {
+                padding: '0',
+                marginBlockEnd: 'var(--space-sm)',
+                fontSize: 'var(--text-xs)',
+                fontWeight: 'var(--weight-normal)',
+                letterSpacing: 'var(--tracking-wide)',
+                color: 'color-mix(in oklab, var(--color-base-content) 65%, transparent)',
+            },
+            states: {
+                disabled: { opacity: 'var(--disabled-opacity)' },
+                invalid: { color: 'var(--carbon-danger)' },
+            },
+        },
+    },
+    variants: {
+        size: {
+            sm: { root: { base: { gap: 'var(--space-sm)' } } },
+            // `md` is the un-attributed render.
+            md: {},
+            lg: { legend: { base: { fontSize: 'var(--text-sm)' } } },
+            xl: { legend: { base: { fontSize: 'var(--text-md)' } } },
+            '2xl': { legend: { base: { fontSize: 'var(--text-lg)' } } },
+        },
+    },
 };
 
 /**
@@ -1113,6 +1511,8 @@ export const checkbox: RecipeInput = {
                 cursor: 'pointer',
             },
             states: {
+                // Readonly answers to nothing, so it does not invite a click.
+                readonly: { cursor: 'default' },
                 disabled: { opacity: 'var(--disabled-opacity)', cursor: 'not-allowed' },
                 checked: {},
                 unchecked: {},
@@ -1264,14 +1664,9 @@ export const radioGroup: RecipeInput = {
                 gap: 'var(--space-sm)',
                 fontFamily: 'var(--font-sans)',
             },
+            // `invalid` paints on each `item-control`, which carries the flag
+            // itself (#267) — the root only groups the items.
             states: { invalid: {}, required: {} },
-            selectors: {
-                // `invalid` is a fact about the GROUP — `item-control` carries
-                // no flag of its own. Carbon's radio marks its error on the
-                // circle itself rather than with the fields' inset rule, so
-                // this is a border and not an outline.
-                '&[data-invalid] [data-part="item-control"]': { borderColor: 'var(--carbon-danger)' },
-            },
         },
         label: {
             // The group legend speaks label-01, same as Field's label.
@@ -1291,6 +1686,8 @@ export const radioGroup: RecipeInput = {
                 cursor: 'pointer',
             },
             states: {
+                // Readonly answers to nothing, so it does not invite a click.
+                readonly: { cursor: 'default' },
                 disabled: { opacity: 'var(--disabled-opacity)', cursor: 'not-allowed' },
                 checked: {},
                 unchecked: {},
@@ -1310,6 +1707,10 @@ export const radioGroup: RecipeInput = {
             states: {
                 checked: {},
                 unchecked: {},
+                // Carbon's radio marks its error on the circle itself rather
+                // than with the fields' inset rule, so this is a border and
+                // not an outline.
+                invalid: { borderColor: 'var(--carbon-danger)' },
                 disabled: {},
                 ...focusRing,
             },
@@ -1351,6 +1752,53 @@ export const radioGroup: RecipeInput = {
     // wraps it. Declared rather than left implicit so the delegation reads
     // as a decision.
     skipStates: { label: ['invalid', 'required'], item: ['focus-visible'] },
+};
+
+/**
+ * CheckboxGroup (#282) — Carbon's checkbox group is a fieldset: a
+ * label-01 legend over the stacked boxes. The boxes keep the checkbox
+ * recipe; the legend speaks Field's label. No colour axis: `roles: {}`.
+ */
+export const checkboxGroup: RecipeInput = {
+    component: 'checkbox-group',
+    parts: {
+        root: {
+            base: {
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 'var(--space-xs)',
+                fontFamily: 'var(--font-sans)',
+            },
+            // `invalid` and `readonly` paint on each box — the root only
+            // lays the boxes out.
+            states: { invalid: {}, required: {}, readonly: {} },
+            selectors: {
+                '&[data-orientation="horizontal"]': { flexDirection: 'row', flexWrap: 'wrap', columnGap: 'var(--space-md)' },
+            },
+        },
+        label: {
+            base: {
+                fontSize: 'var(--text-xs)',
+                fontWeight: 'var(--weight-normal)',
+                letterSpacing: 'var(--tracking-wide)',
+                color: 'color-mix(in oklab, var(--color-base-content) 65%, transparent)',
+            },
+            states: { disabled: { opacity: 'var(--disabled-opacity)' } },
+            selectors: {
+                '&[data-required]::after': { content: '" *"', color: 'var(--carbon-danger)' },
+            },
+        },
+    },
+    variants: {
+        size: {
+            sm: { root: { base: { gap: 'var(--space-2xs)' } } },
+            md: {},
+            lg: { label: { base: { fontSize: 'var(--text-sm)' } } },
+            xl: { label: { base: { fontSize: 'var(--text-md)' } } },
+            '2xl': { label: { base: { fontSize: 'var(--text-lg)' } } },
+        },
+    },
+    skipStates: { label: ['invalid'] },
 };
 
 export const progress: RecipeInput = {
@@ -1525,6 +1973,8 @@ export const slider: RecipeInput = {
                     '--slider-track':
                         'linear-gradient(to right, var(--carbon-danger) var(--slider-percent, 50%), var(--carbon-line) 0)',
                 },
+                // Readonly answers to nothing, so it does not invite a click.
+                readonly: { cursor: 'default' },
                 disabled: { cursor: 'not-allowed' },
             },
             selectors: {
@@ -1578,7 +2028,7 @@ export const slider: RecipeInput = {
                 background: 'var(--color-base-300)',
                 cursor: 'pointer',
             },
-            states: { disabled: { cursor: 'not-allowed' } },
+            states: { readonly: { cursor: 'default' }, disabled: { cursor: 'not-allowed' } },
         },
         range: {
             base: {
@@ -1603,6 +2053,8 @@ export const slider: RecipeInput = {
                 background: 'var(--color-base-content)',
                 cursor: 'pointer',
                 outline: 'none',
+                // Over the ticks, which sit over the filled span.
+                zIndex: '1',
                 touchAction: 'none',
                 transition: 'box-shadow var(--duration-fast) var(--ease-standard)',
             },
@@ -1611,11 +2063,41 @@ export const slider: RecipeInput = {
                 // A drag has no one-shot — the ring doubling as the held
                 // feedback is the whole press treatment, as on the control.
                 pressed: { boxShadow: thumbRing },
+                // Readonly answers to nothing, so it does not invite a click.
+                readonly: { cursor: 'default' },
                 disabled: { cursor: 'not-allowed' },
             },
         },
+        // The thumb's value (#490) in the tooltip's inverse chip over the
+        // handle, shown while it is dragged or keyboard-focused. Where it
+        // sits is web geometry (targets.web below).
+        'thumb-value': {
+            base: {
+                position: 'absolute',
+                padding: 'var(--space-2xs) var(--space-xs)',
+                background: 'var(--color-base-content)',
+                color: 'var(--color-base-100)',
+                borderRadius: 'var(--radius-field)',
+                boxShadow: 'var(--shadow-sm)',
+                fontFamily: 'var(--font-sans)',
+                fontSize: 'var(--text-xs)',
+                lineHeight: '1.25',
+                whiteSpace: 'nowrap',
+                pointerEvents: 'none',
+                opacity: '0',
+                transition: 'opacity var(--duration-fast) var(--ease-standard)',
+            },
+            states: {
+                pressed: { opacity: '1' },
+                'focus-visible': { opacity: '1' },
+            },
+        },
+        // A notch in the hairline rail; on the filled span it is cut in the
+        // page's own ink, above the span that would otherwise cover it
+        // (#490).
         mark: {
             base: {
+                zIndex: '1',
                 paddingBlockStart: 'calc(0.125rem + var(--space-2xs))',
                 fontSize: 'var(--text-xs)',
                 letterSpacing: 'var(--tracking-wide)',
@@ -1623,7 +2105,11 @@ export const slider: RecipeInput = {
                 whiteSpace: 'nowrap',
                 color: 'color-mix(in oklab, var(--color-base-content) 65%, transparent)',
             },
-            states: { disabled: {} },
+            states: {
+                active: { '--slider-stop-ink': 'var(--color-base-100)' },
+                inactive: { '--slider-stop-ink': 'var(--carbon-line)' },
+                disabled: {},
+            },
             selectors: {
                 '&::before': {
                     content: '""',
@@ -1632,7 +2118,7 @@ export const slider: RecipeInput = {
                     insetInlineStart: '-1px',
                     width: '2px',
                     height: '0.125rem',
-                    background: 'var(--carbon-line)',
+                    background: 'var(--slider-stop-ink)',
                 },
             },
         },
@@ -1724,6 +2210,16 @@ export const slider: RecipeInput = {
                         },
                     },
                 },
+                // The value bubble (#490): over the thumb, centred on it — `left:
+                // 50%` with its `-50%` pull-back is symmetric centring, not a side —
+                // and, upright, beside it on the inline-start side, away from the
+                // mark labels. Web-only: lynx renders no value bubble yet.
+                'thumb-value': {
+                    selectors: {
+                        '&[data-orientation="horizontal"]': { bottom: 'calc(100% + var(--space-xs))', left: '50%', translate: '-50% 0' },
+                        '&[data-orientation="vertical"]': { bottom: '50%', insetInlineEnd: 'calc(100% + var(--space-xs))', translate: '0 50%' },
+                    },
+                },
                 // The label sits beside the channel, centred on its tick.
                 mark: {
                     selectors: {
@@ -1750,6 +2246,7 @@ export const slider: RecipeInput = {
 // ── Accordion ─────────────────────────────────────────────────────────────
 export const accordion: RecipeInput = {
     component: 'accordion',
+    targets: disclosureExit('accordion'),
     parts: {
         root: {
             // Items carry their own block-start hairline; the root closes the
@@ -1762,23 +2259,45 @@ export const accordion: RecipeInput = {
                 color: 'var(--color-base-content)',
                 fontFamily: 'var(--font-sans)',
             },
+            // `orientation="horizontal"` (#276): the rows sit side by side,
+            // the block-start hairlines joining into one rule above them.
+            selectors: { '&[data-orientation="horizontal"]': { flexDirection: 'row', alignItems: 'start' } },
         },
         item: withPresence(disclosurePresence, {
             base: { borderBlockStart: 'var(--border) solid var(--carbon-line)' },
             states: { open: {}, closed: {} },
+            selectors: { '[data-scope="accordion"][data-part="root"][data-orientation="horizontal"] > &': { flex: '1 1 0', minInlineSize: '0' } },
         }),
         trigger: disclosureTrigger,
+        indicator: disclosureIndicator,
         panel: disclosurePanel,
     },
     variants: { size: disclosureSizes },
 };
 
 // ── Select ────────────────────────────────────────────────────────────────
+
+/**
+ * Carbon's list-box menu, sized by the geometry the anchored-position
+ * strategy publishes (#278): exactly as wide as its field at the least
+ * (`--anchor-width`, 12rem otherwise) — a Carbon list box menu is the
+ * field's width — and never taller than the room on the side it opened to
+ * (`--available-height`), scrolling past Carbon's 18.75rem menu cap.
+ * Border-box, so both bounds measure the box the strategy positions.
+ */
+const anchoredListbox: CssProps = {
+    boxSizing: 'border-box',
+    minWidth: 'var(--anchor-width, 12rem)',
+    maxHeight: 'min(18.75rem, var(--available-height, 18.75rem))',
+    overflowY: 'auto',
+};
+
 export const select: RecipeInput = {
     component: 'select',
     parts: {
+        // Positioned: the clear-trigger sits over the trigger's inline end.
         root: {
-            base: { display: 'inline-flex', flexDirection: 'column' },
+            base: { display: 'inline-flex', flexDirection: 'column', position: 'relative' },
         },
         trigger: {
             // Carbon's field-01: a base-200 fill with ONLY the assertive
@@ -1808,6 +2327,8 @@ export const select: RecipeInput = {
             },
             states: {
                 ...fieldHover,
+                // Readonly answers to nothing, so it does not invite a click.
+                readonly: { cursor: 'default' },
                 disabled: {
                     opacity: 'var(--disabled-opacity)',
                     cursor: 'not-allowed',
@@ -1833,7 +2354,46 @@ export const select: RecipeInput = {
         },
         indicator: {
             base: { display: 'inline-flex', transition: motion('transform') },
-            states: { open: { transform: 'rotate(180deg)' }, closed: {} },
+            states: {
+                open: { transform: 'rotate(180deg)' },
+                closed: {},
+                // Room for the clear-trigger laid over the field (#280) — the
+                // `clearable` flag the runtime stamps while it renders (#387).
+                clearable: { marginInlineStart: 'calc(var(--space-2xl) + var(--space-sm))' },
+            },
+        },
+        // Clears the selection (#280): Carbon's list-box selection-clear, a
+        // square icon button over the field's inline end before the chevron
+        // — the layer-hover wash, the inset focus outline.
+        'clear-trigger': {
+            base: {
+                appearance: 'none',
+                position: 'absolute',
+                insetBlock: '0',
+                // Centred in the field at WCAG 2.5.8's 24px target, shrinking
+                // only with a field too short to hold it.
+                marginBlock: 'auto',
+                blockSize: 'min(1.5rem, 100%)',
+                minInlineSize: '1.5rem',
+                insetInlineEnd: 'calc(var(--space-md) + 1em + var(--space-xs))',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: '0 var(--space-xs)',
+                border: 'none',
+                borderRadius: '0',
+                background: 'transparent',
+                color: 'var(--color-base-content)',
+                font: 'inherit',
+                fontSize: 'var(--text-sm)',
+                lineHeight: 'var(--leading-none)',
+                cursor: 'pointer',
+                transition: motion('background'),
+            },
+            states: {
+                hover: { background: layerHover },
+                ...focusRing,
+            },
         },
         popup: {
             // A Carbon flyout: square, flush, borderless, on the $layer-01
@@ -1846,7 +2406,7 @@ export const select: RecipeInput = {
                 opacity: '0',
                 transform: 'translateY(-0.25rem)',
                 padding: '0',
-                minWidth: '12rem',
+                ...anchoredListbox,
                 background: 'var(--color-base-200)',
                 color: 'var(--color-base-content)',
                 fontFamily: 'var(--font-sans)',
@@ -1918,6 +2478,10 @@ export const select: RecipeInput = {
         'item-indicator': {
             base: { fontSize: 'var(--text-xs)' },
             states: { selected: {} },
+        },
+        // The menu's rule between runs of options (#280).
+        separator: {
+            base: { height: 'var(--border)', margin: 'var(--space-xs) 0', background: 'var(--carbon-line)' },
         },
     },
     variants: {
@@ -2202,7 +2766,84 @@ export const avatar: RecipeInput = {
     },
 };
 
+// ── Avatar group ──────────────────────────────────────────────────────────
+/**
+ * Avatar group (#297) — Carbon does not overlap: its square tiles sit in a
+ * row with the 2px spacing-01 gap between them, the grid's own rhythm, and
+ * the "+N" count is one more tile on the next layer up. No colour axis here
+ * (`roles: {}`); the group's `size` borrows the avatar's own size step
+ * (`composes`), so a group sizes its tiles without a prop on each, and an
+ * avatar's own `size` still wins.
+ */
+const avatarGroupSteps: Record<string, [string, string]> = {
+    sm: ['calc(var(--size-selector) * 8)', 'var(--text-xs)'],
+    lg: ['calc(var(--size-selector) * 12)', 'var(--text-md)'],
+    xl: ['calc(var(--size-selector) * 16)', 'var(--text-lg)'],
+    '2xl': ['calc(var(--size-selector) * 20)', 'var(--text-xl)'],
+};
+
+export const avatarGroup: RecipeInput = {
+    component: 'avatar-group',
+    tokens: {
+        '--avatar-group-size': 'calc(var(--size-selector) * 10)',
+        '--avatar-group-text': 'var(--text-sm)',
+    },
+    parts: {
+        root: {
+            base: {
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 'var(--space-2xs)',
+                verticalAlign: 'middle',
+            },
+        },
+        overflow: {
+            base: {
+                display: 'inline-grid',
+                placeItems: 'center',
+                boxSizing: 'border-box',
+                minWidth: 'var(--avatar-group-size)',
+                height: 'var(--avatar-group-size)',
+                paddingInline: 'var(--space-2xs)',
+                borderRadius: 'var(--radius-selector)',
+                background: 'var(--color-base-300)',
+                color: 'var(--color-base-content)',
+                fontFamily: 'var(--font-sans)',
+                fontSize: 'var(--avatar-group-text)',
+                fontWeight: 'var(--weight-normal)',
+                letterSpacing: 'var(--tracking-wide)',
+                fontVariantNumeric: 'tabular-nums',
+                whiteSpace: 'nowrap',
+                userSelect: 'none',
+            },
+        },
+    },
+    compoundVariants: Object.keys(avatarGroupSteps).map((size) => ({
+        match: { size },
+        parts: {},
+        composes: { avatar: { axes: { size } } },
+    })),
+    variants: {
+        size: {
+            ...Object.fromEntries(Object.entries(avatarGroupSteps).map(([size, [box, text]]) => [size, { root: { base: {
+                '--avatar-group-size': box, '--avatar-group-text': text,
+            } } }])),
+            // `md` is the un-attributed render — the defaults in `tokens:`.
+            md: {},
+        },
+    },
+};
+
 // ── Toast ─────────────────────────────────────────────────────────────────
+/**
+ * A toast whose indicator is rendered (#292): the grid grows a leading column
+ * for the mark, and the text, action and close step one column along.
+ */
+const TOAST_MARKED = '[data-scope="toast"][data-part="root"]:has(> [data-scope="toast"][data-part="indicator"]) > &';
+/** The indicator's marks, cut from its fill — not mirrored in RTL (a tick is not a direction). */
+const TOAST_CHECK = 'polygon(15.1% 41.3%, 1% 55%, 37.6% 92.8%, 99% 19.8%, 83.9% 7.2%, 36.6% 63.5%)';
+const TOAST_CROSS = 'polygon(20% 8%, 50% 38%, 80% 8%, 92% 20%, 62% 50%, 92% 80%, 80% 92%, 50% 62%, 20% 92%, 8% 80%, 38% 50%, 8% 20%)';
+
 /**
  * ── WHY CARBON'S ANSWER TO #225 IS NOT MATERIAL'S ──────────────────────────
  * Material's `toast({ color })` was a WEAK axis — every role reached the
@@ -2243,6 +2884,7 @@ export const toast: RecipeInput = {
         // The notification kind's colour, as one rebindable channel — the
         // shape every other accent in this package uses.
         '--toast-accent': 'var(--carbon-interactive)',
+        '--toast-mark': '1rem',
     },
     parts: {
         viewport: {
@@ -2300,10 +2942,14 @@ export const toast: RecipeInput = {
                 letterSpacing: 'var(--tracking-wide)',
                 lineHeight: 'var(--leading-tight)',
                 opacity: '0',
-                transform: 'translateY(var(--toast-from))',
+                transform: `${SWIPE} translateY(var(--toast-from))`,
+                // The swipe is the runtime's: no pan or pinch starts on a toast.
+                touchAction: 'none',
                 transition: motion('opacity, transform'),
             },
             selectors: {
+                // Mid-swipe the toast tracks the pointer, not a transition.
+                '&[data-swiping]': { transition: 'none', userSelect: 'none' },
                 // The kind, read off the ARIA semantics zero already renders
                 // (see the note above the recipe): an assertive toast is an
                 // error notification and takes $support-error; a polite one
@@ -2312,13 +2958,14 @@ export const toast: RecipeInput = {
                 // carries one of these two, always.
                 '&[role="alert"]': { '--toast-accent': 'var(--carbon-danger)' },
                 '&[data-placement^="top"]': { '--toast-from': '-8px' },
+                '&:has(> [data-scope="toast"][data-part="indicator"])': { gridTemplateColumns: 'auto 1fr auto auto' },
             },
             states: {
-                open: { opacity: '1', transform: 'none' },
+                open: { opacity: '1', transform: SWIPE },
                 closed: {},
             },
             at: {
-                'reduced-motion': { base: { transition: 'none' }, states: { open: { transform: 'none' } } },
+                'reduced-motion': { base: { transition: 'none' }, states: { open: { transform: SWIPE } } },
                 // Forced palettes drop border colours to the system's; the
                 // bar survives as a bar, but the kind does not survive as a
                 // colour. `role` is what AT reads anyway, so nothing the
@@ -2326,8 +2973,40 @@ export const toast: RecipeInput = {
                 'forced-colors': { base: { borderInlineStartColor: 'CanvasText' } },
             },
         },
+        // Carbon's inline loading, at the notification's leading edge: the
+        // interactive ring while pending, then the finished tick or the
+        // error cross in the kind's colours.
+        indicator: {
+            base: {
+                gridColumn: '1',
+                gridRow: '1 / span 2',
+                inlineSize: 'var(--toast-mark)',
+                blockSize: 'var(--toast-mark)',
+                boxSizing: 'border-box',
+            },
+            states: {
+                loading: {
+                    borderRadius: '50%',
+                    border: 'calc(var(--border) * 2) solid var(--carbon-line)',
+                    borderBlockStartColor: 'var(--carbon-interactive)',
+                    animation: 'zero-carbon-toast-spin 0.7s linear infinite',
+                },
+                complete: { background: 'var(--carbon-interactive)', clipPath: TOAST_CHECK },
+                error: { background: 'var(--carbon-danger)', clipPath: TOAST_CROSS },
+            },
+            at: {
+                'reduced-motion': { states: { loading: { animation: 'none' } } },
+                'forced-colors': {
+                    states: {
+                        complete: { background: 'CanvasText', forcedColorAdjust: 'none' },
+                        error: { background: 'CanvasText', forcedColorAdjust: 'none' },
+                    },
+                },
+            },
+        },
         title: {
             base: { gridColumn: '1', fontWeight: 'var(--weight-semibold)' },
+            selectors: { [TOAST_MARKED]: { gridColumn: '2' } },
         },
         description: {
             base: {
@@ -2335,6 +3014,7 @@ export const toast: RecipeInput = {
                 fontSize: 'var(--text-sm)',
                 color: 'color-mix(in oklab, var(--color-base-content) 78%, transparent)',
             },
+            selectors: { [TOAST_MARKED]: { gridColumn: '2' } },
         },
         action: {
             base: {
@@ -2362,6 +3042,7 @@ export const toast: RecipeInput = {
                     background: layerActive,
                     color: pressedInteractiveInk,
                 },
+                [TOAST_MARKED]: { gridColumn: '3' },
             },
         },
         close: {
@@ -2385,6 +3066,7 @@ export const toast: RecipeInput = {
             },
             selectors: {
                 '&[data-pressed]:not([data-disabled])': { background: layerActive },
+                [TOAST_MARKED]: { gridColumn: '4' },
             },
         },
     },
@@ -2411,6 +3093,11 @@ export const toast: RecipeInput = {
             },
         },
     },
+    keyframes: { 'zero-carbon-toast-spin': 'to { transform: rotate(360deg); }' },
+    // The viewport's `open` (the stack expanded) is a fact this skin has no
+    // use for: its toasts are always a plain column, so both states look the
+    // same by design (#292).
+    skipStates: { viewport: ['open', 'closed'] },
 };
 
 // ── Combobox ──────────────────────────────────────────────────────────────
@@ -2487,7 +3174,8 @@ export const combobox: RecipeInput = {
                 fontSize: 'var(--text-xs)',
                 lineHeight: 'var(--leading-none)',
             },
-            states: { disabled: {} },
+            // Arrowed onto from the input (#411).
+            states: { disabled: {}, ...focusRing },
         },
         'tag-label': { base: { whiteSpace: 'nowrap' } },
         'tag-remove': {
@@ -2535,9 +3223,25 @@ export const combobox: RecipeInput = {
         // `@starting-style`, exit held open by the two allow-discrete
         // transitions (`overlay` is Chromium-only; elsewhere zero defers the
         // native close until the exit has played, #17).
+        // Clears the value and the text (#280): Carbon's selection-clear
+        // beside the chevron — the same square, the layer-hover wash.
+        'clear-trigger': {
+            base: {
+                appearance: 'none',
+                alignSelf: 'stretch',
+                border: 'none',
+                background: 'transparent',
+                color: 'inherit',
+                font: 'inherit',
+                padding: '0 var(--space-xs)',
+                cursor: 'pointer',
+                transition: motion('background'),
+            },
+            states: { hover: { background: layerHover } },
+        },
         popup: {
             base: {
-                minWidth: '12rem',
+                ...anchoredListbox,
                 padding: '0',
                 background: 'var(--color-base-200)',
                 color: 'var(--color-base-content)',
@@ -2615,6 +3319,18 @@ export const combobox: RecipeInput = {
                 fontSize: 'var(--text-sm)',
                 color: 'color-mix(in oklab, var(--color-base-content) 55%, transparent)',
             },
+        },
+        // The list still arriving (#280): the empty row's helper ink.
+        loading: {
+            base: {
+                padding: 'var(--space-md)',
+                fontSize: 'var(--text-sm)',
+                color: 'color-mix(in oklab, var(--color-base-content) 55%, transparent)',
+            },
+        },
+        // The menu's rule between runs of options (#280).
+        separator: {
+            base: { height: 'var(--border)', margin: 'var(--space-xs) 0', background: 'var(--carbon-line)' },
         },
     },
     variants: {
@@ -2743,6 +3459,23 @@ export const toggleGroup: RecipeInput = {
                 },
             },
         },
+        // The item's optional check (#437): Carbon's 16px `checkmark` in the
+        // item's ink, present only on the selected item.
+        'item-indicator': {
+            base: {
+                display: 'none',
+                flexShrink: '0',
+                width: '1rem',
+                height: '1rem',
+                background: 'currentColor',
+                clipPath: TOAST_CHECK,
+            },
+            states: { on: { display: 'inline-block' }, off: {} },
+            at: {
+                'forced-colors': { base: { forcedColorAdjust: 'none' } },
+                print: { base: { printColorAdjust: 'exact' } },
+            },
+        },
     },
     variants: {
         // The group is flush around its items, so the ramp lands on the items
@@ -2753,6 +3486,187 @@ export const toggleGroup: RecipeInput = {
             lg: { item: { base: { minHeight: '3rem' } } },
             xl: { item: { base: { minHeight: '4rem' } } },
             '2xl': { item: { base: { minHeight: '5rem' } } },
+        },
+    },
+};
+
+// ── Chip (#544) ───────────────────────────────────────────────────────────
+/**
+ * Carbon's Tag (v11): a pill on the layer above the surface — the one place
+ * this square skin rounds a corner, because Carbon's own tags do. 24px tall
+ * at md (18 / 24 / 32 across sm–lg, the ramp extended to 40 / 48 above).
+ * A selectable tag that is on takes Carbon's selected-inverse fill: the
+ * surface and its ink swap, the same high-contrast flip Carbon draws. `root`
+ * is the box and `action` fills it, so the hover and press washes land on the
+ * action alone and a trailing `remove` (the dismissible tag's 16px close)
+ * keeps a wash of its own. No colour axis, and `kind` stays Button-only.
+ */
+const chipOnHover = 'color-mix(in oklab, var(--color-base-100) 12%, transparent)';
+const chipOnActive = 'color-mix(in oklab, var(--color-base-100) 22%, transparent)';
+
+export const chip: RecipeInput = {
+    component: 'chip',
+    parts: {
+        root: {
+            base: {
+                display: 'inline-flex',
+                alignItems: 'center',
+                verticalAlign: 'middle',
+                maxWidth: '100%',
+                minHeight: '1.5rem',
+                background: 'var(--color-base-300)',
+                color: 'var(--color-base-content)',
+                border: 'none',
+                borderRadius: '1rem',
+                fontFamily: 'var(--font-sans)',
+                fontSize: 'var(--text-xs)',
+                letterSpacing: 'var(--tracking-wide)',
+                transition: motion('background, color'),
+            },
+            states: {
+                on: {
+                    background: 'var(--color-base-content)',
+                    color: 'var(--color-base-100)',
+                },
+                off: {},
+                selected: {},
+                disabled: { opacity: 'var(--disabled-opacity)' },
+            },
+            // Forced colours revalue every author fill, so a selected chip
+            // would read exactly like an unselected one: the system's
+            // selection pair says it instead (Material's rule).
+            at: {
+                'forced-colors': {
+                    states: { on: { background: 'Highlight', color: 'HighlightText', borderColor: 'Highlight' } },
+                },
+            },
+        },
+        action: {
+            base: {
+                appearance: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                alignSelf: 'stretch',
+                gap: 'var(--space-xs)',
+                minWidth: '0',
+                margin: '0',
+                padding: '0 var(--space-sm)',
+                background: 'transparent',
+                color: 'inherit',
+                border: 'none',
+                borderRadius: 'inherit',
+                font: 'inherit',
+                fontWeight: 'var(--weight-normal)',
+                letterSpacing: 'inherit',
+                lineHeight: 'var(--leading-none)',
+                textDecoration: 'none',
+                cursor: 'pointer',
+                transition: motion('background'),
+            },
+            states: {
+                hover: { background: layerHover },
+                on: {},
+                off: {},
+                disabled: { cursor: 'not-allowed' },
+                ...focusRing,
+            },
+            selectors: {
+                '&[data-pressed]:not([data-disabled])': { background: layerActive },
+                // On the inverse fill the ink-mix washes vanish — wash toward
+                // the surface instead, later in source so it wins.
+                '&[data-state="on"]:hover:not([data-disabled])': { background: chipOnHover },
+                '&[data-state="on"][data-pressed]:not([data-disabled])': { background: chipOnActive },
+                '&[data-disabled]:hover': { background: 'transparent' },
+            },
+        },
+        icon: {
+            base: {
+                display: 'inline-flex',
+                flexShrink: '0',
+                fontSize: '1rem',
+                lineHeight: 'var(--leading-none)',
+            },
+        },
+        label: {
+            base: {
+                overflow: 'hidden',
+                whiteSpace: 'nowrap',
+                textOverflow: 'ellipsis',
+            },
+        },
+        // The dismissible tag's close: a 16px round target inside the pill's
+        // trailing end, washed on hover like combobox's tag-remove.
+        remove: {
+            base: {
+                appearance: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: '0',
+                inlineSize: '1rem',
+                blockSize: '1rem',
+                margin: '0 var(--space-2xs)',
+                padding: '0',
+                border: 'none',
+                background: 'transparent',
+                color: 'inherit',
+                font: 'inherit',
+                lineHeight: 'var(--leading-none)',
+                borderRadius: '50%',
+                cursor: 'pointer',
+                transition: motion('background'),
+            },
+            states: {
+                hover: { background: layerHover },
+                disabled: { cursor: 'not-allowed' },
+                ...focusRing,
+            },
+            selectors: {
+                '&[data-pressed]:not([data-disabled])': { background: layerActive },
+                '[data-state="on"] > &:hover:not([data-disabled])': { background: chipOnHover },
+                '[data-state="on"] > &[data-pressed]:not([data-disabled])': { background: chipOnActive },
+                '&[data-disabled]:hover': { background: 'transparent' },
+            },
+        },
+    },
+    variants: {
+        size: {
+            sm: { root: { base: { minHeight: '1.125rem' } }, action: { base: { padding: '0 var(--space-xs)' } } },
+            // The base IS the middle step.
+            md: {},
+            lg: { root: { base: { minHeight: '2rem', fontSize: 'var(--text-sm)' } }, action: { base: { padding: '0 var(--space-md)' } } },
+            xl: { root: { base: { minHeight: '2.5rem', fontSize: 'var(--text-sm)' } }, action: { base: { padding: '0 var(--space-md)' } } },
+            '2xl': { root: { base: { minHeight: '3rem', fontSize: 'var(--text-md)' } }, action: { base: { padding: '0 var(--space-lg)' } } },
+        },
+    },
+};
+
+// ── Chip group ────────────────────────────────────────────────────────────
+/** A wrapping row of tags; the chips keep the chip recipe, the group owns the flow. */
+export const chipGroup: RecipeInput = {
+    component: 'chip-group',
+    parts: {
+        root: {
+            base: {
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: 'var(--space-sm)',
+            },
+            // Each chip carries the flag itself; the root only lays them out.
+            states: { disabled: {}, invalid: {}, required: {} },
+            selectors: {
+                '&[data-orientation="vertical"]': { flexDirection: 'column', alignItems: 'flex-start' },
+            },
+        },
+    },
+    variants: {
+        size: {
+            sm: { root: { base: { gap: 'var(--space-xs)' } } },
+            md: {},
+            lg: { root: { base: { gap: 'var(--space-md)' } } },
+            xl: { root: { base: { gap: 'var(--space-md)' } } },
+            '2xl': { root: { base: { gap: 'var(--space-lg)' } } },
         },
     },
 };
@@ -3030,6 +3944,34 @@ export const ratingGroup: RecipeInput = {
 };
 
 // ── Tree view ─────────────────────────────────────────────────────────────
+/**
+ * `markGlyphFallback` for the node check box, whose mark is its `::after`:
+ * the geometry is neutralised per state (the state rules carry the stroke
+ * lengths) and the same pseudo carries the glyph, in the medium's own ink.
+ */
+const nodeMarkFallback = (ink: string): PartStyles => {
+    const glyph = {
+        inset: '0',
+        width: 'auto',
+        height: 'auto',
+        border: '0',
+        rotate: 'none',
+        opacity: '1',
+        display: 'grid',
+        placeItems: 'center',
+        color: ink,
+        fontSize: '0.75rem',
+        lineHeight: 'var(--leading-none)',
+    };
+    return {
+        selectors: {
+            '&::after': { transition: 'none' },
+            '&[data-state="checked"]::after': { ...glyph, content: '"\\2713"' },
+            '&[data-state="indeterminate"]::after': { ...glyph, content: '"\\2212"' },
+        },
+    };
+};
+
 export const treeView: RecipeInput = {
     component: 'tree-view',
     tokens: { '--tree-text': 'var(--text-sm)' },
@@ -3117,7 +4059,9 @@ export const treeView: RecipeInput = {
                 // extra `at` block needed.
                 transition: 'transform var(--duration-fast) var(--ease-standard)',
             },
-            states: { open: { transform: 'rotate(90deg)' }, closed: {} },
+            // Loading: the chevron sits half-turned — static (no loop), same
+            // ink, so contrast is untouched.
+            states: { open: { transform: 'rotate(90deg)' }, closed: {}, loading: { transform: 'rotate(45deg)' } },
             // The glyph is element text the runtime renders (`TreeView.tsx`), not
             // `content:`, so the `:dir(rtl)` swap the submenu chevron uses is not
             // available here — a mirror is its equivalent. `scale` composes
@@ -3126,11 +4070,78 @@ export const treeView: RecipeInput = {
             // already rotated to point down, is unaffected by a horizontal flip.
             selectors: { [`&${rtl}`]: { scale: '-1 1' } },
         },
+        // Carbon's 16px checkbox, as it sits in its tree view: the
+        // base-content frame, the base-content fill on check, and the mark
+        // `checkbox.indicator` draws — an L of two 2px borders rotated −45°
+        // that unfolds into the bar — on the box's `::after`, since the part
+        // is one span. A selected row is a base-300 wash, which the frame
+        // clears as it clears the page.
+        'node-checkbox': {
+            base: {
+                display: 'inline-block',
+                position: 'relative',
+                flexShrink: '0',
+                boxSizing: 'border-box',
+                width: '1rem',
+                height: '1rem',
+                border: 'var(--border) solid var(--color-base-content)',
+                borderRadius: 'var(--radius-selector)',
+                background: 'transparent',
+                cursor: 'pointer',
+                transition: motion('background, border-color'),
+            },
+            states: {
+                checked: { background: 'var(--color-base-content)' },
+                indeterminate: { background: 'var(--color-base-content)' },
+                unchecked: {},
+                disabled: { cursor: 'not-allowed' },
+            },
+            selectors: {
+                '&::after': {
+                    content: '""',
+                    position: 'absolute',
+                    boxSizing: 'border-box',
+                    left: '38%',
+                    bottom: '27%',
+                    width: '0',
+                    height: '0',
+                    opacity: '0',
+                    borderLeft: '2px solid var(--color-base-100)',
+                    borderBottom: '2px solid var(--color-base-100)',
+                    rotate: '-45deg',
+                    transformOrigin: 'bottom left',
+                    transition: 'height var(--duration-fast) var(--ease-decelerate), '
+                        + 'width var(--duration-normal) var(--ease-decelerate) var(--duration-fast), '
+                        + 'opacity var(--duration-fast) var(--ease-standard), '
+                        + 'rotate var(--duration-normal) var(--ease-standard), '
+                        + 'inset var(--duration-normal) var(--ease-standard), '
+                        + 'border-left-width var(--duration-fast) var(--ease-standard)',
+                },
+                '&[data-state="checked"]::after': { width: '65%', height: '31%', opacity: '1' },
+                '&[data-state="indeterminate"]::after': {
+                    left: '25%',
+                    bottom: 'calc(50% - 1px)',
+                    width: '50%',
+                    height: '0',
+                    opacity: '1',
+                    borderLeftWidth: '0',
+                    rotate: '0deg',
+                },
+            },
+            at: {
+                'reduced-motion': { base: { transition: 'none' }, selectors: { '&::after': { transition: 'none' } } },
+                'forced-colors': nodeMarkFallback('CanvasText'),
+                print: nodeMarkFallback('var(--print-ink)'),
+            },
+        },
         'branch-content': {
             base: { display: 'flex', flexDirection: 'column', paddingInlineStart: 'var(--space-md)' },
             states: { open: {}, closed: {} },
         },
     },
+    // Open-and-loading content lays out exactly as open content does — the
+    // indicator and the treeitem's aria-busy carry the state.
+    sameAs: { 'branch-content': { loading: 'open' } },
     variants: {
         size: {
             sm: { root: { base: { '--tree-text': 'var(--text-xs)' } } },
@@ -3145,6 +4156,51 @@ export const treeView: RecipeInput = {
 };
 
 // ── Text fields ───────────────────────────────────────────────────────────
+/**
+ * The affordances inside a text field (#281): Carbon's $icon-secondary ink,
+ * and the square field icon button that fills the field's height — so it
+ * follows the five-step height ramp with no size rules of its own.
+ */
+const iconSecondary = 'color-mix(in oklab, var(--color-base-content) 75%, transparent)';
+const fieldButton: NonNullable<PartStyles['base']> = {
+    appearance: 'none',
+    border: 'none',
+    borderRadius: '0',
+    background: 'transparent',
+    color: iconSecondary,
+    flex: 'none',
+    order: '1',
+    minWidth: '2.5rem',
+    padding: '0 var(--space-sm)',
+    fontSize: 'var(--text-sm)',
+    lineHeight: 'var(--leading-none)',
+    cursor: 'pointer',
+    transition: motion('background'),
+};
+
+/**
+ * Carbon's in-field icon ($icon-secondary), at one edge, ordered
+ * logically.
+ *
+ * The same slot holds an icon (`adornment`) or prefix/suffix text
+ * (`affix`, #467): this skin sets both alike, the text kept on one line.
+ */
+const inputEdge: PartStyles = {
+    base: {
+        display: 'inline-flex',
+        alignItems: 'center',
+        flex: 'none',
+        color: iconSecondary,
+        fontSize: 'var(--text-sm)',
+        lineHeight: 'var(--leading-none)',
+    },
+    states: { disabled: {} },
+    selectors: {
+        '&[data-placement="start"]': { order: '-1', paddingInlineStart: 'var(--space-md)' },
+        '&[data-placement="end"]': { order: '1', paddingInlineEnd: 'var(--space-md)' },
+    },
+};
+
 /**
  * Carbon's text input: `field-01` — a filled well with a single strong rule
  * under it, no side or top borders. The inset focus ring and the invalid
@@ -3206,8 +4262,40 @@ export const input: RecipeInput = {
             },
             selectors: {
                 '&::placeholder': { color: 'color-mix(in oklab, var(--color-base-content) 50%, transparent)' },
+                // zero draws its own ClearTrigger and clears on Escape, and Firefox
+                // draws no native clear: hide the engine's cancel button everywhere (#446).
+                '&::-webkit-search-cancel-button': { appearance: 'none', display: 'none' },
+                '&::-webkit-search-decoration': { appearance: 'none' },
             },
         },
+        adornment: inputEdge,
+        affix: { ...inputEdge, base: { ...inputEdge.base, whiteSpace: 'nowrap' } },
+        // Carbon's field icon buttons (the search close, the password
+        // toggle): square, full field height, layer hover, inset focus.
+        'clear-trigger': {
+            base: fieldButton,
+            states: {
+                hover: { background: layerHover, color: 'var(--color-base-content)' },
+                disabled: { cursor: 'not-allowed' },
+                ...focusRing,
+            },
+        },
+        'visibility-trigger': {
+            base: fieldButton,
+            states: {
+                on: { color: 'var(--color-base-content)', background: 'color-mix(in oklab, var(--color-base-content) 12%, transparent)' },
+                off: {},
+                hover: { background: layerHover, color: 'var(--color-base-content)' },
+                disabled: { cursor: 'not-allowed' },
+                ...focusRing,
+            },
+        },
+        // The optional outline (#468) exists to be notched for a floated
+        // label. This skin's label sits above the field and never floats,
+        // so the control keeps its own plain border and the outline stays
+        // undisplayed: placing one changes nothing.
+        outline: { base: { display: 'none' } },
+        notch: { base: { display: 'none' } },
     },
     variants: {
         /** Carbon's five field heights: 32 / 40 / 48 / 64 / 80. */
@@ -3314,6 +4402,35 @@ export const card: RecipeInput = {
                 border: 'var(--border) solid var(--carbon-line)',
                 borderRadius: 'var(--radius-box)',
                 overflow: 'hidden',
+            },
+        },
+        /**
+         * Media (#302) — Carbon's tile media: flush to the tile's edges on
+         * the layer below it, square like everything on the grid.
+         */
+        media: {
+            base: {
+                display: 'block',
+                margin: '0',
+                inlineSize: '100%',
+                objectFit: 'cover',
+                background: 'var(--color-base-300)',
+            },
+            selectors: {
+                // The media's own image, when the band wraps one (a div or a
+                // figure): block-level, the band's full width, cropped rather
+                // than stretched when the band is given a height.
+                '& > :is(img, picture, video, svg, canvas)': {
+                    display: 'block',
+                    inlineSize: '100%',
+                    blockSize: '100%',
+                    objectFit: 'cover',
+                },
+                // The corners it shares with the card (#302): the root clips
+                // too, but an asChild <img> is the band itself and rounds on
+                // its own.
+                '&:first-child': { borderStartStartRadius: 'calc(var(--radius-box) - var(--border))', borderStartEndRadius: 'calc(var(--radius-box) - var(--border))' },
+                '&:last-child': { borderEndStartRadius: 'calc(var(--radius-box) - var(--border))', borderEndEndRadius: 'calc(var(--radius-box) - var(--border))' },
             },
         },
         header: {
@@ -3592,16 +4709,52 @@ export const divider: RecipeInput = {
     tokens: { '--divider-thickness': 'var(--border)' },
     parts: {
         root: {
-            base: { border: 'none', background: 'var(--carbon-line)', alignSelf: 'stretch' },
+            // The rule is two flex segments (#298), drawn as borders: with no
+            // label they meet and read as one line, and a label sits between
+            // them. Borders rather than a background, so forced colours keep
+            // the line instead of revaluing it to Canvas.
+            base: {
+                display: 'flex',
+                alignItems: 'center',
+                border: 'none',
+                alignSelf: 'stretch',
+            },
             selectors: {
-                '&[data-orientation="horizontal"]': {
-                    inlineSize: '100%',
-                    blockSize: 'var(--divider-thickness)',
+                '&::before': { content: '""', flex: '1 1 0', minInlineSize: '0' },
+                '&::after': { content: '""', flex: '1 1 0', minInlineSize: '0' },
+                '&[data-orientation="horizontal"]': { inlineSize: '100%' },
+                '&[data-orientation="horizontal"]::before': { borderBlockStart: 'var(--divider-thickness) solid var(--carbon-line)' },
+                '&[data-orientation="horizontal"]::after': { borderBlockStart: 'var(--divider-thickness) solid var(--carbon-line)' },
+                '&[data-orientation="vertical"]': { flexDirection: 'column', minBlockSize: '1em' },
+                '&[data-orientation="vertical"]::before': { borderInlineStart: 'var(--divider-thickness) solid var(--carbon-line)' },
+                '&[data-orientation="vertical"]::after': { borderInlineStart: 'var(--divider-thickness) solid var(--carbon-line)' },
+                // A placed label sits flush at its edge: the segment on
+                // that side goes, and the other one takes the whole run.
+                '&:has(> [data-scope="divider"][data-part="label"][data-placement="start"])::before': { display: 'none' },
+                '&:has(> [data-scope="divider"][data-part="label"][data-placement="end"])::after': { display: 'none' },
+            },
+        },
+        label: {
+            base: {
+                // Carbon's label-01: 12px, the secondary text tone.
+                flex: 'none',
+                paddingInline: 'var(--space-md)',
+                fontFamily: 'var(--font-sans)',
+                fontSize: 'var(--text-xs)',
+                letterSpacing: '0.32px',
+                whiteSpace: 'nowrap',
+                color: 'color-mix(in oklab, var(--color-base-content) 78%, transparent)',
+            },
+            selectors: {
+                '[data-scope="divider"][data-part="root"][data-orientation="vertical"] > &': {
+                    paddingInline: '0',
+                    paddingBlock: 'var(--space-sm)',
                 },
-                '&[data-orientation="vertical"]': {
-                    inlineSize: 'var(--divider-thickness)',
-                    minBlockSize: '1em',
-                },
+                // Flush means flush: no inset on the side the rule gave up.
+                '&[data-placement="start"]': { paddingInlineStart: '0' },
+                '&[data-placement="end"]': { paddingInlineEnd: '0' },
+                '[data-scope="divider"][data-part="root"][data-orientation="vertical"] > &[data-placement="start"]': { paddingBlockStart: '0' },
+                '[data-scope="divider"][data-part="root"][data-orientation="vertical"] > &[data-placement="end"]': { paddingBlockEnd: '0' },
             },
         },
     },
@@ -4069,6 +5222,10 @@ export const timeline: RecipeInput = {
                 },
             },
         },
+        // Title and description (#302): Carbon's heading-compact over
+        // helper text — semibold with tracking, then the secondary ink.
+        title: { base: { display: 'block', margin: '0', fontWeight: 'var(--weight-semibold)', letterSpacing: 'var(--tracking-wide)', lineHeight: 'var(--leading-tight)' } },
+        description: { base: { display: 'block', margin: '0', marginBlockStart: 'var(--space-2xs)', color: 'color-mix(in oklab, var(--color-base-content) 78%, transparent)' } },
     },
     variants: {
         size: {
@@ -4170,6 +5327,88 @@ export const chat: RecipeInput = {
             lg: { bubble: { base: { fontSize: 'var(--text-md)', padding: 'var(--space-md) var(--space-lg)' } } },
             xl: { bubble: { base: { fontSize: 'var(--text-lg)', padding: 'var(--space-md) var(--space-xl)' } } },
             '2xl': { bubble: { base: { fontSize: 'var(--text-lg)', padding: 'var(--space-lg) var(--space-2xl)' } } },
+        },
+    },
+};
+
+/**
+ * ChatLog — a flush layer that scrolls (Carbon draws regions with layers,
+ * not boxes: square corners, no outline, the inset 2px focus ring). No
+ * colour axis (`roles: {}`), so the jump trigger is Carbon's small primary
+ * button — `$button-primary` fill, square, its own hover and active steps —
+ * floated over the rows by `position: sticky` at the layer's foot. Its
+ * negative block margin gives back the line it would take, so appearing
+ * moves no row.
+ */
+export const chatLog: RecipeInput = {
+    component: 'chat-log',
+    tokens: { '--chat-log-jump-size': '2rem' },
+    parts: {
+        root: {
+            base: {
+                display: 'flex',
+                flexDirection: 'column',
+                overflowY: 'auto',
+                overscrollBehaviorY: 'contain',
+                background: 'var(--color-base-100)',
+                color: 'var(--color-base-content)',
+                padding: 'var(--space-sm) var(--space-md)',
+            },
+            // Drawn inside the box (negative offset): an outward ring would
+            // be clipped by whatever scrolls around the transcript.
+            states: { 'focus-visible': { outline: '2px solid var(--carbon-focus)', outlineOffset: '-2px' } },
+        },
+        content: {
+            base: {
+                // `auto` gathers a short transcript at the foot; a long one
+                // overflows and the margin resolves to nothing.
+                marginBlockStart: 'auto',
+                flex: 'none',
+                display: 'grid',
+                rowGap: 'var(--space-xs)',
+            },
+        },
+        'jump-trigger': {
+            base: {
+                position: 'sticky',
+                insetBlockEnd: 'var(--space-md)',
+                alignSelf: 'center',
+                flex: 'none',
+                marginBlockStart: 'calc(var(--chat-log-jump-size) * -1)',
+                blockSize: 'var(--chat-log-jump-size)',
+                appearance: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 'var(--space-2xs)',
+                paddingInline: 'var(--space-md)',
+                border: 'var(--border) solid transparent',
+                borderRadius: 'var(--radius-field)',
+                background: 'var(--carbon-button-primary)',
+                color: 'var(--carbon-interactive-ink)',
+                fontFamily: 'var(--font-sans)',
+                fontSize: 'var(--text-sm)',
+                fontWeight: 'var(--weight-normal)',
+                letterSpacing: 'var(--tracking-wide)',
+                lineHeight: 'var(--leading-tight)',
+                cursor: 'pointer',
+                transition: motion('background'),
+            },
+            states: {
+                open: {},
+                closed: {},
+                hover: { background: 'color-mix(in oklab, var(--carbon-button-primary) 90%, black)' },
+                ...focusRing,
+            },
+            selectors: { '&[data-pressed]:not([data-disabled])': { background: 'color-mix(in oklab, var(--carbon-button-primary) 78%, black)' } },
+        },
+    },
+    variants: {
+        size: {
+            sm: { content: { base: { rowGap: 'var(--space-2xs)' } }, 'jump-trigger': { base: { '--chat-log-jump-size': '1.5rem', fontSize: 'var(--text-xs)' } } },
+            md: {},
+            lg: { content: { base: { rowGap: 'var(--space-sm)' } }, 'jump-trigger': { base: { '--chat-log-jump-size': '2.5rem' } } },
+            xl: { content: { base: { rowGap: 'var(--space-md)' } }, 'jump-trigger': { base: { '--chat-log-jump-size': '3rem' } } },
+            '2xl': { content: { base: { rowGap: 'var(--space-md)' } }, 'jump-trigger': { base: { '--chat-log-jump-size': '4rem', fontSize: 'var(--text-md)' } } },
         },
     },
 };
@@ -4461,6 +5700,14 @@ export const navList: RecipeInput = {
                 alignItems: 'center',
                 gap: 'var(--space-sm)',
                 textDecoration: 'none',
+                // Without an href the link is a <button> (#451): drop its chrome.
+                appearance: 'none',
+                background: 'none',
+                border: '0',
+                font: 'inherit',
+                textAlign: 'start',
+                inlineSize: '100%',
+                cursor: 'pointer',
                 color: 'var(--color-base-content)',
                 padding: 'var(--space-sm) var(--space-lg)',
                 borderRadius: '0',
@@ -4536,6 +5783,8 @@ export const breadcrumbs: RecipeInput = {
                 alignItems: 'center',
                 gap: 'var(--space-xs)',
             },
+            // `closed` is presence: the runtime hides the part (#295).
+            states: { open: {}, closed: {} },
         },
         link: {
             base: {
@@ -4562,6 +5811,37 @@ export const breadcrumbs: RecipeInput = {
                 userSelect: 'none',
             },
         },
+        ellipsis: {
+            base: {
+                display: 'flex',
+                alignItems: 'center',
+                gap: 'var(--space-xs)',
+            },
+            // `closed` is presence: the runtime hides the part (#295).
+            states: { open: {}, closed: {} },
+        },
+        'ellipsis-trigger': {
+            base: {
+                appearance: 'none',
+                background: 'transparent',
+                border: '0',
+                borderRadius: '0',
+                padding: '0 var(--space-2xs)',
+                margin: '0',
+                font: 'inherit',
+                lineHeight: 'inherit',
+                color: 'color-mix(in oklch, var(--color-base-content) 75%, transparent)',
+                cursor: 'pointer',
+                transition: 'color var(--duration-fast) var(--ease-standard)',
+            },
+            states: {
+                hover: { color: 'var(--color-base-content)', textDecoration: 'underline' },
+                'focus-visible': {
+                    outline: '2px solid var(--carbon-focus)',
+                    outlineOffset: '1px',
+                },
+            },
+        },
     },
     variants: {
         size: {
@@ -4571,6 +5851,42 @@ export const breadcrumbs: RecipeInput = {
             xl: { root: { base: { fontSize: 'var(--text-md)' } } },
             '2xl': { root: { base: { fontSize: 'var(--text-lg)' } } },
         },
+    },
+};
+
+/**
+ * The four pagination triggers — prev/next and, with `withEdges`, the
+ * first/last jumps (#294) — are one cell: the same box, the same
+ * glyph-sized type, and the same flip under the rtl guard, since every
+ * glyph (`‹ › « »`) is physical ink pointing at a reading edge.
+ */
+const pageTrigger: PartStyles = {
+    base: {
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        minInlineSize: 'var(--pg-size)',
+        blockSize: 'var(--pg-size)',
+        background: 'transparent',
+        color: 'var(--color-base-content)',
+        border: 'none',
+        borderRadius: '0',
+        fontSize: 'calc(var(--pg-font) * 1.2)',
+        lineHeight: 'var(--leading-none)',
+        appearance: 'none',
+        // Link mode renders an <a> (#294): no UA underline.
+        textDecoration: 'none',
+        cursor: 'pointer',
+        transition: motion('background'),
+    },
+    states: {
+        hover: { background: 'var(--color-base-200)' },
+        disabled: { opacity: 'var(--disabled-opacity)', cursor: 'not-allowed' },
+        ...focusRing,
+    },
+    selectors: {
+        '&[data-pressed]:not([data-disabled])': { background: 'var(--color-base-300)' },
+        [`&${rtl}`]: { scale: '-1 1' },
     },
 };
 
@@ -4608,6 +5924,7 @@ export const pagination: RecipeInput = {
                 fontSize: 'var(--pg-font)',
                 fontVariantNumeric: 'tabular-nums',
                 appearance: 'none',
+                textDecoration: 'none',
                 cursor: 'pointer',
                 transition: motion('background, color'),
             },
@@ -4638,60 +5955,10 @@ export const pagination: RecipeInput = {
                 userSelect: 'none',
             },
         },
-        'prev-trigger': {
-            base: {
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                minInlineSize: 'var(--pg-size)',
-                blockSize: 'var(--pg-size)',
-                background: 'transparent',
-                color: 'var(--color-base-content)',
-                border: 'none',
-                borderRadius: '0',
-                fontSize: 'calc(var(--pg-font) * 1.2)',
-                lineHeight: 'var(--leading-none)',
-                appearance: 'none',
-                cursor: 'pointer',
-                transition: motion('background'),
-            },
-            states: {
-                hover: { background: 'var(--color-base-200)' },
-                disabled: { opacity: 'var(--disabled-opacity)', cursor: 'not-allowed' },
-                ...focusRing,
-            },
-            selectors: {
-                '&[data-pressed]:not([data-disabled])': { background: 'var(--color-base-300)' },
-                [`&${rtl}`]: { scale: '-1 1' },
-            },
-        },
-        'next-trigger': {
-            base: {
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                minInlineSize: 'var(--pg-size)',
-                blockSize: 'var(--pg-size)',
-                background: 'transparent',
-                color: 'var(--color-base-content)',
-                border: 'none',
-                borderRadius: '0',
-                fontSize: 'calc(var(--pg-font) * 1.2)',
-                lineHeight: 'var(--leading-none)',
-                appearance: 'none',
-                cursor: 'pointer',
-                transition: motion('background'),
-            },
-            states: {
-                hover: { background: 'var(--color-base-200)' },
-                disabled: { opacity: 'var(--disabled-opacity)', cursor: 'not-allowed' },
-                ...focusRing,
-            },
-            selectors: {
-                '&[data-pressed]:not([data-disabled])': { background: 'var(--color-base-300)' },
-                [`&${rtl}`]: { scale: '-1 1' },
-            },
-        },
+        'first-trigger': pageTrigger,
+        'prev-trigger': pageTrigger,
+        'next-trigger': pageTrigger,
+        'last-trigger': pageTrigger,
     },
     variants: {
         size: {
@@ -4702,6 +5969,20 @@ export const pagination: RecipeInput = {
             '2xl': { root: { base: { '--pg-size': 'calc(var(--size-field) * 14)', '--pg-font': 'var(--text-md)' } } },
         },
     },
+};
+
+/** A Steps root holding wizard parts (#296) — the panel or the triggers. */
+const STEPS_WIZARD = '&:has(> [data-scope="steps"]:is([data-part="content"], [data-part="prev-trigger"], [data-part="next-trigger"]))';
+
+/** Steps' Back/Next (#296): the ghost trigger, climbing the layer ramp. */
+const stepsTrigger: PartStyles = {
+    base: { ...ghostTrigger.base, flex: '0 0 auto', alignSelf: 'flex-start' },
+    states: {
+        hover: { background: 'var(--color-base-200)' },
+        disabled: { opacity: 'var(--disabled-opacity)', cursor: 'not-allowed' },
+        ...focusRing,
+    },
+    selectors: ghostTrigger.selectors,
 };
 
 /**
@@ -4725,6 +6006,10 @@ export const steps: RecipeInput = {
             },
             selectors: {
                 '&[data-orientation="vertical"]': { flexDirection: 'column' },
+                // A wizard (#296): the rail keeps its own line and the panel
+                // and triggers wrap below it. Only then — a bare rail never
+                // wraps, so its steps stay one row at any width.
+                [STEPS_WIZARD]: { flexWrap: 'wrap', rowGap: 'var(--space-lg)' },
             },
         },
         /**
@@ -4763,6 +6048,9 @@ export const steps: RecipeInput = {
                 active: { color: 'var(--color-base-content)', fontWeight: 'var(--weight-semibold)' },
                 complete: { color: 'var(--color-base-content)' },
                 inactive: { color: 'color-mix(in oklch, var(--color-base-content) 65%, transparent)' },
+                // Carbon's invalid step, whatever its phase: after the
+                // phases, so it wins at equal weight.
+                invalid: { color: 'var(--carbon-danger)' },
                 disabled: { opacity: 'var(--disabled-opacity)', cursor: 'not-allowed' },
                 ...focusRing,
             },
@@ -4788,6 +6076,7 @@ export const steps: RecipeInput = {
                 active: { background: 'var(--color-base-content)', color: 'var(--color-base-100)', boxShadow: '0 0 0 2px var(--color-base-100), 0 0 0 3px var(--color-base-content)' },
                 complete: { background: 'var(--color-base-content)', color: 'var(--color-base-100)' },
                 inactive: { background: 'transparent', color: 'var(--color-base-content)' },
+                invalid: { background: 'var(--carbon-danger)', color: 'var(--carbon-danger-ink)', borderColor: 'var(--carbon-danger)' },
             },
         },
         /**
@@ -4819,6 +6108,7 @@ export const steps: RecipeInput = {
             states: {
                 complete: { background: 'var(--color-base-content)' },
                 inactive: { background: 'var(--color-base-300)' },
+                invalid: { background: 'var(--carbon-danger)' },
             },
         },
         title: {
@@ -4832,6 +6122,25 @@ export const steps: RecipeInput = {
                 color: 'color-mix(in oklch, var(--color-base-content) 70%, transparent)',
                 fontWeight: 'var(--weight-normal)',
             },
+        },
+        /**
+         * The active step's panel: a full-width line under the rail (the
+         * wizard wrap above). Inactive panels are `hidden`, so they need no
+         * rule.
+         */
+        content: {
+            base: {
+                flex: '1 0 100%',
+                fontSize: 'var(--text-md)',
+                color: 'var(--color-base-content)',
+            },
+            states: { active: {}, inactive: {} },
+        },
+        // Back/Next are the ghost trigger; Next takes the far end of their line.
+        'prev-trigger': stepsTrigger,
+        'next-trigger': {
+            ...stepsTrigger,
+            base: { ...stepsTrigger.base, marginInlineStart: 'auto' },
         },
     },
     variants: {
@@ -4849,9 +6158,11 @@ export const steps: RecipeInput = {
 /**
  * The modal sheet's slide (#83): in from its edge, back out to it.
  *
- * `translate` is physical, so the travel is a custom property that flips with
- * the placement AND the direction — off the reading start is leftward in LTR
- * and rightward in RTL (the `rtl` hedge, as everywhere here). Keyed on
+ * `translate` is physical, so the travel is a custom property — the whole
+ * `x y` pair — that flips with the placement AND the direction: off the
+ * reading start is leftward in LTR and rightward in RTL (the `rtl` hedge, as
+ * everywhere here), while a `top` / `bottom` sheet travels on Y and mirrors
+ * in neither (#291). Keyed on
  * `data-l-dock="sheet"`, the regime, which holds through the exit where
  * `:modal` does not, so the slide-out leaves from the sheet's own box.
  * Opacity stays at 1: the travel is the transition. Each direction rides the
@@ -4862,19 +6173,23 @@ const sheetSlide = (enter: string, exit: string): PartStyles => {
     const open = `${sheet}[data-state="open"]`;
     const travel = (tempo: string): string => {
         const duration = tempo.split(' ')[0];
-        return `translate ${tempo}, display ${duration} allow-discrete, overlay ${duration} allow-discrete`;
+        // `transform` rides along for the swipe's spring back (#293).
+        return `translate ${tempo}, transform ${tempo}, display ${duration} allow-discrete, overlay ${duration} allow-discrete`;
     };
     return {
-        base: { '--drawer-travel': '-100%' },
+        base: { '--drawer-travel': '-100% 0' },
         selectors: {
-            '&[data-placement="end"]': { '--drawer-travel': '100%' },
-            [`&[data-placement="start"]${rtl}`]: { '--drawer-travel': '100%' },
-            [`&[data-placement="end"]${rtl}`]: { '--drawer-travel': '-100%' },
-            [sheet]: { opacity: '1', translate: 'var(--drawer-travel) 0', transition: travel(exit) },
+            '&[data-placement="end"]': { '--drawer-travel': '100% 0' },
+            [`&[data-placement="start"]${rtl}`]: { '--drawer-travel': '100% 0' },
+            [`&[data-placement="end"]${rtl}`]: { '--drawer-travel': '-100% 0' },
+            // The block edges travel on Y, and no direction mirrors them (#291).
+            '&[data-placement="top"]': { '--drawer-travel': '0 -100%' },
+            '&[data-placement="bottom"]': { '--drawer-travel': '0 100%' },
+            [sheet]: { opacity: '1', translate: 'var(--drawer-travel)', transition: travel(exit) },
             [open]: { translate: 'none', transition: travel(enter) },
         },
         at: {
-            'starting-style': { selectors: { [open]: { opacity: '1', translate: 'var(--drawer-travel) 0' } } },
+            'starting-style': { selectors: { [open]: { opacity: '1', translate: 'var(--drawer-travel)' } } },
             'reduced-motion': { selectors: { [sheet]: { transition: 'none' }, [open]: { transition: 'none' } } },
         },
     };
@@ -4917,6 +6232,19 @@ export const drawer: RecipeInput = {
             },
             states: { open: {}, closed: {} },
             selectors: {
+                /**
+                 * Swipe to dismiss (#293): the sheet wears the drag offset
+                 * (`SWIPE`) in every state — so a swiped sheet leaves from
+                 * where it was let go — at a weight above the presence's own
+                 * open `transform`. Mid-swipe no transition runs. A touch pan
+                 * across the dismiss axis stays the page's; along it is the
+                 * gesture's, so content taller than a block-edge sheet
+                 * scrolls in a box of its own inside the panel.
+                 */
+                '&[data-l-dock="sheet"][data-state]': { transform: SWIPE },
+                '&[data-l-dock="sheet"][data-state="open"][data-swiping]': { transition: 'none', userSelect: 'none' },
+                '&[data-l-dock="sheet"]:where([data-placement="start"], [data-placement="end"])': { touchAction: 'pan-y' },
+                '&[data-l-dock="sheet"]:where([data-placement="top"], [data-placement="bottom"])': { touchAction: 'pan-x' },
                 '&[data-l-dock="sheet"]': {
                     position: 'fixed',
                     insetBlockStart: '0',
@@ -4937,6 +6265,36 @@ export const drawer: RecipeInput = {
                     insetInlineStart: 'auto',
                     insetInlineEnd: '0',
                     borderInlineStart: 'var(--border) solid var(--carbon-line)',
+                },
+                /**
+                 * The block edges (#291): a sheet across the viewport's width,
+                 * pinned with `inset-block-*` — nothing here mirrors in RTL. Its
+                 * height is this recipe's: content-sized up to most of the
+                 * viewport, so the scrim stays in reach. Full width by default —
+                 * `measure` still caps the INLINE size (centred by the auto
+                 * margins), which the `:where()` keeps below the layout step
+                 * table's specificity whatever order the files load in.
+                 */
+                '&:where([data-placement="top"], [data-placement="bottom"])': { '--l-measure': 'none' },
+                '&[data-placement="top"][data-l-dock="sheet"]': {
+                    insetBlockStart: '0',
+                    insetBlockEnd: 'auto',
+                    insetInlineStart: '0',
+                    insetInlineEnd: '0',
+                    marginInline: 'auto',
+                    blockSize: 'auto',
+                    maxBlockSize: '85dvh',
+                    borderBlockEnd: 'var(--border) solid var(--carbon-line)',
+                },
+                '&[data-placement="bottom"][data-l-dock="sheet"]': {
+                    insetBlockStart: 'auto',
+                    insetBlockEnd: '0',
+                    insetInlineStart: '0',
+                    insetInlineEnd: '0',
+                    marginInline: 'auto',
+                    blockSize: 'auto',
+                    maxBlockSize: '85dvh',
+                    borderBlockStart: 'var(--border) solid var(--carbon-line)',
                 },
             },
         }),
@@ -4991,6 +6349,9 @@ export const drawer: RecipeInput = {
  */
 export const table: RecipeInput = {
     component: 'table',
+    // A sortable header cell (any sort state) hands its padding to the
+    // trigger that fills it; the trigger and indicator paint the direction.
+    sameAs: { 'header-cell': { descending: 'ascending', none: 'ascending' } },
     // Public to a design system derived from this one (#73).
     hooks: {
         properties: {
@@ -5014,6 +6375,9 @@ export const table: RecipeInput = {
                 overflowX: 'auto',
                 background: 'var(--color-base-100)',
             },
+            // The scroll box is a keyboard stop (#270): Carbon's own inset
+            // focus ring, which already stays inside the box it marks.
+            states: { ...focusRing },
         // Stacked (Table.Root stack, #55): zero lays each row out as a block
         // below the table's breakpoint; the card it becomes is drawn here.
             at: tableStackAt(tokens, 'root', { background: 'transparent' }),
@@ -5066,7 +6430,61 @@ export const table: RecipeInput = {
                 fontWeight: 'var(--weight-semibold)',
                 fontSize: 'var(--table-font)',
             },
+            states: { ascending: { padding: '0' }, descending: { padding: '0' }, none: { padding: '0' } },
             at: tableStackAt(tokens, 'header-cell', { paddingInline: '0' }),
+        },
+        // Sorting (#286): Carbon's sortable header is the whole cell — the
+        // cell gives its padding to the trigger, which fills it and takes the
+        // layer's hover and active fills; the arrow turns with the direction.
+        'sort-trigger': {
+            base: {
+                appearance: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                margin: '0',
+                border: '0',
+                font: 'inherit',
+                letterSpacing: 'inherit',
+                textTransform: 'inherit',
+                textAlign: 'inherit',
+                cursor: 'pointer',
+                justifyContent: 'space-between',
+                gap: 'var(--space-xs)',
+                boxSizing: 'border-box',
+                inlineSize: '100%',
+                padding: 'var(--table-pad-block) var(--table-pad-inline)',
+                borderRadius: '0',
+                background: 'transparent',
+                color: 'inherit',
+                transition: 'background-color var(--duration-fast) var(--ease-standard)',
+            },
+            states: {
+                ascending: {},
+                descending: {},
+                none: {},
+                hover: { background: layerHover },
+                disabled: { cursor: 'not-allowed', opacity: 'var(--disabled-opacity)' },
+                ...focusRing,
+            },
+            selectors: { '&[data-pressed]:not([data-disabled])': { background: layerActive } },
+            at: { 'reduced-motion': { base: { transition: 'none' } } },
+        },
+        // The arrow: zero's ▲ turned for descending. Carbon shows an unsorted
+        // column's arrow only under the hovered or focused trigger.
+        'sort-indicator': {
+            base: {
+                display: 'inline-block',
+                fontSize: '0.75em',
+                lineHeight: '1',
+                transition: 'transform var(--duration-fast) var(--ease-standard)',
+            },
+            states: {
+                ascending: {},
+                descending: { transform: 'rotate(180deg)' },
+                none: { opacity: '0' },
+            },
+            selectors: { '[data-scope="table"][data-part="sort-trigger"]:is(:hover, [data-focus-visible]) > &[data-state="none"]': { opacity: '1' } },
+            at: { 'reduced-motion': { base: { transition: 'none' } } },
         },
         cell: {
             base: {
@@ -5190,7 +6608,12 @@ export const fileUpload: RecipeInput = {
                 padding: 'var(--space-xs) var(--space-md)',
                 background: 'var(--color-base-200)',
             },
-            states: { disabled: { opacity: 'var(--disabled-opacity)' } },
+            states: {
+                disabled: { opacity: 'var(--disabled-opacity)' },
+                // A rejected file the app renders through Item: Carbon's
+                // invalid file row is a 2px danger outline drawn inside.
+                invalid: { outline: '2px solid var(--carbon-danger)', outlineOffset: '-2px' },
+            },
         },
         'item-name': {
             base: {
@@ -5217,6 +6640,25 @@ export const fileUpload: RecipeInput = {
                 color: 'inherit',
                 borderRadius: '0',
                 padding: 'var(--space-2xs) var(--space-xs)',
+                lineHeight: 'var(--leading-none)',
+                cursor: 'pointer',
+            },
+            states: {
+                hover: { background: layerHover },
+                disabled: { opacity: 'var(--disabled-opacity)', cursor: 'not-allowed' },
+                ...focusRing,
+            },
+        },
+        // Carbon's ghost button, small: square, layer hover, at text size.
+        'clear-trigger': {
+            base: {
+                appearance: 'none',
+                border: 'none',
+                background: 'transparent',
+                color: 'var(--carbon-interactive)',
+                borderRadius: '0',
+                padding: 'var(--space-2xs) var(--space-sm)',
+                fontSize: 'var(--fu-font)',
                 lineHeight: 'var(--leading-none)',
                 cursor: 'pointer',
             },
@@ -5540,6 +6982,9 @@ export const diff: RecipeInput = {
                 overflow: 'hidden',
                 background: 'var(--color-base-100)',
             },
+            // The root holds the images, which are content: disabled is the
+            // handle's to show (#272).
+            states: { disabled: {} },
         },
         before: {
             base: { gridArea: '1 / 1', minWidth: '0' },
@@ -5571,6 +7016,9 @@ export const diff: RecipeInput = {
             },
             states: {
                 ...focusRing,
+                // Carbon's disabled fade and not-allowed cursor (#272), as on
+                // every other control; the images are content, unfaded.
+                disabled: { opacity: 'var(--disabled-opacity)', cursor: 'not-allowed' },
                 pressed: { '--diff-accent': 'color-mix(in oklab, var(--carbon-interactive) 85%, var(--color-base-content))' },
             },
             selectors: {
@@ -5609,11 +7057,11 @@ export const diff: RecipeInput = {
 };
 
 export const recipes: RecipeInput[] = [
-    tabs, collapsible, switchRecipe, dialog, popover, tooltip, menu,
-    field, checkbox, radioGroup, progress, slider, accordion, select, button, avatar, toast, combobox,
-    toggle, toggleGroup, numberInput, ratingGroup, treeView, input, textarea,
+    tabs, collapsible, switchRecipe, dialog, popover, tooltip, hoverCard, menu, menubar,
+    field, fieldset, checkbox, checkboxGroup, radioGroup, progress, slider, accordion, select, button, avatar, avatarGroup, toast, combobox,
+    toggle, toggleGroup, chip, chipGroup, numberInput, ratingGroup, treeView, input, textarea,
     card, alert, emptyState, badge, divider, skeleton, spinner,
-    kbd, status, indicator, stats, timeline, chat, radialProgress, join,
+    kbd, status, indicator, stats, timeline, chat, chatLog, radialProgress, join,
     navbar, navList, breadcrumbs, pagination, steps, drawer,
     table,
     fileUpload,

@@ -13,7 +13,11 @@ import { defineAnatomy } from '../../contract/anatomy.js';
  * anchors to the reading direction (a navigation drawer sits at the
  * reading start in both directions), so spelling it physically would be
  * wrong in one of them; recipes pin it with `inset-inline-*` and RTL
- * mirrors free.
+ * mirrors free. `top|bottom` are the block edges (#291) — the bottom sheet —
+ * pinned with `inset-block-*` across the full inline size, which no
+ * direction mirrors. They are sheet-only: the docked regime below is for
+ * the reading edges, and a block-edge drawer asked to dock warns and stays
+ * a sheet.
  *
  * Modal from inline is `data-l-dock="sheet|inline"` on the panel (#83), not
  * `:modal`. The platform's pseudo-class stops matching the moment `close()`
@@ -26,7 +30,9 @@ import { defineAnatomy } from '../../contract/anatomy.js';
  * `--measure-*` ramp), consumed by the recipes as `--l-measure`, a cap: the
  * panel fills its container inline, or the viewport as a modal sheet, up to
  * it — so `full` is a full-screen sheet. Unset, each design system's own
- * panel width applies.
+ * panel width applies. It stays an INLINE-size cap at the block edges too
+ * (a bottom sheet is full width unless `measure` narrows it); a block-edge
+ * sheet's height is the recipe's, content-sized up to its own cap.
  *
  * The responsive regime split (`modal={{ below: 'md' }}`, #82) is a
  * breakpoint-valued layout attribute: `data-l-dock-above="md"` on the
@@ -59,14 +65,20 @@ export const drawerAnatomy = defineAnatomy('drawer', {
         tokens: ['color', 'radius-field', 'size', 'text'],
         asChild: true,
     },
+    // Mirrors the trigger's axis attributes (#514) — see `PartSpec.mirrorsAxes`.
     panel: {
         element: 'dialog',
+        mirrorsAxes: true,
         states: ['open', 'closed'],
-        placements: ['start', 'end'],
+        placements: ['start', 'end', 'top', 'bottom'],
+        // Present while a modal sheet is being swiped back to its edge
+        // (#293), with the drag offset as `--swipe-x` / `--swipe-y`.
+        flags: ['swiping'],
         // The panel's width, from the `--measure-*` ramp — Container's
-        // reasoning for a layout attribute over the `size` axis, plus one of
-        // Drawer's own: `size` rides the trigger (the carrier), and the
-        // panel is not inside it, so no trigger-carried axis can reach it.
+        // reasoning for a layout attribute over the `size` axis: a width is
+        // geometry off the `--measure-*` ramp, not a step of the control
+        // ramp. (The panel does see the trigger's `size` since #514 — it
+        // mirrors every axis — but a recipe's ramp is not a measure.)
         layout: ['measure', 'dock', 'dock-above'],
         tokens: ['color'],
     },

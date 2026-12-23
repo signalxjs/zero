@@ -21,9 +21,14 @@
  *   rendered view), so they style as their own part class — `partProjection`
  *   has no lynx counterpart by design.
  * - Conditions (`at:`) and `selectors:` keys the grammar cannot express are
- *   dropped with report entries; two attribute patterns the contract owns
- *   (`&[data-orientation="…"]`, `&[data-placement="…"]`) translate to their
- *   grammar classes instead.
+ *   dropped with report entries. A key that is a compound of attribute tests
+ *   on `&` translates instead, checked against the anatomy (zero#326):
+ *   `&[data-pressed]` → `.zx-f-pressed` when the part declares the flag,
+ *   `&[data-state="open"]` → `.zx-s-open` when it declares the state,
+ *   orientation/placement/layout attributes → their grammar classes. A
+ *   `:not([data-x])` test survives only where the lynx runtime makes it
+ *   redundant (`pressed` is never stamped while `disabled`); every other
+ *   negation drops the key.
  * - Declarations are capability-checked one by one: `var(--press-*)` rejects
  *   (web-runtime mechanism), color functions bake to literals, and the
  *   `flex: <n>` shorthand expands to long-form (lynx expands it RN-style,
@@ -46,7 +51,7 @@
  *   See `emitChecked`.
  */
 import type { ManifestComponent, ManifestPart } from '../../contract.js';
-import { carrierPart, parseLayoutAttr } from '../../contract.js';
+import { carrierPart, parseLayoutAttr, partFlagKeys } from '../../contract.js';
 import type { CssProps, PartStyles, RecipeInput } from '../../recipes.js';
 import { assertAxisToken, assertKeyframesName, declBlock, findPart, kebab } from '../shared.js';
 import type { ChainVocabulary } from './calc-chains.js';
@@ -55,10 +60,19 @@ import type { LynxCapabilityReport } from './capabilities.js';
 import {
     INTERACTION_STATE_CLASSES,
     bakeColorValue,
+    CLIP_PATH_DETAIL,
     hasComparisonFunction,
+    hasSvgDataUri,
     hasUnsupportedColorFunction,
+    LOGICAL_SIZE_DETAIL,
+    LOGICAL_SIZE_PROPERTIES,
+    logicalSizeToPhysical,
+    LYNX_REM_PX,
     LynxRuntimePropertyError,
+    remToPx,
     runtimePropertyIn,
+    type RuntimePropertyMatcher,
+    SVG_DATA_URI_DETAIL,
 } from './capabilities.js';
 import { HOST_CLASS, axisClass, flagClass, layoutClass, modClass, orientationClass, partClass, placementClass, stateClass, themeClass } from './class-names.js';
 
@@ -72,14 +86,16 @@ function stateClassFor(component: ManifestComponent, part: ManifestPart, state: 
     // part with a machine state named `active` styles `.zx-s-active`, not the
     // pressed flag.
     if (part.states?.includes(state)) return `.${stateClass(state)}`;
-    if (part.flags?.includes(state)) return `.${flagClass(state)}`;
+    // A domain flag (#457) is keyed `x-<name>`, and its class is the flag
+    // class of that key: `x-unread` → `.zx-f-x-unread`.
+    if (partFlagKeys(part).includes(state)) return `.${flagClass(state)}`;
     if (state in INTERACTION_STATE_CLASSES) {
         const cls = INTERACTION_STATE_CLASSES[state];
         return cls ? `.${cls}` : null;
     }
     const known = [
         ...(part.states ?? []),
-        ...(part.flags ?? []),
+        ...partFlagKeys(part),
         ...Object.keys(INTERACTION_STATE_CLASSES),
     ].join(', ');
     throw new Error(
@@ -113,6 +129,87 @@ const CONTRACT_ATTR_PATTERN = /^&\[data-(orientation|placement)="([a-z-]+)"\]$/;
  * about why.
  */
 const LAYOUT_ATTR_SELECTOR = /^&\[(data-l-[a-z0-9][a-z0-9-]*)="([a-z0-9-]+)"\]$/;
+
+/**
+ * One attribute test of a `selectors:` compound on `&` — `[data-x]`,
+ * `[data-x="v"]` or `:not([data-x])`. A key is translatable only when it is
+ * `&` followed by nothing but these (zero#326).
+ */
+const ATTR_TEST = /\[data-([a-z0-9][a-z0-9-]*)(?:="([a-z0-9-]+)")?\]|:not\(\[data-([a-z0-9][a-z0-9-]*)\]\)/y;
+
+/**
+ * A negation the lynx runtime makes redundant, keyed by the positive flag it
+ * accompanies. `createPressFeedback` on lynx never stamps `pressed` while the
+ * part is disabled (its `isDisabled` guard), so the web's
+ * `[data-pressed]:not([data-disabled])` press rule is exactly
+ * `.zx-f-pressed` here. Every other negation is dropped — lynx's `:not()` is
+ * unmeasured, and the class grammar has no absence form.
+ */
+const RUNTIME_EXCLUSIVE: Readonly<Record<string, readonly string[]>> = {
+    pressed: ['disabled'],
+};
+
+/**
+ * Translate a `selectors:` key that is a compound of attribute tests on `&`
+ * into grammar classes, checked against the part's anatomy: a flag the part
+ * declares → `.zx-f-<flag>`, a machine state it declares → `.zx-s-<state>`,
+ * orientation/placement → `.zx-o-`/`.zx-p-`, a base-breakpoint layout
+ * attribute → `.zx-l-`. Returns `undefined` when the key is not such a
+ * compound at all (the caller's generic drop), or a drop reason when it is
+ * one the grammar still cannot carry.
+ */
+function translateAttrCompound(
+    nested: string,
+    part: ManifestPart,
+): { classes: string } | { drop: string } | undefined {
+    if (!nested.startsWith('&') || nested.length === 1) return undefined;
+    const positives: string[] = [];
+    const flags = new Set<string>();
+    const negated: string[] = [];
+    ATTR_TEST.lastIndex = 1;
+    while (ATTR_TEST.lastIndex < nested.length) {
+        const m = ATTR_TEST.exec(nested);
+        if (!m) return undefined;
+        if (m[3] !== undefined) {
+            negated.push(m[3]);
+            continue;
+        }
+        const name = m[1]!;
+        const value = m[2];
+        if (value === undefined) {
+            // `[data-x-unread]` reads as the name `x-unread` — a domain
+            // flag's key (#457) — so it translates like a shared flag.
+            if (!partFlagKeys(part).includes(name)) {
+                return { drop: `the "${part.name}" part declares no "${name}" flag, so the runtime never stamps it — dropped` };
+            }
+            flags.add(name);
+            positives.push(`.${flagClass(name)}`);
+        } else if (name === 'state') {
+            if (!part.states?.includes(value)) {
+                return { drop: `the "${part.name}" part has no machine state "${value}" — dropped` };
+            }
+            positives.push(`.${stateClass(value)}`);
+        } else if (name === 'orientation') {
+            positives.push(`.${orientationClass(value)}`);
+        } else if (name === 'placement') {
+            positives.push(`.${placementClass(value)}`);
+        } else {
+            const parsed = parseLayoutAttr(`data-${name}`);
+            if (!parsed || parsed.breakpoint !== undefined) {
+                return { drop: `data-${name}="${value}" has no class form — dropped` };
+            }
+            positives.push(`.${layoutClass(parsed.attr, value)}`);
+        }
+    }
+    for (const n of negated) {
+        const redundant = [...flags].some((f) => RUNTIME_EXCLUSIVE[f]?.includes(n));
+        if (!redundant) {
+            return { drop: `:not([data-${n}]) has no class-grammar form (no absence classes, lynx :not() unmeasured) — dropped; supply a lynx replacement in the recipe target section` };
+        }
+    }
+    if (positives.length === 0) return { drop: 'a compound of negations only has no class-grammar form — dropped' };
+    return { classes: positives.join('') };
+}
 
 /** `flex: <number>` — the shorthand lynx expands RN-style (grow N shrink 1 basis auto). */
 const FLEX_NUMBER = /^\s*(\d+(?:\.\d+)?)\s*$/;
@@ -156,7 +253,7 @@ const STANDALONE_TRANSFORM = /^(?:translate|rotate|scale)$/;
 const REFUSED_PROPERTY_IN_TEXT = /(?:^|[{;\s])(?:(?:inset|margin|padding)-(?:block|inline)(?:-(?:start|end))?|translate|rotate|scale)\s*:/i;
 
 /** Every `var(--x)` a value reads. */
-const ANY_VAR = /var\(\s*(--[A-Za-z0-9_-]+)/g;
+const ANY_VAR = /var\(\s*(--[A-Za-z0-9_-]+)/gi;
 
 /**
  * The first `var()` in a value that per-theme baking cannot resolve.
@@ -169,6 +266,17 @@ const ANY_VAR = /var\(\s*(--[A-Za-z0-9_-]+)/g;
 function unbakeableVarIn(value: string): string | undefined {
     for (const match of value.matchAll(ANY_VAR)) {
         if (!match[1]!.startsWith('--color-')) return match[1];
+    }
+    return undefined;
+}
+
+const NO_REFUSED_VARS: ReadonlySet<string> = new Set();
+
+/** The first `var()` in a value naming a property the tokens emitter refused as an image. */
+function refusedImageVarIn(value: string, refused: ReadonlySet<string>): string | undefined {
+    if (refused.size === 0) return undefined;
+    for (const match of value.matchAll(ANY_VAR)) {
+        if (refused.has(match[1]!)) return match[1];
     }
     return undefined;
 }
@@ -194,19 +302,56 @@ function checkedProps(
     props: CssProps,
     where: string,
     report: LynxCapabilityReport,
+    refusedImageVars: ReadonlySet<string> = NO_REFUSED_VARS,
+    runtime?: RuntimePropertyMatcher,
 ): CheckedProps {
     const out: CssProps = {};
     const perTheme: CssProps = {};
-    for (const [prop, raw] of Object.entries(props)) {
+    for (const [authoredProp, raw] of Object.entries(props)) {
         const value = String(raw);
-        const runtime = runtimePropertyIn(`${prop} ${value}`);
-        if (runtime) {
+        // Lynx ignores the logical sizing properties and has no writing
+        // modes (measured, signalxjs/lynx#1250 — daisy's divider drew no
+        // rule): `block-size` IS `height` there. Renamed up front, in the
+        // author's casing, so every check below judges the physical
+        // declaration that actually ships.
+        const physicalSize = LOGICAL_SIZE_PROPERTIES[kebab(authoredProp)];
+        const prop = physicalSize
+            ? (authoredProp.includes('-') ? physicalSize : physicalSize.replace(/-([a-z])/g, (_m, c: string) => c.toUpperCase()))
+            : authoredProp;
+        if (physicalSize) {
+            report.translated.push({ where, what: `${kebab(authoredProp)}: ${value}`, detail: `${LOGICAL_SIZE_DETAIL} (${physicalSize})` });
+        }
+        const found = runtimePropertyIn(`${prop} ${value}`, runtime);
+        if (found) {
             throw new LynxRuntimePropertyError(
-                `[zero-kit] ${where}: "${prop}" references ${runtime}, a web-runtime-published property with no lynx equivalent — move the declaration into the recipe's web target section`,
-                runtime,
+                `[zero-kit] ${where}: "${prop}" references ${found}, a web-runtime-published property with no lynx equivalent — move the declaration into the recipe's web target section`,
+                found,
             );
         }
         const kebabProp = kebab(prop);
+        if (hasSvgDataUri(value)) {
+            // iOS cannot decode an SVG data-URI image (measured,
+            // signalxjs/lynx#1215) — the failure is a level-error image
+            // failure, not a quiet miss.
+            report.dropped.push({ where, what: `${prop}: ${value}`, detail: SVG_DATA_URI_DETAIL });
+            continue;
+        }
+        const imageVar = refusedImageVarIn(value, refusedImageVars);
+        if (imageVar) {
+            // The same image by indirection: the tokens emitter refused
+            // the property (it holds an SVG data URI), so the read would
+            // both dangle and, were it defined, fail to decode.
+            report.dropped.push({
+                where,
+                what: `${prop}: ${value}`,
+                detail: `reads ${imageVar}, which the lynx tokens refuse — ${SVG_DATA_URI_DETAIL}`,
+            });
+            continue;
+        }
+        if (kebabProp === 'clip-path') {
+            report.dropped.push({ where, what: `${prop}: ${value}`, detail: CLIP_PATH_DETAIL });
+            continue;
+        }
         if (LOGICAL_PROPERTY.test(kebabProp)) {
             // Logical spellings resolve on iOS but NOT on Android (measured,
             // signalxjs/lynx#1084) — the declaration would ship and lay out
@@ -341,8 +486,10 @@ function emitChecked(
     rules: string[],
     report: LynxCapabilityReport,
     themes: readonly LynxThemeColors[],
+    refusedImageVars: ReadonlySet<string>,
+    runtime: RuntimePropertyMatcher | undefined,
 ): void {
-    const checked = checkedProps(props, where, report);
+    const checked = checkedProps(props, where, report, refusedImageVars, runtime);
     if (Object.keys(checked.props).length > 0) {
         rules.push(`${selector} {\n${declBlock(checked.props, '    ', where)}\n}`);
     }
@@ -387,12 +534,14 @@ function emitPartStyles(
     rules: string[],
     report: LynxCapabilityReport,
     themes: readonly LynxThemeColors[],
+    refusedImageVars: ReadonlySet<string>,
+    runtime: RuntimePropertyMatcher | undefined,
 ): void {
     const part = findPart(component, partName);
     const where = `lynx recipe for "${component.scope}"."${partName}"`;
     const base = `.${partClass(component.scope, partName)}${extraClasses}`;
     const rule = (selector: string, props: CssProps) => {
-        emitChecked(selector, props, where, rules, report, themes);
+        emitChecked(selector, props, where, rules, report, themes, refusedImageVars, runtime);
     };
 
     if (styles.base && Object.keys(styles.base).length > 0) {
@@ -437,10 +586,16 @@ function emitPartStyles(
             });
             continue;
         }
+        const compound = translateAttrCompound(nested, part);
+        if (compound && 'classes' in compound) {
+            rule(`${base}${compound.classes}`, props);
+            continue;
+        }
         report.dropped.push({
             where,
             what: `selectors["${nested}"]`,
-            detail: 'not expressible in the class grammar — dropped; supply a lynx replacement in the recipe target section',
+            detail: compound?.drop
+                ?? 'not expressible in the class grammar — dropped; supply a lynx replacement in the recipe target section',
         });
     }
     for (const [key] of Object.entries(styles.at ?? {})) {
@@ -458,6 +613,13 @@ export function compileLynxRecipeCss(
     component: ManifestComponent,
     report: LynxCapabilityReport,
     themes: readonly LynxThemeColors[] = [],
+    refusedImageVars: ReadonlySet<string> = NO_REFUSED_VARS,
+    /**
+     * The runtime-property matcher, built from `runtimePropertiesOf(manifest)`
+     * so a fragment's declared names are refused too; defaults to zero's own
+     * `RUNTIME_PROPERTIES`.
+     */
+    runtime?: RuntimePropertyMatcher,
 ): string {
     if (recipe.component !== component.scope) {
         throw new Error(
@@ -476,11 +638,13 @@ export function compileLynxRecipeCss(
             rules,
             report,
             themes,
+            refusedImageVars,
+            runtime,
         );
     }
 
     for (const [partName, styles] of Object.entries(recipe.parts)) {
-        emitPartStyles(component, partName, styles, '', rules, report, themes);
+        emitPartStyles(component, partName, styles, '', rules, report, themes, refusedImageVars, runtime);
     }
 
     // `composes` in every form — explicit parts, borrowed axis values (#91)
@@ -509,7 +673,7 @@ export function compileLynxRecipeCss(
             for (const [partName, styles] of Object.entries(parts)) {
                 // No `:not()` default twin: the runtime always stamps a
                 // concrete axis class, explicit or default.
-                emitPartStyles(component, partName, styles, compound, rules, report, themes);
+                emitPartStyles(component, partName, styles, compound, rules, report, themes, refusedImageVars, runtime);
             }
         }
     }
@@ -517,7 +681,7 @@ export function compileLynxRecipeCss(
     for (const [name, parts] of Object.entries(recipe.modifiers ?? {})) {
         const compound = `.${modClass(assertAxisToken('modifier', name, scope))}`;
         for (const [partName, styles] of Object.entries(parts)) {
-            emitPartStyles(component, partName, styles, compound, rules, report, themes);
+            emitPartStyles(component, partName, styles, compound, rules, report, themes, refusedImageVars, runtime);
         }
     }
 
@@ -532,7 +696,7 @@ export function compileLynxRecipeCss(
                 : `.${axisClass(axis, assertAxisToken('value', value, scope))}`)
             .join('');
         for (const [partName, styles] of Object.entries(compoundVariant.parts)) {
-            emitPartStyles(component, partName, styles, compound, rules, report, themes);
+            emitPartStyles(component, partName, styles, compound, rules, report, themes, refusedImageVars, runtime);
         }
     }
 
@@ -563,7 +727,15 @@ export function compileLynxRecipeCss(
     // device (signalxjs/lynx#1075), so it rewrites to `flex` here too.
     let css = inlined.length > 0 ? `${inlined.join('\n\n')}\n` : '';
     if (recipe.css?.trim()) {
-        const rewritten = recipe.css.trim().replace(/(\bdisplay\s*:\s*)inline-flex\b/gi, (_whole, head: string) => {
+        const sized = logicalSizeToPhysical(recipe.css.trim());
+        if (sized.count > 0) {
+            report.translated.push({
+                where: `lynx recipe for "${scope}" css (raw stylesheet escape hatch)`,
+                what: `logical sizing properties (${sized.count})`,
+                detail: LOGICAL_SIZE_DETAIL,
+            });
+        }
+        const rewritten = sized.css.replace(/(\bdisplay\s*:\s*)inline-flex\b/gi, (_whole, head: string) => {
             report.translated.push({
                 where: `lynx recipe for "${scope}" css (raw stylesheet escape hatch)`,
                 what: 'display: inline-flex',
@@ -573,7 +745,7 @@ export function compileLynxRecipeCss(
         });
         css += `${rewritten}\n`;
     }
-    for (const [name, body] of Object.entries(recipe.keyframes ?? {})) {
+    for (const [name, rawBody] of Object.entries(recipe.keyframes ?? {})) {
         assertKeyframesName(name, scope);
         // Keyframes bodies are raw strings, so they get the same capability
         // checks the declaration path applies — a runtime-property reference
@@ -583,11 +755,16 @@ export function compileLynxRecipeCss(
         // inside one would need a whole animation per theme AND a per-theme
         // `animation-name`. That stays dropped, and the report says why.
         const where = `lynx recipe for "${scope}" keyframes "${name}"`;
-        const runtime = runtimePropertyIn(body);
-        if (runtime) {
+        const sized = logicalSizeToPhysical(rawBody);
+        if (sized.count > 0) {
+            report.translated.push({ where, what: `logical sizing properties (${sized.count})`, detail: LOGICAL_SIZE_DETAIL });
+        }
+        const body = sized.css;
+        const found = runtimePropertyIn(body, runtime);
+        if (found) {
             throw new LynxRuntimePropertyError(
-                `[zero-kit] ${where}: references ${runtime}, a web-runtime-published property with no lynx equivalent — move the keyframes into the recipe's web target section`,
-                runtime,
+                `[zero-kit] ${where}: references ${found}, a web-runtime-published property with no lynx equivalent — move the keyframes into the recipe's web target section`,
+                found,
             );
         }
         if (CURRENT_COLOR.test(body)) {
@@ -599,6 +776,25 @@ export function compileLynxRecipeCss(
                 what: `keyframes ${name}`,
                 detail: 'the animation paints with currentColor, which never resolves on lynx (measured, signalxjs/lynx#1079) — dropped; supply a lynx replacement in the recipe target section',
             });
+            continue;
+        }
+        if (hasSvgDataUri(body)) {
+            // Same verdict as the declaration path (signalxjs/lynx#1215).
+            report.dropped.push({ where, what: `keyframes ${name}`, detail: `the animation paints an SVG data-URI image — ${SVG_DATA_URI_DETAIL}` });
+            continue;
+        }
+        const keyframesImageVar = refusedImageVarIn(body, refusedImageVars);
+        if (keyframesImageVar) {
+            report.dropped.push({
+                where,
+                what: `keyframes ${name}`,
+                detail: `the animation reads ${keyframesImageVar}, which the lynx tokens refuse — ${SVG_DATA_URI_DETAIL}`,
+            });
+            continue;
+        }
+        if (/(?:^|[{;\s])clip-path\s*:/i.test(body)) {
+            // Same verdict as the declaration path (signalxjs/lynx#1216).
+            report.dropped.push({ where, what: `keyframes ${name}`, detail: `the animation moves clip-path — ${CLIP_PATH_DETAIL}` });
             continue;
         }
         if (REFUSED_PROPERTY_IN_TEXT.test(body)) {
@@ -626,5 +822,16 @@ export function compileLynxRecipeCss(
         }
         css += `@keyframes ${name} {\n    ${baked.trim()}\n}\n`;
     }
-    return css;
+    // Last, over the finished text: declarations, calc() operands, raw lynx
+    // css and keyframes all carry the author's 16px rem, which lynx would
+    // resolve at 14px (signalxjs/lynx#1183).
+    const rewritten = remToPx(css);
+    if (rewritten.count > 0) {
+        report.translated.push({
+            where: `lynx recipe for "${scope}"`,
+            what: `rem lengths (${rewritten.count})`,
+            detail: `rewritten to px at ${LYNX_REM_PX}px/rem — lynx resolves rem against its 14px default page font size (measured, signalxjs/lynx#1183), which would draw every rem-based size 12.5% small`,
+        });
+    }
+    return rewritten.css;
 }

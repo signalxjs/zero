@@ -22,7 +22,7 @@ zero-acme/
   README.md, .gitignore   (dist/, node_modules/, .zero-iterations.jsonl — the validate loop's log)
   src/tokens.ts       the brief's TokensInput (roles, system, themes), provenance-stamped
   src/button.ts       the brief's worked Button recipe
-  src/baseline.ts     @sigx/zero-basic's 52 recipes, copied whole — yours now
+  src/baseline.ts     @sigx/zero-basic's 60 recipes, copied whole — yours now
   src/recipes.ts      [...fitRecipesToVocabulary(baseline, tokens) minus button, button]
   src/design-system.ts, src/index.ts
 ```
@@ -34,6 +34,12 @@ brief that declines the colour or size axis or fuses `variant` (riso) it drops
 the blocks those axes would have wired and redraws every undeclared role in
 `base-content` on `base-100`. Diverge from the baseline freely; delete the fit
 call once every recipe speaks your own vocabulary.
+
+`design-system.ts` also adds `documentCss(tokens)` to the design system's
+`css`: the page's `html, body { margin: 0 }` plus its ground and type from
+your tokens (#455). Zero's own CSS paints nothing, so without it the UA's 8px
+body margin stays. Pass options to change the ground, or delete the call to
+leave the document alone.
 
 ## Options
 
@@ -47,6 +53,9 @@ create-zero-ds <name> --brief <id> [options]
                          brief; none: the brief's Button only
   --targets web[,lynx]   emit targets (default: web)
   --dir <path>           output directory (default: ./<last segment of name>)
+  --workspace            for a package inside a pnpm workspace that holds
+                         @sigx/zero itself (this monorepo): workspace:^
+                         ranges, private, version 0.0.0
   --dry-run              print the file plan, write nothing — it refuses a
                          non-empty directory exactly as the real run does
   --force                write into a non-empty directory; the file list
@@ -64,6 +73,29 @@ prompt. Exit 1 is a failure outside the argument grammar: an unknown brief, a
 non-empty directory without `--force` (with or without `--dry-run`), or
 missing templates. `--help` and `--version` work even then — the version is
 the package's own.
+
+## Inside the zero monorepo: `--workspace`
+
+The default output is the published shape: `^X` registry ranges on
+`@sigx/zero` and `@sigx/zero-kit`, `tsc` from the package's own `typescript`
+devDependency, and a public package with `files`. That is right for a design
+system that lives in its own repository — and wrong inside the zero monorepo,
+where pnpm does not link workspace packages for a plain semver range (no
+`linkWorkspacePackages`), so a `^X` range installs the published `@sigx/zero`
+rather than the one being edited, or fails before the first publish.
+
+`--workspace` writes the in-repo shape instead, the one `examples/mail/ds`
+carries:
+
+- `workspace:^` for `@sigx/zero` (peer and dev) and `@sigx/zero-kit`;
+- `"private": true`, version `0.0.0`, no `files`.
+
+It is never switched on for you. When `--workspace` is absent and a
+`pnpm-workspace.yaml` sits at or above the target directory, the command
+prints one line on stderr — `inside a pnpm workspace (<root>); pass
+--workspace to link @sigx/* with workspace:^` — and scaffolds the default
+anyway. An ordinary app monorepo does not hold `@sigx/zero`, and a
+`workspace:^` range there would not install.
 
 ## Ecosystem components
 

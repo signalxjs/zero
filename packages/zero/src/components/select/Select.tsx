@@ -43,6 +43,10 @@
  * platform constraint, autofill sees the options, a form `reset()` restores
  * the default, `form="id"` associates from outside. The invalid focus lands
  * on the trigger.
+ *
+ * READONLY (the prop or the Field's): the trigger stays focusable and
+ * announced (`aria-readonly`), but it does not open, and no key — typeahead
+ * included — changes the value. A readonly select never blocks a submit.
  */
 import { component, compound, defineInjectable, defineProvide, effect, watch } from 'sigx';
 import type { Define, JSXElement } from 'sigx';
@@ -72,6 +76,7 @@ import type {
     WithDisabled,
     WithFormControl,
     WithHtmlAttrs,
+    WithReadonly,
     WithVariantAxes,
 } from '../../contract/props.js';
 import { selectAnatomy } from './anatomy.js';
@@ -95,10 +100,22 @@ interface SelectContext {
     disabled(): boolean;
     invalid(): boolean;
     required(): boolean;
+    readonly(): boolean;
     describedBy(): string | undefined;
     setTrigger(el: HTMLElement | null): void;
     setPopup(el: HTMLElement | null): void;
     triggerKeydown(e: KeyboardEvent): void;
+    /** Clear the selection and return focus to the trigger (the clear-trigger's click). */
+    clear(): void;
+    /** Something is selected and the select is editable — when a clear-trigger renders at all. */
+    canClear(): boolean;
+    /** The clear-trigger's side of the presence count (#387): announce after the render pass; returns the unmount hook. */
+    announceClearTrigger(): () => void;
+    /**
+     * A clear-trigger is rendered — mounted, and `canClear()` — the
+     * `clearable` flag the trigger, value and indicator carry (#387).
+     */
+    clearable(): boolean;
     /** The windowed list (`virtual`), while one is rendered. */
     virtual: { current: VirtualListbox<unknown> | null };
 }
@@ -121,10 +138,15 @@ function makeInert(): SelectContext {
         disabled: () => false,
         invalid: () => false,
         required: () => false,
+        readonly: () => false,
         describedBy: () => undefined,
         setTrigger: () => {},
         setPopup: () => {},
         triggerKeydown: () => {},
+        clear: () => {},
+        canClear: () => false,
+        announceClearTrigger: () => () => {},
+        clearable: () => false,
         virtual: { current: null },
     };
 }
@@ -158,7 +180,11 @@ export type SelectRootProps<T = unknown, M = unknown> =
     /** Several selections: the model is an array, the hidden select `multiple`. */
     & Define.Prop<'multiple', boolean, false>
     & Define.Prop<'placeholder', string, false>
+    /** The data expansion renders a `Select.ClearTrigger` beside the trigger. */
+    & Define.Prop<'clearable', boolean, false>
     & WithFormControl
+    /** Focusable, but does not open and no key changes the value. The prop OR the Field's. */
+    & WithReadonly
     /**
      * Window the options (#96): only those near the popup's scroll position
      * are rendered. Takes the strategy from its own entry, so only a list
@@ -172,6 +198,10 @@ export type SelectRootProps<T = unknown, M = unknown> =
     /** Under `virtual`: an option's height before it is measured, in px (default 36). */
     & Define.Prop<'estimateItemSize', number, false>
     & Define.Prop<'placement', Placement, false>
+    /** Margin, px, the popup keeps from the viewport edges when flipping and shifting (default 8). */
+    & Define.Prop<'collisionPadding', number, false>
+    /** Cross-axis offset, px, from a `-start`/`-end` alignment (default 0). */
+    & Define.Prop<'alignOffset', number, false>
     & Define.Prop<'positionStrategy', PositionStrategy, false>
     & WithVariantAxes<'select'>
     & WithClass
@@ -189,7 +219,7 @@ export type SelectRootProps<T = unknown, M = unknown> =
  */
 type SelectRootImplProps = SelectRootProps & Define.Prop<'itemValue', (item: unknown) => unknown, false>;
 
-const SelectRootImpl = component<SelectRootImplProps>(({ props, slots, emit, onMounted, onUnmounted, onUpdated }) => {
+const SelectRootImpl = component<SelectRootImplProps>(({ props, slots, emit, signal, onMounted, onUnmounted, onUpdated }) => {
     const multiple = (): boolean => !!props.multiple;
     // What the runtime WRITES for "nothing chosen": null for a data-driven
     // root — an item or a value model alike (V may be a number, so no member
@@ -246,13 +276,22 @@ const SelectRootImpl = component<SelectRootImplProps>(({ props, slots, emit, onM
 
     const listbox = createListbox<unknown>({
         collection,
-        selection: state,
+        // Every user selection — a click on an option, Enter/Space, the
+        // closed typeahead — writes through here, so readonly is one guard
+        // (a popup a consumer opens through `model:open` included). The
+        // platform's own writes (reset, autofill) go to `state` directly.
+        selection: {
+            get value() { return state.value; },
+            set value(v: unknown) { if (!fc.readonly()) state.value = v; },
+        },
         multiple,
         list,
         idBase: baseId,
         emptyValue,
         // A single selection closes; a multiple one toggles and stays open.
-        onSelect: () => { if (!multiple()) setOpen(false); },
+        // A readonly select's option is inert: it neither writes nor closes
+        // a popup the app opened.
+        onSelect: () => { if (!multiple() && !fc.readonly()) setOpen(false); },
     });
     // The hidden select's `<option selected>` attributes say it; the
     // property settles it in every DOM, after the options exist (#145).
@@ -337,7 +376,17 @@ const SelectRootImpl = component<SelectRootImplProps>(({ props, slots, emit, onM
         });
     }));
     onUnmounted(() => detachReset());
+    // Validity lives on the hidden select, which renders only with a `name`;
+    // the trigger is what the user fixes.
+    fc.reportValidity({
+        element: () => hidden,
+        value: () => state.value,
+        focus: () => trigger?.focus(),
+        empty: () => listbox.selectedKeys().length === 0,
+    }, onUnmounted);
 
+    // Mounted clear-triggers (#387) — what `clearable()` reads.
+    const clearTriggers = signal({ mounted: 0 });
     const ctx: SelectContext = {
         state,
         collection,
@@ -357,11 +406,15 @@ const SelectRootImpl = component<SelectRootImplProps>(({ props, slots, emit, onM
         disabled: fc.disabled,
         invalid: fc.invalid,
         required: fc.required,
+        readonly: fc.readonly,
         describedBy: fc.describedBy,
         setTrigger: (el) => { trigger = el; },
         setPopup: (el) => { popup = el; },
         triggerKeydown(e) {
             if (ctx.disabled()) return;
+            // Closed and readonly, no key opens it or picks through the
+            // typeahead — and none is swallowed: the page keeps its keys.
+            if (ctx.readonly() && !openState.value) return;
             const key = e.key;
             // `activateSpace`: a Space that opens / selects. While a typeahead
             // search is running Space is search text instead ("Save As"),
@@ -401,6 +454,31 @@ const SelectRootImpl = component<SelectRootImplProps>(({ props, slots, emit, onM
             if (key === 'Tab') { setOpen(false); return; }
             listbox.typeahead(e, listbox.highlighted.value, (k) => { listbox.highlighted.value = k; });
         },
+        clear() {
+            if (ctx.disabled() || ctx.readonly()) return;
+            if (listbox.selectedKeys().length > 0) listbox.clear();
+            // The button leaves with the value: focus goes back to the field.
+            trigger?.focus();
+        },
+        canClear: () => listbox.selectedKeys().length > 0 && !ctx.disabled() && !ctx.readonly(),
+        // A count, not a boolean: a consumer may compose more than one, and
+        // one leaving must not withdraw the flag from another. Announced a
+        // microtask after the render pass (the group-label pattern), so a
+        // clear-trigger mounting never writes state the root is rendering.
+        announceClearTrigger() {
+            let alive = true;
+            let counted = false;
+            queueMicrotask(() => {
+                if (!alive) return;
+                counted = true;
+                clearTriggers.mounted++;
+            });
+            return () => {
+                alive = false;
+                if (counted) clearTriggers.mounted--;
+            };
+        },
+        clearable: () => clearTriggers.mounted > 0 && ctx.canClear(),
         virtual,
     };
     defineProvide(useSelectContext, () => ctx);
@@ -411,6 +489,8 @@ const SelectRootImpl = component<SelectRootImplProps>(({ props, slots, emit, onM
         isOpen: () => openState.value,
         placement: () => props.placement ?? 'bottom-start',
         offset: () => 4,
+        collisionPadding: () => props.collisionPadding,
+        alignOffset: () => props.alignOffset,
         strategy: props.positionStrategy,
     });
 
@@ -440,6 +520,7 @@ const SelectRootImpl = component<SelectRootImplProps>(({ props, slots, emit, onM
                 <SelectValue />
                 <SelectIndicator />
             </SelectTrigger>
+            {props.clearable ? <SelectClearTrigger /> : null}
             <SelectPopup>
                 {windowed()
                     ? props.virtual!.render(virtual)
@@ -462,6 +543,7 @@ const SelectRootImpl = component<SelectRootImplProps>(({ props, slots, emit, onM
             data-scope={SCOPE}
             data-part="root"
             {...fc.flags()}
+            data-readonly={dataAttr(fc.readonly())}
             {...fc.axisAttrs()}
             class={props.class}
         >
@@ -475,7 +557,9 @@ const SelectRootImpl = component<SelectRootImplProps>(({ props, slots, emit, onM
                         style={VISUALLY_HIDDEN_STYLE}
                         {...fc.hiddenAttrs()}
                         multiple={multiple()}
-                        required={ctx.required()}
+                        // Readonly never blocks a submit — the native rule
+                        // for readonly controls.
+                        required={ctx.required() && !ctx.readonly()}
                         tabIndex={-1}
                         aria-hidden="true"
                         ref={(node: HTMLSelectElement | null) => { hidden = node; }}
@@ -486,6 +570,9 @@ const SelectRootImpl = component<SelectRootImplProps>(({ props, slots, emit, onM
                         // form restoration): its selection flows back into the model.
                         onChange={() => {
                             if (!hidden) return;
+                            // Autofill never writes a readonly control: put
+                            // the platform's pick back.
+                            if (ctx.readonly()) { syncHidden(); return; }
                             // Only the single-mode placeholder carries the empty key;
                             // under `multiple` an empty-string key is a real item.
                             const keys = Array.from(hidden.options)
@@ -562,8 +649,9 @@ const SelectTrigger = component<SelectTriggerProps>(({ props, slots, signal }) =
     const focus = signal({ visible: false });
     // Disabled lives in the root's context, not on this part's props.
     const press = createPressFeedback({
+        owner: { scope: SCOPE, part: 'trigger' },
         getElement: () => el,
-        isDisabled: () => select.disabled(),
+        isDisabled: () => select.disabled() || select.readonly(),
     });
 
     const bag = (): PartProps => {
@@ -576,8 +664,10 @@ const SelectTrigger = component<SelectTriggerProps>(({ props, slots, signal }) =
             'data-state': stateAttr(select.open.value, 'open', 'closed'),
             'data-disabled': dataAttr(select.disabled()),
             'data-invalid': dataAttr(select.invalid()),
+            'data-readonly': dataAttr(select.readonly()),
             'data-placeholder': dataAttr(select.listbox.selectedKeys().length === 0),
             'data-focus-visible': dataAttr(focus.visible),
+            'data-clearable': dataAttr(select.clearable()),
             role: 'combobox',
             'aria-label': props.label ?? attrs['aria-label'],
             'aria-haspopup': 'listbox',
@@ -585,13 +675,18 @@ const SelectTrigger = component<SelectTriggerProps>(({ props, slots, signal }) =
             'aria-controls': select.ids.popup,
             'aria-invalid': select.invalid() ? 'true' : undefined,
             'aria-required': select.required() ? 'true' : undefined,
+            'aria-readonly': select.readonly() ? 'true' : undefined,
             'aria-describedby': [
                 select.describedBy(),
                 attrs['aria-describedby'],
             ].filter(Boolean).join(' ') || undefined,
             'aria-activedescendant': select.listbox.activeDescendant(select.open.value),
             onClick: () => {
-                if (!select.disabled()) select.open.value = !select.open.value;
+                // Readonly does not open; it may still close one a
+                // consumer opened.
+                if (select.disabled()) return;
+                if (select.readonly() && !select.open.value) return;
+                select.open.value = !select.open.value;
             },
             onKeydown: (e: KeyboardEvent) => {
                 // A Space that continues a search is search text, not a press.
@@ -644,6 +739,7 @@ const SelectValue = component<SelectValueProps>(({ props, slots }) => {
                 data-scope={SCOPE}
                 data-part="value"
                 data-placeholder={dataAttr(isPlaceholder)}
+                data-clearable={dataAttr(select.clearable())}
                 class={props.class}
             >
                 {slots.default?.({ value: select.state.value, items: keys.map((k) => select.collection.byKey(k) ?? select.collection.valueForKey(k)) })
@@ -665,6 +761,7 @@ const SelectIndicator = component<SelectIndicatorProps>(({ props, slots }) => {
             data-scope={SCOPE}
             data-part="indicator"
             data-state={stateAttr(select.open.value, 'open', 'closed')}
+            data-clearable={dataAttr(select.clearable())}
             aria-hidden="true"
             class={props.class}
         >
@@ -672,6 +769,54 @@ const SelectIndicator = component<SelectIndicatorProps>(({ props, slots }) => {
         </span>
     );
 }, { name: 'Select.Indicator' });
+
+// ── ClearTrigger ──
+
+export type SelectClearTriggerProps =
+    /** Accessible name (default "Clear selection"). */
+    & Define.Prop<'label', string, false>
+    & WithClass
+    & WithHtmlAttrs
+    /** The mark (default `×`, aria-hidden). */
+    & Define.Slot<'default'>;
+
+/**
+ * Clears the selection — `null` (or `''` for hand-written items, `[]` under
+ * `multiple`) — and puts focus back on the trigger. A sibling of
+ * `Select.Trigger` inside the root, never inside it; rendered only while
+ * something is selected and the select is editable. While it renders, the
+ * trigger, value and indicator carry `data-clearable` (#387), so a skin can
+ * make room for it.
+ */
+const SelectClearTrigger = component<SelectClearTriggerProps>(({ props, slots, signal, onUnmounted }) => {
+    const select = useSelectContext();
+    let el: HTMLElement | null = null;
+    const focus = signal({ visible: false });
+    // While mounted, the parts inside the trigger carry `data-clearable`
+    // whenever this button renders (#387).
+    onUnmounted(select.announceClearTrigger());
+    return () => {
+        if (!select.canClear()) return null;
+        const attrs = htmlAttrs(props);
+        return (
+            <button
+                {...attrs}
+                type="button"
+                data-scope={SCOPE}
+                data-part="clear-trigger"
+                data-focus-visible={dataAttr(focus.visible)}
+                aria-label={props.label ?? attrs['aria-label'] ?? 'Clear selection'}
+                class={props.class}
+                ref={(node: HTMLElement | null) => { el = node; }}
+                onClick={() => { select.clear(); }}
+                onFocus={() => { focus.visible = isFocusVisible(el); }}
+                onBlur={() => { focus.visible = false; }}
+            >
+                {slots.default ? slots.default() : <span aria-hidden="true">×</span>}
+            </button>
+        );
+    };
+}, { name: 'Select.ClearTrigger' });
 
 // ── Popup ──
 
@@ -733,6 +878,7 @@ const SelectItem = component<SelectItemProps>(({ props, slots, onUnmounted }) =>
     // (aria-activedescendant — focus never reaches the option), so keyboard
     // press feedback deliberately lives on the trigger instead.
     const press = createPressFeedback({
+        owner: { scope: SCOPE, part: 'item' },
         getElement: () => el,
         isDisabled: () => !!props.disabled,
     });
@@ -785,6 +931,20 @@ const SelectItem = component<SelectItemProps>(({ props, slots, onUnmounted }) =>
         );
     };
 }, { name: 'Select.Item' });
+
+// ── Separator ──
+
+/** Not `role`: the part is a `separator`, hidden from the accessibility tree. */
+export type SelectSeparatorProps = WithClass & Omit<WithHtmlAttrs, 'role'>;
+
+/**
+ * A rule between runs of options. ARIA's listbox owns options and groups
+ * only, so the separator is aria-hidden; it never registers as an option,
+ * so navigation, typeahead and set positions walk past it.
+ */
+const SelectSeparator = component<SelectSeparatorProps>(({ props }) => () => (
+    <div {...htmlAttrs(props)} data-scope={SCOPE} data-part="separator" role="separator" aria-hidden="true" class={props.class} />
+), { name: 'Select.Separator' });
 
 // ── Group / GroupLabel ──
 
@@ -847,8 +1007,10 @@ export const Select = compound(SelectRoot, {
     Trigger: SelectTrigger,
     Value: SelectValue,
     Indicator: SelectIndicator,
+    ClearTrigger: SelectClearTrigger,
     Popup: SelectPopup,
     Group: SelectGroup,
     GroupLabel: SelectGroupLabel,
     Item: SelectItem,
+    Separator: SelectSeparator,
 });

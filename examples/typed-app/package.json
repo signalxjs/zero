@@ -4,16 +4,17 @@
     "private": true,
     "type": "module",
     "scripts": {
-        "typecheck": "tsgo --noEmit -p tsconfig.register.json && tsgo --noEmit -p tsconfig.components.json && tsgo --noEmit -p tsconfig.api.json"
+        "typecheck": "tsc --noEmit -p tsconfig.register.json && tsc --noEmit -p tsconfig.components.json && tsc --noEmit -p tsconfig.api.json && tsc --noEmit -p tsconfig.material.json"
     },
     "dependencies": {
         "@sigx/zero": "workspace:^",
         "@sigx/zero-basic": "workspace:^",
         "@sigx/zero-carbon": "workspace:^",
         "@sigx/zero-heroui": "workspace:^",
+        "@sigx/zero-material": "workspace:^",
         "sigx": "catalog:"
     },
     "devDependencies": {
-        "typescript": "^6.0.3"
+        "typescript": "^7.0.2"
     }
 }

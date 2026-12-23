@@ -14,5 +14,7 @@ export type {
     MenuGroupProps,
     MenuGroupLabelProps,
     MenuSeparatorProps,
+    MenuArrowProps,
+    MenuShortcutProps,
 } from './Menu.js';
 export { menuAnatomy } from './anatomy.js';

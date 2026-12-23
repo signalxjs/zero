@@ -13,7 +13,7 @@
  * <Combobox.Root items={results} filter={false} model={() => state.country}
  *     model:inputValue={() => state.query} />
  *
- * // Hand-written items: what you render is what is visible — filter yourself.
+ * // Hand-written items: what you render is what is visible — filter yourself…
  * <Combobox.Root model={() => state.fruit} model:inputValue={() => state.query}>
  *     <Combobox.Control><Combobox.Input /><Combobox.Trigger /></Combobox.Control>
  *     <Combobox.Popup>
@@ -21,6 +21,17 @@
  *             <Combobox.Item value={f} key={f}>{f}</Combobox.Item>
  *         ))}
  *         <Combobox.Empty>No fruit found</Combobox.Empty>
+ *     </Combobox.Popup>
+ * </Combobox.Root>
+ *
+ * // …or let zero do it (#458): `filterItems` matches each item's label.
+ * <Combobox.Root filterItems model={() => state.from}>
+ *     <Combobox.Control><Combobox.Input /></Combobox.Control>
+ *     <Combobox.Popup>
+ *         {contacts.map((c) => (
+ *             <Combobox.Item value={c.email} textValue={c.name} key={c.email}>{c.name}</Combobox.Item>
+ *         ))}
+ *         <Combobox.Empty>Nobody found</Combobox.Empty>
  *     </Combobox.Popup>
  * </Combobox.Root>
  * ```
@@ -33,7 +44,10 @@
  * items whose label contains the query (`filter` replaces the rule,
  * `filter={false}` shows everything), and a preset value's label reaches the
  * input before any item mounts. Hand-written items register into the same
- * collection and stay consumer-filtered. `Combobox.Empty` renders only while
+ * collection and stay consumer-filtered — unless `filterItems` is set: then
+ * each is matched by its label (`textValue`, else its text) with the same
+ * rule or the `filter` function (given the label), and one that does not
+ * match stays registered but renders nothing. `Combobox.Empty` renders only while
  * the visible list is empty. Under `multiple` a selection toggles, clears
  * the input and keeps the popup open.
  *
@@ -41,8 +55,17 @@
  * per chosen value in the control, before the input — its label and a
  * remove button, or the root's `tag` slot in their place (a per-tag control
  * such as a mode select). Hand-written roots place `Combobox.Tags` (or
- * individual `Combobox.Tag`s) themselves. Backspace on an empty input
- * removes the last value. `allowCustom` commits free text on Enter while no
+ * individual `Combobox.Tag`s) themselves.
+ *
+ * TAG KEYBOARD (#411): the tags take real focus (`tabIndex=-1`, out of the
+ * Tab order — so are their remove buttons, a pointer affordance). From the
+ * input, the reading-start arrow at caret 0, or Backspace on an empty input,
+ * focuses the last tag. On a tag the arrows move between tags and past the
+ * last back into the input, Home/End go to the first tag / the input,
+ * Backspace removes it and focuses the previous one, Delete removes it and
+ * focuses the one taking its place, Escape and ArrowDown/Up return to the
+ * input (the arrows opening the list), and a printable key lands in the
+ * input. The typed query survives the trip. `allowCustom` commits free text on Enter while no
  * option is highlighted — the option whose label it matches, else the text
  * itself — and a custom value posts like any other.
  *
@@ -81,7 +104,7 @@
  * dismiss layer: native `auto` light dismiss would close the list on a caret
  * click in the input.
  */
-import { component, compound, defineInjectable, defineProvide, effect, watch } from 'sigx';
+import { component, compound, defineInjectable, defineProvide, effect, untrack, watch } from 'sigx';
 import type { Define, JSXElement } from 'sigx';
 import { createControllableState, createInertState, namedModel, type ControllableState } from '../../behaviors/controllable.js';
 import { createId } from '../../behaviors/create-id.js';
@@ -91,7 +114,7 @@ import { onFormReset } from '../../behaviors/form-reset.js';
 import { VISUALLY_HIDDEN_STYLE } from '../../behaviors/visually-hidden.js';
 import { createListController, type ListController } from '../../behaviors/list.js';
 import {
-    announceGroupLabel, createGroupPresence, createListbox, createListboxItem, type GroupPresence, type Listbox,
+    announceGroupLabel, createGroupPresence, createListbox, createListboxItem, labelContains, type GroupPresence, type Listbox,
 } from '../../behaviors/listbox.js';
 import { syncPopover } from '../../behaviors/popover-sync.js';
 import type { ListboxWindowHost, ListboxWindowing, VirtualListbox } from '../../behaviors/virtual-listbox.js';
@@ -101,6 +124,7 @@ import { createAnchorPosition, type Placement, type PositionAnchor, type Positio
 import type { TextAnchor } from '../../behaviors/caret-anchor.js';
 import { createDismissable } from '../../behaviors/dismiss.js';
 import { isFocusVisible } from '../../behaviors/focus-visible.js';
+import { isRtl } from '../../behaviors/direction.js';
 import { createPressFeedback } from '../../behaviors/press.js';
 import { dataAttr, stateAttr } from '../../contract/data-attrs.js';
 import { renderAsChild } from '../../contract/as-child.js';
@@ -135,6 +159,20 @@ interface ComboboxContext {
     tagLabel(key: string): string;
     /** Deselect one chosen value (a tag's remove). */
     remove(key: string): void;
+    /** Under `filterItems`: a hand-written item the query hides (#458). */
+    itemFiltered(key: string): boolean;
+    /** A key on a focused tag (#411): move between tags, remove, or return to the input. */
+    tagKeydown(e: KeyboardEvent, key: string, el: HTMLElement): void;
+    /** A focused tag lost focus — resyncs like the input's blur when focus left the combobox. */
+    tagBlur(e: FocusEvent): void;
+    /** Something to clear: a chosen value or typed text (the clear-trigger renders while true). */
+    clearable(): boolean;
+    /** No typed text and nothing selected — the parts' `data-placeholder`. Never in trigger mode. */
+    empty(): boolean;
+    /** Clear the value and the text, and focus the input (the clear-trigger's click). */
+    clear(): void;
+    /** The root's `loading` — the listbox is `aria-busy`, `empty` holds back. */
+    loading(): boolean;
     /** Refuses the empty key in single mode — it is the placeholder's. */
     guardKey(key: string): void;
     disabled(): boolean;
@@ -151,7 +189,16 @@ interface ComboboxContext {
     setPopup(el: HTMLElement | null): void;
     focusInput(): void;
     inputKeydown(e: KeyboardEvent): void;
-    onInput(value: string): void;
+    /** The input's `input` event — the event itself, so inline completion can read its `inputType`. */
+    onInput(value: string, e?: Event): void;
+    /** What the input shows: the text, or while an inline completion stands, the text plus the completed remainder. */
+    inputText(): string;
+    /** `inlineComplete` is on and applies (single, non-trigger mode) — `aria-autocomplete="both"`. */
+    inlineComplete(): boolean;
+    /** A pointer click on the input — opens under `openOnClick`. */
+    inputClick(): void;
+    /** The input lost focus — resyncs the text unless focus stayed in the combobox. */
+    inputBlur(e: FocusEvent): void;
     /** Trigger mode: the popup keeps focus in the textarea, and names itself by it. */
     triggerMode(): boolean;
     /** The id the popup is labelled by — the input's, or in trigger mode the textarea's. */
@@ -176,6 +223,13 @@ function makeInert(): ComboboxContext {
         multiple: () => false,
         tagLabel: (key) => key,
         remove: () => {},
+        itemFiltered: () => false,
+        tagKeydown: () => {},
+        tagBlur: () => {},
+        clearable: () => false,
+        empty: () => true,
+        clear: () => {},
+        loading: () => false,
         guardKey: () => {},
         disabled: () => false,
         invalid: () => false,
@@ -191,6 +245,10 @@ function makeInert(): ComboboxContext {
         focusInput: () => {},
         inputKeydown: () => {},
         onInput: () => {},
+        inputText: () => '',
+        inlineComplete: () => false,
+        inputClick: () => {},
+        inputBlur: () => {},
         triggerMode: () => false,
         labelledBy: () => undefined,
         virtual: { current: null },
@@ -213,7 +271,7 @@ export type ComboboxRootProps<T = unknown, M = unknown> =
     & Define.Model<'open', boolean>
     & Define.Prop<'defaultOpen', boolean, false>
     & Define.Event<'openChange', boolean>
-    /** The items as data. Absent → hand-written `Combobox.Item` children, consumer-filtered. */
+    /** The items as data. Absent → hand-written `Combobox.Item` children, consumer-filtered unless `filterItems`. */
     & Define.Prop<'items', ReadonlyArray<T>, false>
     & Define.Prop<'itemKey', (item: T) => string, false>
     & Define.Prop<'itemLabel', (item: T) => string, false>
@@ -222,19 +280,63 @@ export type ComboboxRootProps<T = unknown, M = unknown> =
     /**
      * Data-mode visibility: the default is a case-insensitive contains-match
      * on the label; a function replaces it; `false` shows every item (a
-     * server-filtered list).
+     * server-filtered list). Under `filterItems` the same prop rules the
+     * hand-written items, and a function is given each item's LABEL (hence
+     * `T` is `string` on the hand-written root).
      */
     & Define.Prop<'filter', false | ((item: T, query: string) => boolean), false>
+    /**
+     * Filter hand-written `Combobox.Item`s by the query (#458), off by
+     * default: an item whose label (`textValue`, else its text) does not
+     * contain the typed text, case-insensitively — or fails a `filter`
+     * function — stays registered but renders nothing, and the highlight,
+     * the arrows, `aria-activedescendant` and `Combobox.Empty` follow what
+     * is shown. Without it, hand-written items are the consumer's to filter.
+     * Ignored in data mode (`items`), which always filters.
+     */
+    & Define.Prop<'filterItems', boolean, false>
     /** Rendered as `Combobox.Empty` by the data expansion while nothing is visible. */
     & Define.Prop<'emptyText', string, false>
+    /**
+     * The list is still arriving (#280): the listbox is `aria-busy`,
+     * `Combobox.Loading` renders and `Combobox.Empty` holds back — an
+     * unfinished list is not an empty one. Opens nothing by itself.
+     */
+    & Define.Prop<'loading', boolean, false>
+    /** Rendered as `Combobox.Loading` by the data expansion while `loading`. */
+    & Define.Prop<'loadingText', string, false>
+    /** The data expansion renders a `Combobox.ClearTrigger` between the input and the trigger. */
+    & Define.Prop<'clearable', boolean, false>
     & Define.Prop<'multiple', boolean, false>
     /**
      * Enter commits the typed text while no option is highlighted: the
      * option whose label it matches, else the text itself as the value
-     * (narrowed per overload to string models).
+     * (narrowed per overload to string models). With `autoHighlight`, a
+     * query that matches something highlights it, so Enter picks that
+     * option; only a query that matches nothing commits the text.
      */
     & Define.Prop<'allowCustom', boolean, false>
+    /**
+     * Typing highlights the first enabled visible option (#448), and again
+     * whenever the query changes, so Enter picks the best match. Only while
+     * the query is non-empty: an empty field or an `openOnClick` open leaves
+     * no highlight and Enter to the form. An arrow move holds until the
+     * query changes. With `allowCustom`, a query that matches nothing leaves
+     * no highlight, so Enter commits the text. `inlineComplete` takes
+     * precedence. Trigger mode always behaves this way.
+     */
+    & Define.Prop<'autoHighlight', boolean, false>
     & Define.Prop<'placeholder', string, false>
+    /** A pointer click on the input opens the popup (default false: typing and the arrows do). */
+    & Define.Prop<'openOnClick', boolean, false>
+    /**
+     * Inline autocomplete (#301, APG list with inline autocomplete): typing
+     * or pasting at the end of the text completes it to the first enabled
+     * visible option whose label starts with it — the remainder inserted
+     * selected, that option highlighted — and the input is
+     * `aria-autocomplete="both"`. Single mode, not trigger mode.
+     */
+    & Define.Prop<'inlineComplete', boolean, false>
     /**
      * Window the options (#96): only those near the popup's scroll position
      * are rendered. Takes the strategy from its own entry, so only a list
@@ -263,8 +365,8 @@ export type ComboboxRootProps<T = unknown, M = unknown> =
      * in, so only a composer that anchors at the caret ships the
      * measurement. Given the control and the index of the token's first
      * character; `null` falls back to the box. Under `rtl` a placement above
-     * or below mirrors its alignment (`bottom-start` opens leftwards from the
-     * token).
+     * or below aligns to the reading direction (`bottom-start` opens leftwards
+     * from the token), as every positioned popup does.
      */
     & Define.Prop<'anchor', TextAnchor, false>
     /**
@@ -280,6 +382,10 @@ export type ComboboxRootProps<T = unknown, M = unknown> =
     & WithFormControl
     & WithReadonly
     & Define.Prop<'placement', Placement, false>
+    /** Margin, px, the popup keeps from the viewport edges when flipping and shifting (default 8). */
+    & Define.Prop<'collisionPadding', number, false>
+    /** Cross-axis offset, px, from a `-start`/`-end` alignment (default 0). */
+    & Define.Prop<'alignOffset', number, false>
     & Define.Prop<'positionStrategy', PositionStrategy, false>
     & WithVariantAxes<'combobox'>
     & WithClass
@@ -395,11 +501,81 @@ const ComboboxRootImpl = component<ComboboxRootImplProps>(({ props, slots, emit,
         if (openState.value !== v) openState.value = v;
     };
 
+    // ── Inline completion (#301) ──
+    // `model:inputValue` stays the TYPED text — the query the list filters
+    // on and a server search reads — while the input shows it plus the
+    // completed remainder, selected. The completion stands only while the
+    // text is still what it completed (`typed`); any other write retires it.
+    const inlineOn = (): boolean => !!props.inlineComplete && !triggerMode && !multiple();
+    const inline = signal({ typed: null as string | null, text: '' });
+    const completing = (): boolean => inline.typed !== null && inline.typed === inputValue.value;
+    const clearInline = (): void => {
+        if (inline.typed !== null) inline.typed = null;
+    };
+    // Any write that moves the text off what the completion completed — a
+    // consumer's controlled update, a clear, a reset — retires it for good,
+    // so it cannot resurface if the text later comes back to `typed`.
+    watch(
+        () => inputValue.value,
+        (v) => { if (inline.typed !== null && v !== inline.typed) untrack(clearInline); },
+    );
+    /** Put `text` in the input with `[start, end)` selected — and again after a re-render writes the value back. */
+    const showText = (text: string, start: number, end: number): void => {
+        const el = input as HTMLInputElement | null;
+        if (!el) return;
+        if (el.value !== text) el.value = text;
+        el.setSelectionRange(start, end);
+        queueMicrotask(() => {
+            if (input === el && el.value === text && el.ownerDocument.activeElement === el) el.setSelectionRange(start, end);
+        });
+    };
+    /**
+     * Complete `typed` to the first enabled visible option whose label
+     * starts with it (case-insensitively — the default filter's rule). Only
+     * for text inserted by typing or a paste, never a deletion or an IME
+     * composition, and only with the caret at the end. Returns whether an
+     * option matched (it is then highlighted).
+     */
+    const complete = (typed: string, e: Event | undefined): boolean => {
+        const ie = e as InputEvent | undefined;
+        if (!ie || ie.isComposing || (ie.inputType !== 'insertText' && ie.inputType !== 'insertFromPaste')) return false;
+        const el = input as HTMLInputElement | null;
+        if (!el || typed === '' || el.selectionStart !== typed.length || el.selectionEnd !== typed.length) return false;
+        // The first option that STARTS with the text, not the first visible
+        // one: the default filter is a contains-match, so the head of the
+        // list is often an option that merely contains it.
+        const lower = typed.toLowerCase();
+        const key = listbox.visibleKeys().find((k) => !collection.isDisabled(k)
+            && collection.label(k).slice(0, typed.length).toLowerCase() === lower);
+        if (key === undefined) return false;
+        const label = collection.label(key);
+        listbox.highlighted.value = key;
+        if (label.length === typed.length) return true;
+        const text = typed + label.slice(typed.length);
+        inline.text = text;
+        inline.typed = typed;
+        showText(text, typed.length, text.length);
+        return true;
+    };
+
     // Trigger mode commits text, not a selection: an option is never
     // `selected`, and the model is never written.
     const noSelection = { get value(): unknown { return ''; }, set value(_: unknown) {} };
     const trig = signal({ token: null as TriggerToken | null, dismissed: false, textId: '' });
     let textEl: HTMLTextAreaElement | HTMLInputElement | null = null;
+
+    // `filterItems` (#458): hand-written items narrowed by their labels.
+    // `filter={false}` still shows everything; a function sees the label.
+    const filtersItems = (): boolean => !!props.filterItems && props.filter !== false;
+    const matchesLabel = (label: string, query: string): boolean => (typeof props.filter === 'function'
+        ? (props.filter as (item: unknown, query: string) => boolean)(label, query)
+        : labelContains(label, query));
+    /** A registered hand-written item the query filters out — it renders nothing. */
+    const itemFiltered = (key: string): boolean => {
+        if (collection.mode() !== 'jsx' || !filtersItems()) return false;
+        const query = inputValue.value;
+        return query !== '' && !matchesLabel(collection.label(key), query);
+    };
 
     const listbox = createListbox<unknown>({
         collection,
@@ -409,13 +585,19 @@ const ComboboxRootImpl = component<ComboboxRootImplProps>(({ props, slots, emit,
         idBase: baseId,
         query: () => inputValue.value,
         filter: props.filter,
+        // Hand-written items only; `filter={false}` still shows everything.
+        filterItems: filtersItems,
+        labelFilter: matchesLabel,
         emptyValue,
         // A single selection fills the input with the label and closes; a
         // multiple one toggles, clears the query and stays open.
         onSelect: (key) => {
             if (triggerMode) { commit(key); return; }
             if (multiple()) { inputValue.value = ''; return; }
-            inputValue.value = collection.label(key);
+            clearInline();
+            // Remembered: a consumer-filtered item may unmount before the
+            // text is next resynced from the value.
+            inputValue.value = tagLabel(key);
             setOpen(false);
         },
     });
@@ -504,6 +686,108 @@ const ComboboxRootImpl = component<ComboboxRootImplProps>(({ props, slots, emit,
         const current = Array.isArray(state.value) ? state.value : [];
         state.value = current.filter((v) => collection.keyForValue(v) !== key);
     };
+
+    // ── Tag keyboard (#411) ──
+    // The tags in document order, read from the control rather than the
+    // selection: hand-written roots place their own `Combobox.Tag`s.
+    const tagEls = (): HTMLElement[] => (control
+        ? Array.from(control.querySelectorAll<HTMLElement>(`[data-scope="${SCOPE}"][data-part="tag"]`))
+        : []);
+    const tagFocused = (): boolean => {
+        const active = control?.ownerDocument.activeElement ?? null;
+        return !!active && tagEls().includes(active as HTMLElement);
+    };
+    /** Focus a tag — the popup closes (its options answer the input, not a tag); the query stays. */
+    const focusTag = (el: HTMLElement): void => {
+        el.focus();
+        setOpen(false);
+    };
+    /** Focus the input with the caret at `pos` (`'end'` for the end of the text). */
+    const focusInputAt = (pos: number | 'end'): void => {
+        const el = input as HTMLInputElement | null;
+        if (!el) return;
+        el.focus();
+        const at = pos === 'end' ? el.value.length : pos;
+        el.setSelectionRange(at, at);
+    };
+    const tagKeydown = (e: KeyboardEvent, key: string, el: HTMLElement): void => {
+        if (e.isComposing || fc.disabled()) return;
+        const tags = tagEls();
+        const i = tags.indexOf(el);
+        if (i < 0) return;
+        const k = e.key;
+        const rtl = isRtl(control);
+        const start = rtl ? 'ArrowRight' : 'ArrowLeft';
+        const end = rtl ? 'ArrowLeft' : 'ArrowRight';
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        if (k === start || k === 'Home') {
+            e.preventDefault();
+            const to = k === 'Home' ? tags[0]! : tags[Math.max(0, i - 1)]!;
+            if (to !== el) focusTag(to);
+            return;
+        }
+        if (k === end) {
+            e.preventDefault();
+            if (i + 1 < tags.length) focusTag(tags[i + 1]!);
+            else focusInputAt(0);
+            return;
+        }
+        if (k === 'End' || k === 'Escape') {
+            e.preventDefault();
+            focusInputAt('end');
+            return;
+        }
+        if (k === 'ArrowDown' || k === 'ArrowUp') {
+            e.preventDefault();
+            focusInputAt('end');
+            if (fc.readonly()) return;
+            setOpen(true);
+            listbox.move(k === 'ArrowDown' ? 'first' : 'last');
+            return;
+        }
+        if (k === 'Backspace' || k === 'Delete') {
+            e.preventDefault();
+            if (fc.readonly()) return;
+            // Focus moves BEFORE the removal, while the neighbour exists and
+            // the tag being removed still holds focus — so focus never falls
+            // back to the body when it unmounts.
+            const next = k === 'Backspace'
+                ? (i > 0 ? tags[i - 1] : tags[i + 1])
+                : tags[i + 1];
+            if (next) next.focus();
+            else focusInputAt('end');
+            remove(key);
+            return;
+        }
+        // A printable key belongs to the input: focus moves there before the
+        // character is inserted, so it lands in the text.
+        if (k.length === 1 && !fc.readonly()) focusInputAt('end');
+    };
+    /**
+     * From the input onto the last tag: the reading-start arrow with the
+     * caret at 0, or Backspace on an empty input — the next Backspace
+     * removes it, so one stray key never deletes. True when handled.
+     */
+    const enterTags = (e: KeyboardEvent): boolean => {
+        if (!multiple() || e.isComposing || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return false;
+        const el = input as HTMLInputElement | null;
+        const tags = tagEls();
+        const last = tags[tags.length - 1];
+        if (!el || !last) return false;
+        const enter = e.key === 'Backspace'
+            ? inputValue.value === ''
+            : e.key === (isRtl(control) ? 'ArrowRight' : 'ArrowLeft') && el.selectionStart === 0 && el.selectionEnd === 0;
+        if (!enter) return false;
+        e.preventDefault();
+        focusTag(last);
+        return true;
+    };
+    const tagBlur = (e: FocusEvent): void => {
+        const to = e.relatedTarget as Node | null;
+        if (to && (control?.contains(to) || popup?.contains(to) || trigger?.contains(to))) return;
+        if (openState.value) setOpen(false);
+        else commitInputText();
+    };
     // allowCustom: the option (or chosen custom value) whose label the text
     // names, case-insensitively, else the text itself — a key the collection
     // does not hold is its own value (`valueForKey`) and its own label.
@@ -516,7 +800,8 @@ const ComboboxRootImpl = component<ComboboxRootImplProps>(({ props, slots, emit,
         if (!multiple()) {
             if (key === '') return;
             state.value = collection.valueForKey(key);
-            inputValue.value = collection.label(key);
+            // Remembered, like onSelect: the named option may have unmounted.
+            inputValue.value = tagLabel(key);
             setOpen(false);
             return;
         }
@@ -525,6 +810,38 @@ const ComboboxRootImpl = component<ComboboxRootImplProps>(({ props, slots, emit,
             state.value = [...current, collection.valueForKey(key)];
         }
         inputValue.value = '';
+    };
+
+    /**
+     * Resync the text with the value (#265) — on a close, and on a blur
+     * that leaves the combobox — so what the input shows is what posts.
+     * Single mode: empty text clears the value; other text reverts to the
+     * value's label ('' for none). `allowCustom` commits the text instead.
+     * Multiple mode: the typed query is dropped (the tags are the value).
+     */
+    const commitInputText = (): void => {
+        // An unaccepted completion is not text the user wrote.
+        clearInline();
+        if (triggerMode || fc.disabled() || fc.readonly()) return;
+        const text = inputValue.value;
+        if (multiple()) {
+            // A tag holding focus is still inside the combobox (#411): the
+            // query waits for focus to leave.
+            if (text !== '' && !tagFocused()) inputValue.value = '';
+            return;
+        }
+        const keys = listbox.selectedKeys();
+        if (text.trim() === '') {
+            if (keys.length > 0) listbox.clear();
+            if (inputValue.value !== '') inputValue.value = '';
+            return;
+        }
+        if (props.allowCustom) {
+            commitText(text.trim());
+            return;
+        }
+        const display = keys.length > 0 ? tagLabel(keys[0]!) : '';
+        if (text !== display) inputValue.value = display;
     };
 
     // ── Trigger mode ──
@@ -666,29 +983,55 @@ const ComboboxRootImpl = component<ComboboxRootImplProps>(({ props, slots, emit,
         // (or `emptyText`) is there to show.
         effect(() => {
             setOpen(!!trig.token && !trig.dismissed && !fc.disabled() && !fc.readonly()
-                && (!listbox.isEmpty() || props.emptyText !== undefined));
-        });
-        // The first option is highlighted on open and whenever the query
-        // moves, so Enter commits the best match at once.
-        let lastQuery: string | null = null;
-        effect(() => {
-            const open = openState.value;
-            const query = inputValue.value;
-            const visible = listbox.visibleKeys();
-            const h = listbox.highlighted.value;
-            if (!open) { lastQuery = null; return; }
-            if (query !== lastQuery || h === null || !visible.includes(h)) {
-                lastQuery = query;
-                listbox.move('first');
-            }
+                && (!listbox.isEmpty() || props.emptyText !== undefined
+                    || (!!props.loading && props.loadingText !== undefined)));
         });
     }
 
+    // Trigger mode, and `autoHighlight` (#448): the first option is
+    // highlighted on open and whenever the query moves, so Enter commits the
+    // best match at once. An arrow move sticks until the query moves again.
+    // Outside trigger mode only a non-empty query highlights — an empty
+    // field, or an `openOnClick` open, leaves Enter to the form — and
+    // `inlineComplete` keeps its own rule (the highlight IS the completion).
+    // Created in setup, so the setup scope owns it.
+    let lastQuery: string | null = null;
+    effect(() => {
+        if (!triggerMode && (!props.autoHighlight || inlineOn())) { lastQuery = null; return; }
+        const open = openState.value;
+        const query = inputValue.value;
+        const visible = listbox.visibleKeys();
+        const h = listbox.highlighted.value;
+        if (!open) { lastQuery = null; return; }
+        if (!triggerMode && query.trim() === '') {
+            // Emptied by the user: drop the auto highlight so Enter does not
+            // pick an option the text no longer names. An arrow move made
+            // while the field stays empty is left alone.
+            if (lastQuery !== null && lastQuery !== query) untrack(() => { listbox.highlighted.value = null; });
+            lastQuery = query;
+            return;
+        }
+        // A highlight that went hidden or disabled (a reactive
+        // `itemDisabled`) moves on too: Enter on it would be swallowed.
+        if (query !== lastQuery || h === null || !visible.includes(h) || collection.isDisabled(h)) {
+            lastQuery = query;
+            // Nothing visible → no highlight, so `allowCustom`'s Enter
+            // commits the text.
+            listbox.move('first');
+        }
+    });
+
     // A close clears the highlight however the open state was written (a
     // consumer's `model:open` included); an open leaves it to the arrows.
+    // It also resyncs the text (#265): Escape, Tab, an outside press, the
+    // trigger's toggle — a closed list never leaves a stray query behind.
     watch(
         () => openState.value,
-        (open) => { if (!open) listbox.highlighted.value = null; },
+        (open) => {
+            if (open) return;
+            listbox.highlighted.value = null;
+            untrack(commitInputText);
+        },
     );
 
     const syncHidden = (): void => {
@@ -717,6 +1060,17 @@ const ComboboxRootImpl = component<ComboboxRootImplProps>(({ props, slots, emit,
         });
     }));
     onUnmounted(() => detachReset());
+    // Validity lives on the hidden select when named, else on the input. In
+    // trigger mode the Input or Textarea inside is the field's control and
+    // reports itself.
+    if (!triggerMode) {
+        fc.reportValidity({
+            element: () => hidden ?? (input as HTMLInputElement | null),
+            value: () => state.value,
+            focus: () => input?.focus(),
+            empty: () => inputValue.value === '' && listbox.selectedKeys().length === 0,
+        }, onUnmounted);
+    }
 
     const ctx: ComboboxContext = {
         state,
@@ -733,6 +1087,23 @@ const ComboboxRootImpl = component<ComboboxRootImplProps>(({ props, slots, emit,
         multiple,
         tagLabel,
         remove,
+        itemFiltered,
+        tagKeydown,
+        tagBlur,
+        clearable: () => !triggerMode && (inputValue.value !== '' || listbox.selectedKeys().length > 0),
+        // Not in trigger mode: there the query is only the active token's, and
+        // the Textarea it wraps flags its own emptiness.
+        empty: () => !triggerMode && inputValue.value === '' && listbox.selectedKeys().length === 0,
+        clear: () => {
+            if (fc.disabled() || fc.readonly()) return;
+            if (listbox.selectedKeys().length > 0) {
+                if (multiple()) state.value = [];
+                else listbox.clear();
+            }
+            if (inputValue.value !== '') inputValue.value = '';
+            ctx.focusInput();
+        },
+        loading: () => !!props.loading,
         guardKey: (key) => { guardKeys([key]); },
         disabled: fc.disabled,
         invalid: fc.invalid,
@@ -747,9 +1118,69 @@ const ComboboxRootImpl = component<ComboboxRootImplProps>(({ props, slots, emit,
         setPopup: (el) => { popup = el; },
         focusInput: () => { (input ?? textEl)?.focus(); },
         inputKeydown(e) {
-            if (ctx.disabled() || ctx.readonly()) return;
+            if (ctx.disabled()) return;
+            // Readonly tags are still reachable — only their removal is refused.
+            if (enterTags(e) || ctx.readonly()) return;
             if (pageKey(e)) return;
             const key = e.key;
+            if (completing() && !e.isComposing) {
+                const typed = inline.typed!;
+                if (key === 'Escape') {
+                    // The first Escape takes back only the completion.
+                    e.preventDefault();
+                    clearInline();
+                    listbox.highlighted.value = null;
+                    showText(typed, typed.length, typed.length);
+                    return;
+                }
+                if (key === 'ArrowLeft' || key === 'ArrowRight' || key === 'Home' || key === 'End') {
+                    // A caret move accepts the completed text — as text, not
+                    // a value; the caret itself moves natively. The text is
+                    // written first, so the input never shows `typed` between.
+                    inputValue.value = inline.text;
+                    clearInline();
+                    return;
+                }
+                if ((key === 'ArrowDown' || key === 'ArrowUp') && !e.altKey) {
+                    // Walking the list leaves the completion behind: the
+                    // highlight is no longer the option it spelled.
+                    clearInline();
+                    showText(typed, typed.length, typed.length);
+                }
+                // Backspace/Delete remove the selected remainder natively;
+                // the `input` that follows retires the completion.
+            }
+            if (key === 'Tab' && inlineOn() && openState.value && !e.shiftKey) {
+                // Inline autocomplete: Tab commits the highlight, like Enter,
+                // and focus moves on.
+                const h = listbox.highlighted.value;
+                if (h != null) {
+                    listbox.select(h);
+                    if (openState.value) setOpen(false);
+                    return;
+                }
+            }
+            if (e.altKey && (key === 'ArrowDown' || key === 'ArrowUp')) {
+                // APG: Alt+Down opens without moving the highlight — onto
+                // the chosen option if it is listed, else none; Alt+Up
+                // commits the highlight and closes.
+                if (key === 'ArrowDown') {
+                    e.preventDefault();
+                    if (openState.value) return;
+                    setOpen(true);
+                    const chosen = listbox.selectedKeys()[0];
+                    if (chosen !== undefined && listbox.isVisible(chosen) && !collection.isDisabled(chosen)) {
+                        listbox.highlighted.value = chosen;
+                    }
+                    return;
+                }
+                if (!openState.value) return;
+                e.preventDefault();
+                const h = listbox.highlighted.value;
+                if (h != null) listbox.select(h);
+                setOpen(false);
+                return;
+            }
             if (key === 'ArrowDown' || key === 'ArrowUp') {
                 e.preventDefault();
                 if (!openState.value) {
@@ -776,29 +1207,67 @@ const ComboboxRootImpl = component<ComboboxRootImplProps>(({ props, slots, emit,
                 }
                 return;
             }
-            if (key === 'Backspace') {
-                // Backspace on an empty input removes the last tag.
-                const keys = listbox.selectedKeys();
-                if (multiple() && inputValue.value === '' && keys.length > 0) remove(keys[keys.length - 1]!);
-                return;
-            }
             if (key === 'Escape') {
                 if (openState.value) {
+                    // The close reverts the text (the open watch).
                     e.preventDefault();
                     setOpen(false);
+                    return;
                 }
+                // Closed: Escape clears (APG) — the text, and in single
+                // mode the value with it, so nothing posts that the input
+                // no longer shows. Swallowed only when it cleared something:
+                // an empty combobox lets Escape reach an enclosing layer.
+                const single = !multiple();
+                const hasValue = single && listbox.selectedKeys().length > 0;
+                if (inputValue.value === '' && !hasValue) return;
+                e.preventDefault();
+                if (hasValue) listbox.clear();
+                if (inputValue.value !== '') inputValue.value = '';
                 return;
             }
             if (key === 'Tab') {
-                setOpen(false);
+                // An open list's close resyncs (the open watch); a closed
+                // one resyncs here.
+                if (openState.value) setOpen(false);
+                else commitInputText();
                 return;
             }
             // Home/End & the rest stay with the text caret (APG editable
             // combobox) — no typeahead: typing IS the filter.
         },
-        onInput(value) {
+        onInput(value, e) {
+            // The text first: retiring the completion before it would render
+            // the old text back over what was just typed.
             inputValue.value = value;
+            clearInline();
             if (!openState.value && !ctx.disabled() && !ctx.readonly()) setOpen(true);
+            // The highlight is the completion: none when nothing completes.
+            if (inlineOn() && !complete(value, e)) listbox.highlighted.value = null;
+        },
+        inputText: () => (completing() ? inline.text : inputValue.value),
+        inlineComplete: inlineOn,
+        inputClick() {
+            // A click places the caret (or a selection) with no key to
+            // retire the completion: like a caret move, it accepts the
+            // completed text, so the query matches what the input shows.
+            if (completing()) {
+                inputValue.value = inline.text;
+                clearInline();
+            }
+            if (props.openOnClick && !openState.value && !ctx.disabled() && !ctx.readonly()) setOpen(true);
+        },
+        inputBlur(e) {
+            // Focus moving within the combobox (the trigger, a tag's remove)
+            // is not leaving it. Nowhere, with the list open, is a press on
+            // the list (its options take no focus) or outside it — the
+            // option's click selects; the outside press closes, and the
+            // close resyncs.
+            const to = e.relatedTarget as Node | null;
+            if (to && (control?.contains(to) || popup?.contains(to) || trigger?.contains(to))) return;
+            if (!to && openState.value) return;
+            if (openState.value) setOpen(false);
+            else commitInputText();
         },
         triggerMode: () => triggerMode,
         labelledBy: () => (triggerMode ? trig.textId || undefined : fc.controlId()),
@@ -807,30 +1276,23 @@ const ComboboxRootImpl = component<ComboboxRootImplProps>(({ props, slots, emit,
     defineProvide(useComboboxContext, () => ctx);
 
     // Trigger mode anchors at the token (#105): the character after any
-    // whitespace a RegExp trigger's prefix matched — the `@` itself. Under
-    // `rtl` the list opens towards the reading direction, so the
-    // placement's alignment mirrors (the positioning is physical).
-    let mirrored = false;
+    // whitespace a RegExp trigger's prefix matched — the `@` itself. The
+    // caret anchor carries the control as its context element, so under
+    // `rtl` the strategy aligns a `-start` placement to the token's reading
+    // start (the list opens leftwards from it).
     const caretAt = (): PositionAnchor | null => {
         const token = trig.token;
         if (!triggerMode || !textEl || !token || !props.anchor) return null;
-        const anchor = props.anchor(textEl, tokenStart(token));
-        mirrored = !!anchor && getComputedStyle(textEl).direction === 'rtl';
-        return anchor;
+        return props.anchor(textEl, tokenStart(token));
     };
     const position = createAnchorPosition({
-        getAnchor: () => { mirrored = false; return caretAt() ?? control ?? input ?? textEl; },
+        getAnchor: () => caretAt() ?? control ?? input ?? textEl,
         getFloating: () => popup,
         isOpen: () => openState.value,
-        placement: () => {
-            const placement = props.placement ?? 'bottom-start';
-            // Only above or below is the alignment inline: beside, `start`
-            // and `end` align the block axis, which rtl does not turn.
-            if (!mirrored || !/^(top|bottom)-/.test(placement)) return placement;
-            return placement.endsWith('-start') ? placement.replace('-start', '-end') as Placement
-                : placement.replace('-end', '-start') as Placement;
-        },
+        placement: () => props.placement ?? 'bottom-start',
         offset: () => 4,
+        collisionPadding: () => props.collisionPadding,
+        alignOffset: () => props.alignOffset,
         strategy: props.positionStrategy,
     });
     // A new token, or the typed query rewrapping the line the token is on —
@@ -846,6 +1308,7 @@ const ComboboxRootImpl = component<ComboboxRootImplProps>(({ props, slots, emit,
         dismiss: () => { if (triggerMode) trig.dismissed = true; else setOpen(false); },
         escape: false,
         getExtraTargets: () => [control, input, trigger, textEl],
+        ownsKeyboard: true,
     });
 
     // A preset value's label reaches the input at setup — from data, before
@@ -890,6 +1353,7 @@ const ComboboxRootImpl = component<ComboboxRootImplProps>(({ props, slots, emit,
                     ? (slots.tag ? <ComboboxTags slots={{ default: (p: ComboboxTagSlotProps) => slots.tag!(p) }} /> : <ComboboxTags />)
                     : null}
                 <ComboboxInput />
+                {props.clearable ? <ComboboxClearTrigger /> : null}
                 <ComboboxTrigger />
             </ComboboxControl>
             {dataPopup()}
@@ -898,6 +1362,9 @@ const ComboboxRootImpl = component<ComboboxRootImplProps>(({ props, slots, emit,
     };
     const dataPopup = (): JSXElement => (
             <ComboboxPopup>
+                {props.loading && props.loadingText !== undefined
+                    ? <ComboboxLoading>{props.loadingText}</ComboboxLoading>
+                    : null}
                 {listbox.visibleItems().length === 0 && props.emptyText !== undefined
                     ? <ComboboxEmpty>{props.emptyText}</ComboboxEmpty>
                     : null}
@@ -925,6 +1392,7 @@ const ComboboxRootImpl = component<ComboboxRootImplProps>(({ props, slots, emit,
             data-part="root"
             {...fc.flags()}
             data-readonly={dataAttr(ctx.readonly())}
+            data-placeholder={dataAttr(ctx.empty())}
             {...fc.axisAttrs()}
             class={props.class}
         >
@@ -980,8 +1448,9 @@ export type ComboboxRoot = {
     // overload (an inference-priority quirk the type test pins).
     // Hand-written items (no `items`): a key IS its value, so the model is
     // the <select>'s string — '' for nothing selected — or string[].
-    (props: JsxProps<ComboboxRootProps<unknown, string>> & { items?: undefined; defaultValue?: string; itemValue?: undefined; multiple?: false }): JSXElement;
-    (props: JsxProps<ComboboxRootProps<unknown, string[]>> & { items?: undefined; defaultValue?: string[]; itemValue?: undefined; multiple: true }): JSXElement;
+    // `T` is the label a `filter` function sees under `filterItems`.
+    (props: JsxProps<ComboboxRootProps<string, string>> & { items?: undefined; defaultValue?: string; itemValue?: undefined; multiple?: false }): JSXElement;
+    (props: JsxProps<ComboboxRootProps<string, string[]>> & { items?: undefined; defaultValue?: string[]; itemValue?: undefined; multiple: true }): JSXElement;
     // An item model is `T | null`: nothing selected is `null` (the runtime
     // writes it on clear, reset and a platform write), never a fake item.
     // `items` may be `undefined` while a list loads (`items={query.data}`,
@@ -1016,6 +1485,7 @@ const ComboboxControl = component<ComboboxControlProps>(({ props, slots }) => {
             data-state={stateAttr(combobox.open.value, 'open', 'closed')}
             data-disabled={dataAttr(combobox.disabled())}
             data-invalid={dataAttr(combobox.invalid())}
+            data-placeholder={dataAttr(combobox.empty())}
             data-focus-visible={dataAttr(combobox.inputFocusVisible.value)}
             class={props.class}
             ref={(node: HTMLElement | null) => { combobox.setControl(node); }}
@@ -1063,20 +1533,40 @@ export type ComboboxTagProps =
     & WithHtmlAttrs
     & Define.Slot<'default'>;
 
-const ComboboxTag = component<ComboboxTagProps>(({ props, slots }) => {
+const ComboboxTag = component<ComboboxTagProps>(({ props, slots, signal }) => {
     const combobox = useComboboxContext();
+    let el: HTMLElement | null = null;
+    const focus = signal({ visible: false });
     const ctx: ComboboxTagContext = {
         value: () => props.value,
         label: () => combobox.tagLabel(props.value),
     };
     defineProvide(useComboboxTagContext, () => ctx);
+    // Focusable but out of the Tab order (#411): the arrows reach it from the
+    // input. No role — a generic span may hold the remove <button> without
+    // nesting interactives; its text is what is read.
     return () => (
         <span
             {...htmlAttrs(props)}
             data-scope={SCOPE}
             data-part="tag"
             data-disabled={dataAttr(combobox.disabled())}
+            data-focus-visible={dataAttr(focus.visible)}
+            tabIndex={combobox.disabled() ? undefined : -1}
+            aria-keyshortcuts={combobox.disabled() || combobox.readonly() ? undefined : 'Backspace Delete'}
             class={props.class}
+            ref={(node: HTMLElement | null) => { el = node; }}
+            onKeydown={(e: KeyboardEvent) => {
+                // A key on the remove button inside is the button's own.
+                if (!el || e.target !== el) return;
+                combobox.tagKeydown(e, props.value, el);
+            }}
+            onFocus={(e: FocusEvent) => { if (e.target === el) focus.visible = isFocusVisible(el); }}
+            onBlur={(e: FocusEvent) => {
+                if (e.target !== el) return;
+                focus.visible = false;
+                combobox.tagBlur(e);
+            }}
         >
             {slots.default
                 ? slots.default()
@@ -1116,6 +1606,7 @@ const ComboboxTagRemove = component<ComboboxTagRemoveProps>(({ props, slots, sig
     const focus = signal({ visible: false });
     const disabled = (): boolean => combobox.disabled() || combobox.readonly();
     const press = createPressFeedback({
+        owner: { scope: SCOPE, part: 'tag-remove' },
         getElement: () => el,
         isDisabled: disabled,
     });
@@ -1129,6 +1620,9 @@ const ComboboxTagRemove = component<ComboboxTagRemoveProps>(({ props, slots, sig
                 data-part="tag-remove"
                 data-disabled={dataAttr(disabled())}
                 data-focus-visible={dataAttr(focus.visible)}
+                // A pointer affordance (#411): the keyboard removes the
+                // focused tag with Backspace/Delete.
+                tabIndex={-1}
                 aria-label={props.label ?? attrs['aria-label'] ?? `Remove ${tag.label()}`}
                 disabled={disabled()}
                 class={props.class}
@@ -1190,21 +1684,25 @@ const ComboboxInput = component<ComboboxInputProps>(({ props }) => {
                 role="combobox"
                 aria-expanded={combobox.open.value ? 'true' : 'false'}
                 aria-controls={combobox.ids.popup}
-                aria-autocomplete="list"
+                aria-autocomplete={combobox.inlineComplete() ? 'both' : 'list'}
                 aria-activedescendant={combobox.listbox.activeDescendant(combobox.open.value)}
                 aria-invalid={combobox.invalid() ? 'true' : undefined}
                 aria-describedby={[combobox.describedBy(), attrs['aria-describedby']].filter(Boolean).join(' ') || undefined}
                 placeholder={props.placeholder ?? combobox.placeholder()}
-                value={combobox.inputValue.value}
+                value={combobox.inputText()}
                 disabled={combobox.disabled()}
                 readOnly={combobox.readonly()}
                 required={combobox.required()}
                 class={props.class}
                 ref={(node: HTMLElement | null) => { el = node; combobox.setInput(node); }}
-                onInput={(e: Event) => { combobox.onInput((e.target as HTMLInputElement).value); }}
+                onInput={(e: Event) => { combobox.onInput((e.target as HTMLInputElement).value, e); }}
                 onKeydown={(e: KeyboardEvent) => { combobox.inputKeydown(e); }}
                 onFocus={() => { combobox.inputFocusVisible.value = isFocusVisible(el); }}
-                onBlur={() => { combobox.inputFocusVisible.value = false; }}
+                onClick={() => { combobox.inputClick(); }}
+                onBlur={(e: FocusEvent) => {
+                    combobox.inputFocusVisible.value = false;
+                    combobox.inputBlur(e);
+                }}
             />
         );
     };
@@ -1226,6 +1724,7 @@ const ComboboxTrigger = component<ComboboxTriggerProps>(({ props, slots, signal 
     let el: HTMLElement | null = null;
     const focus = signal({ visible: false });
     const press = createPressFeedback({
+        owner: { scope: SCOPE, part: 'trigger' },
         getElement: () => el,
         isDisabled: () => combobox.disabled(),
     });
@@ -1276,6 +1775,45 @@ const ComboboxTrigger = component<ComboboxTriggerProps>(({ props, slots, signal 
     };
 }, { name: 'Combobox.Trigger' });
 
+// ── ClearTrigger ──
+
+export type ComboboxClearTriggerProps =
+    /** Accessible name (default "Clear"). */
+    & Define.Prop<'label', string, false>
+    & WithClass
+    & WithHtmlAttrs
+    /** The mark (default `×`, aria-hidden). */
+    & Define.Slot<'default'>;
+
+/**
+ * Clears the value (`null`, `''` for hand-written items, `[]` under
+ * `multiple`) and the text, and puts focus back in the input. A pointer
+ * affordance like the trigger (`tabIndex=-1`; Escape is the keyboard's
+ * clear), rendered only while there is something to clear and the
+ * combobox is editable.
+ */
+const ComboboxClearTrigger = component<ComboboxClearTriggerProps>(({ props, slots }) => {
+    const combobox = useComboboxContext();
+    return () => {
+        if (!combobox.clearable() || combobox.disabled() || combobox.readonly()) return null;
+        const attrs = htmlAttrs(props);
+        return (
+            <button
+                {...attrs}
+                type="button"
+                data-scope={SCOPE}
+                data-part="clear-trigger"
+                tabIndex={-1}
+                aria-label={props.label ?? attrs['aria-label'] ?? 'Clear'}
+                class={props.class}
+                onClick={() => { combobox.clear(); }}
+            >
+                {slots.default ? slots.default() : <span aria-hidden="true">×</span>}
+            </button>
+        );
+    };
+}, { name: 'Combobox.ClearTrigger' });
+
 // ── Popup ──
 
 export type ComboboxPopupProps =
@@ -1303,6 +1841,7 @@ const ComboboxPopup = component<ComboboxPopupProps>(({ props, slots, onMounted }
                 popover="manual"
                 role="listbox"
                 aria-multiselectable={combobox.multiple() ? 'true' : undefined}
+                aria-busy={combobox.loading() ? 'true' : undefined}
                 aria-labelledby={[combobox.labelledBy(), attrs['aria-labelledby']].filter(Boolean).join(' ') || undefined}
                 class={props.class}
                 ref={(node: HTMLElement | null) => { el = node; combobox.setPopup(node); }}
@@ -1334,6 +1873,7 @@ const ComboboxItem = component<ComboboxItemProps>(({ props, slots, onMounted, on
     // Pointer-only press: keyboard selection lives on the input
     // (aria-activedescendant — focus never reaches the option).
     const press = createPressFeedback({
+        owner: { scope: SCOPE, part: 'item' },
         getElement: () => el,
         isDisabled: () => !!props.disabled,
     });
@@ -1359,6 +1899,9 @@ const ComboboxItem = component<ComboboxItemProps>(({ props, slots, onMounted, on
         measure?.(node);
     };
     onMounted(() => {
+        // Learn the label while the element is here: under `filterItems` a
+        // hidden item renders nothing, and must still match by its text.
+        combobox.collection.label(props.value);
         // Hand-written items: a value set before this item existed could
         // not reflect its label into the input (the collection only learns
         // the label from the element). Deferred: a write during the mount
@@ -1386,6 +1929,9 @@ const ComboboxItem = component<ComboboxItemProps>(({ props, slots, onMounted, on
     });
 
     return () => {
+        // Filtered out (`filterItems`, #458): still registered — its label,
+        // tag and hidden-select option stay — but nothing is rendered.
+        if (combobox.itemFiltered(props.value)) return null;
         const b = bag();
         if (props.asChild) return renderAsChild(slots.default, b);
         return (
@@ -1408,10 +1954,10 @@ const ComboboxItem = component<ComboboxItemProps>(({ props, slots, onMounted, on
 /** Not `role`: the empty state is `presentation` inside the listbox. */
 export type ComboboxEmptyProps = WithClass & Omit<WithHtmlAttrs, 'role'> & Define.Slot<'default'>;
 
-/** Renders its content only while the visible list is empty. */
+/** Renders its content only while the visible list is empty — and not still loading. */
 const ComboboxEmpty = component<ComboboxEmptyProps>(({ props, slots }) => {
     const combobox = useComboboxContext();
-    return () => (combobox.listbox.isEmpty()
+    return () => (combobox.listbox.isEmpty() && !combobox.loading()
         ? (
             <div {...htmlAttrs(props)} data-scope={SCOPE} data-part="empty" role="presentation" class={props.class}>
                 {slots.default?.()}
@@ -1419,6 +1965,42 @@ const ComboboxEmpty = component<ComboboxEmptyProps>(({ props, slots }) => {
         )
         : null);
 }, { name: 'Combobox.Empty' });
+
+// ── Loading ──
+
+/** Not `role`: like the empty state, the part is `presentation` inside the listbox. */
+export type ComboboxLoadingProps = WithClass & Omit<WithHtmlAttrs, 'role'> & Define.Slot<'default'>;
+
+/**
+ * Renders its content only while the root is `loading`. `presentation`,
+ * like `Combobox.Empty`: ARIA's listbox owns only options and groups, so
+ * neither `role="status"` nor a role-less `aria-live` region may sit in it
+ * (axe: aria-required-children). What AT hears is the listbox's own
+ * `aria-busy`; the row is what a sighted user sees.
+ */
+const ComboboxLoading = component<ComboboxLoadingProps>(({ props, slots }) => {
+    const combobox = useComboboxContext();
+    return () => (combobox.loading()
+        ? (
+            <div {...htmlAttrs(props)} data-scope={SCOPE} data-part="loading" role="presentation" class={props.class}>
+                {slots.default?.()}
+            </div>
+        )
+        : null);
+}, { name: 'Combobox.Loading' });
+
+// ── Separator ──
+
+/** Not `role`: the part is a `separator`, hidden from the accessibility tree. */
+export type ComboboxSeparatorProps = WithClass & Omit<WithHtmlAttrs, 'role'>;
+
+/**
+ * A rule between runs of options — aria-hidden (a listbox owns options and
+ * groups only) and never an option: navigation and set positions skip it.
+ */
+const ComboboxSeparator = component<ComboboxSeparatorProps>(({ props }) => () => (
+    <div {...htmlAttrs(props)} data-scope={SCOPE} data-part="separator" role="separator" aria-hidden="true" class={props.class} />
+), { name: 'Combobox.Separator' });
 
 // ── Group / GroupLabel ──
 
@@ -1485,9 +2067,12 @@ export const Combobox = compound(ComboboxRoot, {
     TagRemove: ComboboxTagRemove,
     Input: ComboboxInput,
     Trigger: ComboboxTrigger,
+    ClearTrigger: ComboboxClearTrigger,
     Popup: ComboboxPopup,
     Group: ComboboxGroup,
     GroupLabel: ComboboxGroupLabel,
     Item: ComboboxItem,
     Empty: ComboboxEmpty,
+    Loading: ComboboxLoading,
+    Separator: ComboboxSeparator,
 });

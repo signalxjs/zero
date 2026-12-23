@@ -1,5 +1,6 @@
 import { component } from 'sigx';
 import { Badge, Box, Button, Card, Center, Col, Container, Grid, Row, Spacer, Stack } from '@sigx/zero';
+import type { PartProps } from '@sigx/zero';
 import { DemoRow } from '../demo/Section';
 import { pickRole, pickScopeVariant } from '../design-systems';
 import type { PageEntry } from './registry';
@@ -95,7 +96,7 @@ const LayoutDemos = component(() => () => (
         <Row gap="sm" align="center" padY="sm" wrap="wrap">
             <strong>Document</strong>
             <Spacer />
-            <Button.Root variant={pickScopeVariant('button', 'outline', 'ghost', 'tertiary')} size="sm">Cancel</Button.Root>
+            <Button.Root variant={pickScopeVariant('button', 'outline', 'outlined', 'ghost', 'tertiary')} size="sm">Cancel</Button.Root>
             <Button.Root color={pickRole('primary')} size="sm">Save</Button.Root>
         </Row>
         <p>
@@ -126,6 +127,56 @@ const LayoutDemos = component(() => () => (
                 </Stack.Item>
             </Row>
         </DemoRow>
+        <p>
+            It grows from a zero basis, like Tailwind's <code>flex-1</code>, so
+            it takes only the room its siblings leave. A long truncated line
+            gives way to the fixed date beside it instead of squeezing it
+            onto two lines, and several <code>grow</code> siblings split the
+            free space equally.
+        </p>
+        {/* Not inside a DemoRow: that is a flex row too, and would size this
+            Row by its content — the full line — rather than by the column. */}
+        <Row class={BOUND} gap="md" align="center">
+            <Stack.Item grow class="demo-truncate">
+                Re: the quarterly layout review — notes, open questions, and the
+                long tail of follow-ups nobody has claimed yet
+            </Stack.Item>
+            <span>Sep 12</span>
+        </Row>
+
+        <h3>Fill the height that's left</h3>
+        <p>
+            A <code>Row</code> or <code>Col</code> takes <code>grow</code>{' '}
+            itself (#459): a growing <code>Stack.Item</code> wrapper cannot
+            hand its height on to a stack inside it. The growing row takes
+            only what the header leaves, and may shrink below its content, so
+            the region inside it scrolls rather than pushing the column taller.
+            The header does not grow, so it keeps its content height.
+        </p>
+        {/* Bounded by an inline height so there is a "rest" to fill; an app
+            shell would bound it by the viewport instead. */}
+        <Col gap="sm" pad="sm" asChild>
+            {(c: PartProps) => (
+                <div {...c} class={BOUND} style="block-size: 12rem">
+                    <Row gap="sm" align="center" justify="between">
+                        <strong>Inbox, fill demo</strong>
+                        <Cell>12 unread</Cell>
+                    </Row>
+                    <Row class={BOUND} grow>
+                        <Stack.Item grow asChild>
+                            {(p: PartProps) => (
+                                <div {...p} tabIndex={0} role="region" aria-label="Messages" style="overflow: auto">
+                                    {Array.from({ length: 20 }, (_, i) => <p>Message {i + 1}: a line of the list that scrolls.</p>)}
+                                </div>
+                            )}
+                        </Stack.Item>
+                    </Row>
+                </div>
+            )}
+        </Col>
+        <p>
+            <code>{'<Col><Row>…header…</Row><Row grow>…scrolls…</Row></Col>'}</code>, the Col bounded to 12rem.
+        </p>
 
         <h3>Responsive</h3>
         <p>
@@ -170,6 +221,22 @@ const LayoutDemos = component(() => () => (
             <Cell>epsilon</Cell>
         </Grid>
 
+        <p>
+            Every layout root takes <code>asChild</code> (#275), so a grid that
+            is a list IS the list: a <code>&lt;ul&gt;</code> carrying the
+            columns, each cell an <code>&lt;li&gt;</code>. The list reset is
+            the app's — zero ships none.
+        </p>
+        <Grid cols="auto" track="xs" gap="md" asChild>
+            {(p: PartProps) => (
+                <ul {...p} aria-label="Planets" style="list-style: none; margin: 0; padding: 0">
+                    <Grid.Cell asChild>{(c: PartProps) => <li {...c}><Cell>Mercury</Cell></li>}</Grid.Cell>
+                    <Grid.Cell asChild>{(c: PartProps) => <li {...c}><Cell>Venus</Cell></li>}</Grid.Cell>
+                    <Grid.Cell asChild>{(c: PartProps) => <li {...c}><Cell>Earth</Cell></li>}</Grid.Cell>
+                </ul>
+            )}
+        </Grid>
+
         <h3>Center</h3>
         <p>
             Both axes by default. <code>axis="inline"</code> centres
@@ -206,6 +273,16 @@ const LayoutDemos = component(() => () => (
                 characters and not in rem.
             </Box>
         </Container>
+
+        <p>
+            A Container is <code>border-box</code>: its padding sits inside the
+            measure, so a padded Container in a column narrower than its
+            measure still fits that column. This one is bounded by a 20rem
+            wrapper, well short of <code>lg</code>.
+        </p>
+        <div style="max-inline-size: 20rem">
+            <Container class={BOUND} measure="lg" pad="xl"><Box pad="sm">measure="lg" pad="xl"</Box></Container>
+        </div>
 
         <h3>Box</h3>
         <p>

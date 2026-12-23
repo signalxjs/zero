@@ -10,9 +10,9 @@
  * model's value type is recovered here without naming it twice.
  */
 import type {
-    AccordionRootProps, AlertRootProps, CarouselRootProps, CheckboxRootProps, CollapsibleRootProps,
-    ComboboxRootProps, DialogRootProps, DiffRootProps, DrawerRootProps, FileUploadRootProps, InputRootProps,
-    MenuCheckboxItemProps, MenuRadioGroupProps, MenuRootProps, MenuSubProps, NumberInputRootProps,
+    AccordionRootProps, AlertRootProps, CarouselRootProps, ChatLogRootProps, CheckboxGroupRootProps, CheckboxRootProps, CollapsibleRootProps,
+    ComboboxRootProps, DialogRootProps, DiffRootProps, DrawerRootProps, FileUploadRootProps, HoverCardRootProps, InputRootProps,
+    MenubarRootProps, MenuCheckboxItemProps, MenuRadioGroupProps, MenuRootProps, MenuSubProps, NumberInputRootProps,
     PaginationRootProps, PopoverRootProps, RadioGroupRootProps, RatingGroupRootProps, SelectRootProps,
     SkeletonRootProps, SliderRootProps, StepsRootProps, SwapRootProps, SwitchRootProps, TabsRootProps,
     TextareaRootProps, ToggleGroupRootProps, ToggleRootProps, TooltipRootProps, TreeViewRootProps,
@@ -34,6 +34,8 @@ export type Pins = [
     MustBeTrue<Companions<AccordionRootProps, 'model', 'defaultValue', 'valueChange'>>,
     MustBeTrue<Companions<AlertRootProps, 'model', 'defaultOpen', 'openChange'>>,
     MustBeTrue<Companions<CarouselRootProps, 'model', 'defaultIndex', 'indexChange'>>,
+    MustBeTrue<Companions<ChatLogRootProps, 'following', 'defaultFollowing', 'followingChange'>>,
+    MustBeTrue<Companions<CheckboxGroupRootProps, 'model', 'defaultValue', 'valueChange'>>,
     MustBeTrue<Companions<CollapsibleRootProps, 'model', 'defaultOpen', 'openChange'>>,
     MustBeTrue<Companions<ComboboxRootProps, 'open', 'defaultOpen', 'openChange'>>,
     MustBeTrue<Companions<ComboboxRootProps, 'inputValue', 'defaultInputValue', 'inputValueChange'>>,
@@ -41,7 +43,9 @@ export type Pins = [
     MustBeTrue<Companions<DiffRootProps, 'model', 'defaultValue', 'valueChange'>>,
     MustBeTrue<Companions<DrawerRootProps, 'model', 'defaultOpen', 'openChange'>>,
     MustBeTrue<Companions<FileUploadRootProps, 'model', 'defaultFiles', 'filesChange'>>,
+    MustBeTrue<Companions<HoverCardRootProps, 'model', 'defaultOpen', 'openChange'>>,
     MustBeTrue<Companions<InputRootProps, 'model', 'defaultValue', 'valueChange'>>,
+    MustBeTrue<Companions<MenubarRootProps, 'model', 'defaultValue', 'valueChange'>>,
     MustBeTrue<Companions<MenuRootProps, 'model', 'defaultOpen', 'openChange'>>,
     MustBeTrue<Companions<MenuSubProps, 'model', 'defaultOpen', 'openChange'>>,
     MustBeTrue<Companions<MenuCheckboxItemProps, 'model', 'defaultChecked', 'checkedChange'>>,
@@ -64,6 +68,7 @@ export type Pins = [
     MustBeTrue<Companions<TooltipRootProps, 'model', 'defaultOpen', 'openChange'>>,
     MustBeTrue<Companions<TreeViewRootProps, 'model', 'defaultValue', 'valueChange'>>,
     MustBeTrue<Companions<TreeViewRootProps, 'expandedValues', 'defaultExpandedValues', 'expandedValuesChange'>>,
+    MustBeTrue<Companions<TreeViewRootProps, 'checkedValues', 'defaultCheckedValues', 'checkedValuesChange'>>,
 ];
 
 // Checkbox's model is `boolean | string[]` (sigx's array mode); its seed and

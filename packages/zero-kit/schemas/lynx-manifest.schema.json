@@ -57,6 +57,7 @@
                 "scopes",
                 "custom",
                 "breakpoints",
+                "typeRoles",
                 "system",
                 "systemDark",
                 "properties"
@@ -131,6 +132,25 @@
                         "type": "string"
                     }
                 },
+                "typeRoles": {
+                    "description": "Composite type roles (#423): role name \u2192 the custom property each field binds. The values live in system.typography.roles; a role is a unit \u2014 tooling styling one role sets all of its properties. {} when none are declared.",
+                    "type": "object",
+                    "propertyNames": {
+                        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+                    },
+                    "additionalProperties": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["size", "leading", "weight", "tracking"],
+                        "properties": {
+                            "size": { "type": "string", "pattern": "^--text-" },
+                            "leading": { "type": "string", "pattern": "^--leading-" },
+                            "weight": { "type": "string", "pattern": "^--weight-" },
+                            "tracking": { "type": "string", "pattern": "^--tracking-" },
+                            "font": { "type": "string", "pattern": "^--font-" }
+                        }
+                    }
+                },
                 "system": {
                     "description": "DS-level values per token category id (radius, size, typography, \u2026), as authored.",
                     "type": "object"
@@ -138,6 +158,11 @@
                 "systemDark": {
                     "description": "Overrides applied to dark-scheme themes.",
                     "type": "object"
+                },
+                "structural": {
+                    "description": "Every structural token by its recommended name → the token that plays it in this design system, resolved through system.structural (#422): { \"radius-box\": \"radius-medium\" }. The anatomy manifest's radius-* token hints are recommended names; this is where a reader resolves one. Identity entries are included, so no default needs to be known.",
+                    "type": "object",
+                    "additionalProperties": { "type": "string", "pattern": "^[a-z]+-[a-z0-9]+(-[a-z0-9]+)*$" }
                 },
                 "properties": {
                     "description": "Every custom property the compiled tokens.css emits, flat and sorted.",
@@ -228,6 +253,9 @@
                     "type": "boolean"
                 },
                 "soft": {
+                    "type": "boolean"
+                },
+                "axis": {
                     "type": "boolean"
                 },
                 "description": {

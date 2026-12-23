@@ -9,15 +9,19 @@
  */
 import { parse, converter } from 'culori';
 import type { ManifestPart, ZeroManifest } from '../contract.js';
-import { AXIS_VALUE_PATTERN, RESERVED_AXES, TOKEN_KEY_PATTERN } from '../contract.js';
+import { AXIS_VALUE_PATTERN, RESERVED_AXES, TOKEN_KEY_PATTERN, partFlagKeys } from '../contract.js';
 import { badAxisValue } from './messages.js';
 import { CSS_PROPERTIES, CSS_PROPERTIES_SOURCE } from './css-properties.js';
 import { nearestOf } from './nearest.js';
 import type { CssProps, PartStyles, RecipeInput } from '../recipes.js';
 import type { ValidationIssue } from './validate.js';
 import type { TokenVocabulary } from './vocabulary.js';
+import { TYPE_ROLE_FIELDS } from '../type-roles.js';
 
 const VAR_REF = /var\(\s*(--[A-Za-z0-9_-]+)\s*(,)?/g;
+
+/** The CSS properties a type role's fields set (`TYPE_ROLE_FIELDS`), plus the `font` shorthand. */
+const TYPE_PROPERTIES: ReadonlySet<string> = new Set([...TYPE_ROLE_FIELDS.map((f) => f.cssProperty), 'font']);
 const HEX = /#[0-9a-fA-F]{3,8}\b/g;
 const COLOR_FN = /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/gi;
 /** A bare time, i.e. not `var(--duration-…)`. */
@@ -337,10 +341,10 @@ function locallyDefined(recipe: RecipeInput): Set<string> {
     return names;
 }
 
-/** Every state/flag name a part can carry. */
+/** Every state/flag key a part can carry — its domain flags as `x-<name>` (#457). */
 const partVocabulary = (part: ManifestPart): string[] => [
     ...(part.states ?? []),
-    ...(part.flags ?? []),
+    ...partFlagKeys(part),
 ];
 
 export function validateRecipes(
@@ -442,6 +446,27 @@ export function validateRecipes(
     };
 
     const byScope = new Map(manifest.components.map((c) => [c.scope, c]));
+
+    /** A type role's bound custom property → that role (#423). */
+    const roleByProperty = new Map<string, string>();
+    for (const [role, properties] of Object.entries(vocabulary.typeRoles ?? {})) {
+        for (const prop of Object.values(properties)) roleByProperty.set(prop, role);
+    }
+
+    /**
+     * Component tokens another recipe publishes as a public hook (#551) —
+     * how a group scope hands context to a separate item scope it contains:
+     * `chip-group` publishes `--chip-group-accent` on its root, and a chip
+     * reads it through a fallback, so a chip outside any group still renders.
+     * Accepted only WITH a fallback: the publisher is an ancestor at best,
+     * never a guarantee.
+     */
+    const published = new Map<string, string>();
+    for (const r of recipes) {
+        for (const name of Object.keys(r.hooks?.properties ?? {})) {
+            if (Object.hasOwn(r.tokens ?? {}, name)) published.set(name, r.component);
+        }
+    }
 
     /** component scope → the roles its `color` axis wires. Compared at the end. */
     const colorAxisByComponent = new Map<string, Set<string>>();
@@ -547,6 +572,7 @@ export function validateRecipes(
                 const token = match[1]!;
                 const hasFallback = Boolean(match[2]);
                 if (vocabulary.names.has(token) || local.has(token)) continue;
+                if (hasFallback && published.has(token) && published.get(token) !== recipe.component) continue;
                 const near = vocabulary.nearest(token);
                 const hint = near ? ` — did you mean "${near}"?` : '';
                 if (hasFallback) {
@@ -584,6 +610,33 @@ export function validateRecipes(
             }
         }
 
+        // ── one type role per declaration block (#423) ──
+        // A declared type role is a unit: its size, leading, weight and
+        // tracking were chosen together. A block that sets `font-size` from
+        // one role and `line-height` from another has almost certainly
+        // mis-keyed one of them, and the page shows it only as text that
+        // looks slightly wrong.
+        if (roleByProperty.size > 0) {
+            for (const { path, props } of declarations(recipe)) {
+                const seen = new Map<string, string>(); // role → the property that read it
+                for (const [rawProp, raw] of Object.entries(props)) {
+                    const prop = kebabProp(rawProp);
+                    if (!TYPE_PROPERTIES.has(prop)) continue;
+                    for (const match of String(raw).matchAll(VAR_REF)) {
+                        const role = roleByProperty.get(match[1]!);
+                        if (role !== undefined && !seen.has(role)) seen.set(role, prop);
+                    }
+                }
+                if (seen.size > 1) {
+                    const read = [...seen].map(([role, prop]) => `${prop} from "${role}"`).join(', ');
+                    warn(
+                        `${where}.${path}`,
+                        `mixes type roles (${read}) — a type role's size, leading, weight and tracking are one unit; read them from one role`,
+                    );
+                }
+            }
+        }
+
         // ── physical directions where a logical property exists ──
         // Walked over `declarations` rather than the flat `values` above,
         // because the centring exemption needs the sibling declarations in the
@@ -603,6 +656,10 @@ export function validateRecipes(
                 // the correct pairing — a logical inset would put the ripple
                 // somewhere the pointer never was.
                 if (value.includes('--press-x')) continue;
+                // `--arrow-x` is likewise measured from the popup's own left
+                // padding edge (`behaviors/position.ts`): the arrow follows
+                // the anchor on the glass, which RTL does not mirror.
+                if (value.includes('--arrow-x')) continue;
                 warn(
                     `${where}.${path}`,
                     `"${rawProp}" is a physical direction — use ${twin}, or this paints the same side ` +
@@ -1082,7 +1139,9 @@ export function validateRecipes(
         // element the part never sits under, and the rule is dead. Rules on
         // the carrier itself are flat and perfectly alive (#321 wires
         // exactly those), as are rules for any part whose declared `parent`
-        // chain reaches the carrier.
+        // chain reaches the carrier — or a part that MIRRORS the carrier's
+        // axes (#514, `mirrorsAxes`: the overlay popups render the trigger's
+        // attributes themselves, and the compiler roots their rules there).
         if (!partsByName.has('root')) {
             // Anatomies cannot be empty, so the fallback carrier always
             // exists — same invariant `carrierPart` in contract.ts relies on.
@@ -1090,7 +1149,7 @@ export function validateRecipes(
             const reachesCarrier = (name: string): boolean => {
                 let cursor = partsByName.get(name);
                 while (cursor) {
-                    if (cursor.name === carrier) return true;
+                    if (cursor.name === carrier || cursor.mirrorsAxes) return true;
                     cursor = cursor.parent === undefined ? undefined : partsByName.get(cursor.parent);
                 }
                 return false;
@@ -1101,7 +1160,7 @@ export function validateRecipes(
             // and compounds anchor on the carrier alone.
             const carriedHere = (axis: string, part: string): boolean => {
                 let cursor = partsByName.get(part);
-                while (cursor && cursor.name !== carrier) {
+                while (cursor && cursor.name !== carrier && !cursor.mirrorsAxes) {
                     if (cursor.carries?.includes(axis)) return true;
                     cursor = cursor.parent === undefined ? undefined : partsByName.get(cursor.parent);
                 }
@@ -1118,7 +1177,7 @@ export function validateRecipes(
                 error(
                     `${where}.variants`,
                     `"${recipe.component}" has no "root" part, so the variant attribute sits on "${carrier}" — ` +
-                    `and ${dead.map((p) => `"${p}"`).join(', ')} never renders under it, so the generated ` +
+                    `and ${dead.map((p) => `"${p}"`).join(', ')} never renders under it or under a part that mirrors its axes (mirrorsAxes), so the generated ` +
                     'descendant selectors would not match and the rules are dead',
                 );
             }

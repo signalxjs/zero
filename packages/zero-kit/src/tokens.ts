@@ -18,7 +18,7 @@ type SoftRole<R extends RolesDecl> =
 /** Theme-authorable color tokens for a role declaration. */
 export type ThemeColors<R extends RolesDecl> =
     Record<RoleName<R> | `${ContentRole<R>}-content` | typeof BASE_SURFACE_TOKEN_LIST[number], string>
-    & Partial<Record<`${SoftRole<R>}-soft`, string>>;
+    & Partial<Record<`${SoftRole<R>}-soft` | `${SoftRole<R>}-soft-content`, string>>;
 
 export type TokenValue = string | number;
 
@@ -49,11 +49,31 @@ export type DurationKey = 'instant' | 'fast' | 'normal' | 'slow';
 export type EaseKey = 'linear' | 'standard' | 'emphasized';
 
 /**
+ * One composite type role (#423): the size, line height, weight, tracking
+ * and — optionally — family that together make one typographic voice.
+ *
+ * Each field folds into its ramp under the role's name, so role
+ * `title-medium` emits `--text-title-medium`, `--leading-title-medium`,
+ * `--weight-title-medium`, `--tracking-title-medium` and, when `font` is set,
+ * `--font-title-medium`. Values follow their category's grammar: `leading` is
+ * a unitless multiplier like every `--leading-*`.
+ */
+export interface TypeRoleDecl {
+    size: TokenValue;
+    leading: TokenValue;
+    weight: TokenValue;
+    tracking: TokenValue;
+    /** A family stack, or a reference to one (`var(--font-sans)`). */
+    font?: TokenValue;
+}
+
+/**
  * A design system's typographic voice.
  *
  * `fonts` is FAMILIES — `--font-sans` is a stack, never a size. Sizes are
  * `--text-*`, generated from `scale` or listed in `sizes`, with `sizes`
  * winning per key so a hand-tuned display size can sit on a generated ramp.
+ * `roles` names composite type roles over those ramps (see `TypeRoleDecl`).
  */
 export interface TypographyDecl {
     fonts?: Scale<FontKey>;
@@ -64,6 +84,11 @@ export interface TypographyDecl {
     sizes?: Scale<TextKey>;
     /** Modular scale the `--text-*` ramp is generated from. */
     scale?: TypeScale;
+    /**
+     * Composite type roles: name → `{ size, leading, weight, tracking, font? }`.
+     * A role name must not also be a key of the ramps it folds into.
+     */
+    roles?: Record<string, TypeRoleDecl>;
 }
 
 /**
@@ -81,6 +106,17 @@ export interface MotionDecl {
 }
 
 /**
+ * Structural role → the design system's own key, per category (#422). Each
+ * value must be a key the category declares in `system`, and a role mapped
+ * elsewhere may not also be declared under its own name — the role would
+ * then have two values.
+ */
+export interface StructuralMap {
+    radius?: Partial<Record<RadiusKey, string>>;
+    text?: Partial<Record<TextKey, string>>;
+}
+
+/**
  * Design-system-level values for every non-color token category — the
  * declaration the per-theme override type is derived from.
  *
@@ -91,6 +127,16 @@ export interface MotionDecl {
  * "all dark themes want this" case.
  */
 export interface SystemTokens {
+    /**
+     * Which key of this design system's own scale plays each structural
+     * role (#422) — `radius: { selector: 'extra-small', box: 'medium' }`.
+     * The anatomy's token hints, the structural fallbacks and the layout
+     * Box read the roles by the recommended names; a design system that
+     * names its scale its own way maps them here instead of keeping aliases.
+     * An unmapped role resolves to the key of the same name. Declared once,
+     * here: a theme cannot remap a role.
+     */
+    structural?: StructuralMap;
     radius?: Scale<RadiusKey>;
     size?: Scale<SizeKey>;
     typography?: TypographyDecl;
@@ -100,6 +146,15 @@ export interface SystemTokens {
     motion?: MotionDecl;
     border?: TokenValue;
     disabledOpacity?: TokenValue;
+    /**
+     * Design-system-level values for declared `tokens.custom` tokens (#424):
+     * name → value, emitted once under the root. For a token that does not
+     * vary by theme — Material 3's state-layer opacities — instead of
+     * restating it in every theme. A theme that differs overrides it in its
+     * own `custom`; a theme may omit any token that has a value here. Keys
+     * must be declared in `tokens.custom`, spelled with or without `--`.
+     */
+    custom?: Record<string, TokenValue>;
 }
 
 type Sub<T, K extends PropertyKey> = K extends keyof T ? NonNullable<T[K]> : never;
@@ -130,17 +185,28 @@ type TextKeysOf<T extends SystemTokens> =
         ? never
         : ScaleSteps<Sub<Sub<T, 'typography'>, 'scale'>>);
 
+/** The type-role names this design system declared. */
+type TypeRoleKeysOf<T extends SystemTokens> = Extract<keyof Sub<Sub<T, 'typography'>, 'roles'>, string>;
+
+/** A ramp override: the ramp's own keys plus every declared type role's. */
+type RampOverrideOf<T extends SystemTokens, K extends 'fonts' | 'weights' | 'leading' | 'tracking'> =
+    [Extract<keyof Sub<Sub<T, 'typography'>, K>, string> | TypeRoleKeysOf<T>] extends [never]
+        ? NoKeys
+        : Partial<Record<Extract<keyof Sub<Sub<T, 'typography'>, K>, string> | TypeRoleKeysOf<T>, TokenValue>>;
+
 /** `SystemTokens`, narrowed to what this design system declared. */
 export interface ThemeSystem<T extends SystemTokens> {
     radius?: OverrideOf<Sub<T, 'radius'>>;
     size?: OverrideOf<Sub<T, 'size'>>;
     typography?: {
-        fonts?: OverrideOf<Sub<Sub<T, 'typography'>, 'fonts'>>;
-        weights?: OverrideOf<Sub<Sub<T, 'typography'>, 'weights'>>;
-        leading?: OverrideOf<Sub<Sub<T, 'typography'>, 'leading'>>;
-        tracking?: OverrideOf<Sub<Sub<T, 'typography'>, 'tracking'>>;
-        /** Narrowed to the generated steps plus any explicit `sizes` keys. */
-        sizes?: Partial<Record<TextKeysOf<T>, TokenValue>>;
+        fonts?: RampOverrideOf<T, 'fonts'>;
+        weights?: RampOverrideOf<T, 'weights'>;
+        leading?: RampOverrideOf<T, 'leading'>;
+        tracking?: RampOverrideOf<T, 'tracking'>;
+        /** Narrowed to the generated steps, any explicit `sizes` keys and the type roles. */
+        sizes?: Partial<Record<TextKeysOf<T> | TypeRoleKeysOf<T>, TokenValue>>;
+        /** Per-field overrides of declared type roles — a theme restates only what differs. */
+        roles?: [TypeRoleKeysOf<T>] extends [never] ? NoKeys : Partial<Record<TypeRoleKeysOf<T>, Partial<TypeRoleDecl>>>;
     };
     spacing?: OverrideOf<Sub<T, 'spacing'>>;
     measure?: OverrideOf<Sub<T, 'measure'>>;
@@ -153,7 +219,11 @@ export interface ThemeSystem<T extends SystemTokens> {
     disabledOpacity?: ScalarOverrideOf<Sub<T, 'disabledOpacity'>>;
 }
 
-/** Metadata for a DS-declared custom token (values live per-theme). */
+/**
+ * Metadata for a DS-declared custom token. Its value is set once in
+ * `system.custom`, per theme in `ThemeInput.custom`, or both (a theme's
+ * value wins).
+ */
 export interface CustomTokenDecl {
     /** What the token means — surfaced in the DS manifest for tooling/AI. */
     description?: string;
@@ -192,7 +262,11 @@ export interface ThemeInput<R extends RolesDecl = RolesDecl, T extends SystemTok
     colors: ThemeColors<R>;
     /** Overrides of the design-system-level `system` values — declared keys only. */
     system?: ThemeSystem<T>;
-    /** Values for the design system's declared `custom` tokens. */
+    /**
+     * Values for the design system's declared `custom` tokens. Required for
+     * every declared token that has no `system.custom` value; overrides that
+     * value where it has one.
+     */
     custom?: Record<string, string>;
     /** DS-specific extra tokens, emitted verbatim (undeclared escape hatch — prefer `custom`). */
     extra?: Record<string, string>;
@@ -321,7 +395,11 @@ export interface TokensInput<R extends RolesDecl = RolesDecl, T extends SystemTo
     scopes?: Record<string, ScopeVocabulary>;
     /** Role/base token names sampled into theme swatches. Default: first four roles + base. */
     swatch?: (RoleName<R> | typeof BASE_SURFACE_TOKEN_LIST[number])[];
-    /** DS-declared custom tokens: name → metadata. Values live per-theme in `custom`. */
+    /**
+     * DS-declared custom tokens: name → metadata. Values live in
+     * `system.custom` (design-system level, emitted once) and/or per theme
+     * in `custom` (which wins).
+     */
     custom?: Record<string, CustomTokenDecl>;
     /**
      * Contrast floors over the design system's own tokens, checked in every

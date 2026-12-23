@@ -18,7 +18,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render } from '@sigx/runtime-dom';
 import { component, signal } from 'sigx';
 import type { EffectFn, EffectOptions } from 'sigx';
-import { Checkbox, Dialog, Drawer, Menu, Popover, Select, Toast, Tooltip, createToaster, syncPopover } from '@sigx/zero';
+import { Checkbox, Dialog, Drawer, HoverCard, Menu, Popover, Select, Tabs, Toast, Tooltip, createHotkeys, createToaster, syncPopover } from '@sigx/zero';
 
 type Rec = { n: number; runner?: () => void };
 const probe = vi.hoisted(() => ({ tracking: false, runs: [] as Rec[] }));
@@ -137,6 +137,30 @@ describe('effects created in onMounted stop on unmount (#163)', () => {
         expect(totalRuns(recs)).toBe(0);
     });
 
+    it('Tabs.Indicator under a surviving root (#283)', async () => {
+        const state = signal({ tab: 'a' });
+        const show = signal({ on: false });
+        const App = component(() => () => (
+            <Tabs.Root model={() => state.tab}>
+                <Tabs.List>
+                    <Tabs.Tab value="a">A</Tabs.Tab>
+                    <Tabs.Tab value="b">B</Tabs.Tab>
+                    {show.on ? <Tabs.Indicator /> : null}
+                </Tabs.List>
+            </Tabs.Root>
+        ));
+        render(<App />, container);
+
+        const recs = await track(() => { show.on = true; });
+        expect(recs.length).toBeGreaterThan(0);
+        show.on = false;
+        await tick();
+        expect(container.querySelector('[data-part="indicator"]')).toBeNull();
+        state.tab = 'b';
+        await tick();
+        expect(totalRuns(recs)).toBe(0);
+    });
+
     // The other popups that sync a native surface to the root's open model.
     // The third column is the part the popup renders, so the test can prove
     // it really unmounted.
@@ -146,6 +170,12 @@ describe('effects created in onMounted stop on unmount (#163)', () => {
                 <Popover.Trigger>Open</Popover.Trigger>
                 {show.on ? <Popover.Popup>Body</Popover.Popup> : null}
             </Popover.Root>
+        )],
+        ['HoverCard.Popup', (state, show) => (
+            <HoverCard.Root model={[state, 'open']}>
+                <HoverCard.Trigger href="#">@ada</HoverCard.Trigger>
+                {show.on ? <HoverCard.Popup>Card</HoverCard.Popup> : null}
+            </HoverCard.Root>
         )],
         ['Dialog.Popup', (state, show) => (
             <Dialog.Root model={[state, 'open']}>
@@ -220,6 +250,31 @@ describe('effects created in onMounted stop on unmount (#163)', () => {
         t.create({ title: 'Again' });
         await tick();
         expect(totalRuns(recs)).toBe(0);
+    });
+
+    it('createHotkeys: its target watch dies with the component (#460)', async () => {
+        const where = signal({ target: 'a' as 'a' | 'b' });
+        const targets = { a: new EventTarget(), b: new EventTarget() };
+        const addB = vi.spyOn(targets.b, 'addEventListener');
+        const show = signal({ on: false });
+        const C = component(() => {
+            createHotkeys({ j: () => {} }, { target: () => targets[where.target] });
+            return () => <span>x</span>;
+        });
+        const App = component(() => () => <div>{show.on ? <C /> : null}</div>);
+        render(<App />, container);
+
+        // `watch` does not go through the probed `effect`: assert what a
+        // leaked watch would do instead — attach to the new target.
+        show.on = true;
+        await tick();
+        expect(container.querySelector('span')).not.toBeNull();
+        show.on = false;
+        await tick();
+        expect(container.querySelector('span')).toBeNull();
+        where.target = 'b';
+        await tick();
+        expect(addB).not.toHaveBeenCalled();
     });
 
     it('Checkbox: its mount effect is stopped on unmount', async () => {

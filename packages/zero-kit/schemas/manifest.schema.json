@@ -20,7 +20,7 @@
             "description": "How the anatomy contract is spelled in the DOM: the attribute names, the presence-only flag form, the closed flag vocabulary, and the variant axes.",
             "type": "object",
             "additionalProperties": false,
-            "required": ["scope", "part", "state", "flagForm", "flagVocabulary", "stateVocabulary", "stateSynonyms", "placementVocabulary", "layoutPrefix", "layoutVocabulary", "variantAxes", "extraAxisForm"],
+            "required": ["scope", "part", "state", "flagForm", "flagVocabulary", "stateVocabulary", "stateSynonyms", "placementVocabulary", "domainFlagPrefix", "layoutPrefix", "layoutVocabulary", "variantAxes", "extraAxisForm"],
             "properties": {
                 "scope": { "const": "data-scope" },
                 "part": { "const": "data-part" },
@@ -56,6 +56,10 @@
                     "type": "array",
                     "items": { "$ref": "#/$defs/kebabToken" },
                     "minItems": 1
+                },
+                "domainFlagPrefix": {
+                    "description": "The namespace an ecosystem part's declared domainFlags render under (#457): domainFlags [\"unread\"] renders data-x-unread=\"\" and is keyed x-unread in selectors, recipes and the contrast matrix. zero's own parts never declare one.",
+                    "const": "data-x-"
                 },
                 "layoutPrefix": {
                     "description": "The namespace every layout attribute renders under. A per-breakpoint value puts the breakpoint in prefix position: data-l-gap=\"md\" and data-l-md-gap=\"lg\".",
@@ -114,14 +118,15 @@
                     "required": ["convention", "required", "recommendedRoles"],
                     "properties": {
                         "convention": {
-                            "description": "The color-token naming grammar: --color-<role>, with -content (readable foreground) and -soft (tinted surface) suffixes.",
+                            "description": "The color-token naming grammar: --color-<role>, with -content (readable foreground), -soft (tinted surface) and -soft-content (readable foreground on the tinted surface) suffixes.",
                             "type": "object",
                             "additionalProperties": false,
-                            "required": ["prefix", "contentSuffix", "softSuffix"],
+                            "required": ["prefix", "contentSuffix", "softSuffix", "softContentSuffix"],
                             "properties": {
                                 "prefix": { "const": "--color-" },
                                 "contentSuffix": { "const": "-content" },
-                                "softSuffix": { "const": "-soft" }
+                                "softSuffix": { "const": "-soft" },
+                                "softContentSuffix": { "const": "-soft-content" }
                             }
                         },
                         "required": {
@@ -223,6 +228,13 @@
                     "type": "array",
                     "items": { "$ref": "#/$defs/model" },
                     "minItems": 1
+                },
+                "runtimeProperties": {
+                    "description": "CSS custom properties the component's runtime writes inline on its parts — present only when there is at least one. A recipe may read them bare (no fallback, no declaration); they are web-only, so the lynx target refuses them outside targets.web. In an ecosystem fragment each name starts with --<scope>- and stays clear of the token grammar and the behavior-level runtime properties (mergeManifests enforces it).",
+                    "type": "array",
+                    "items": { "type": "string", "pattern": "^--[a-z0-9]+(-[a-z0-9]+)*$" },
+                    "minItems": 1,
+                    "uniqueItems": true
                 }
             }
         },
@@ -295,6 +307,13 @@
                     "type": "array",
                     "items": { "$ref": "#/$defs/kebabToken" }
                 },
+                "domainFlags": {
+                    "description": "Presence-only domain facts this part can carry (#457) — ecosystem scopes only, rendered under attributeSpec.domainFlagPrefix (data-x-unread=\"\") and keyed x-<name> in selectors (selectors[\"x-unread\"] = \"[data-x-unread]\"), recipes and the contrast matrix. Never a shared flag, a state, a state synonym or an interaction state, never on a pseudo or absorbable part. A styling and tooling fact with no accessibility meaning: the component still exposes it as text or ARIA. Omitted entirely for parts that carry none; never empty.",
+                    "type": "array",
+                    "items": { "$ref": "#/$defs/kebabToken" },
+                    "minItems": 1,
+                    "uniqueItems": true
+                },
                 "placements": {
                     "description": "The data-placement values this part can carry, drawn from attributeSpec.placementVocabulary — the anchored-position behavior writes the attribute on open floats, and Toast stamps its viewport and roots. Omitted entirely for parts the runtime never stamps; never empty.",
                     "type": "array",
@@ -313,6 +332,10 @@
                     "items": { "enum": ["color", "size", "variant"] },
                     "minItems": 1,
                     "uniqueItems": true
+                },
+                "mirrorsAxes": {
+                    "description": "Present when the part mirrors the carrier's whole axis surface (#514): the runtime copies every axis attribute the carrier renders — data-color, data-size, data-variant, each custom data-<axis> and each data-mod-* — onto this part and keeps the copy in step, so the recipe compiler anchors every axis rule for this part (and each part inside it) on this part's own attributes. The fragment-rooted scopes' popups declare it: top-layer siblings of the trigger that carries the axes. Presence-only; never on the carrier, never with parent, pseudo, absorbable or carries.",
+                    "const": true
                 },
                 "hiddenIn": {
                     "description": "States in which the runtime sets the hidden attribute on this part, so it paints nothing and leaves the accessibility tree (avatar's image while \"error\"). Always a subset of `states`. A rule targeting one of these states can never render, so styling it identically to a visible state is correct — the difference is presence, and the runtime owns it. Omitted entirely for parts the runtime never hides.",
@@ -356,6 +379,10 @@
                 "asChild": {
                     "description": "True when the part supports asChild composition.",
                     "type": "boolean"
+                },
+                "absorbable": {
+                    "description": "Present when the part may lend its asChild bag to a host part through `lend` (#452's composition rule: the element that renders keeps its own anatomy). A lent part renders no [data-scope][data-part] element of its own, so its states and flags are never painted and its recipe does not apply. Presence-only. Requires asChild: true; never another part's parent; never combined with hiddenIn, layout or pseudo.",
+                    "const": true
                 },
                 "visuallyHidden": {
                     "description": "True when the consumer can hide the part from sight while it keeps its accessible role (a label that still names its control). The part then renders data-visually-hidden, which zero's base.css clips in @layer zero.structure \u2014 nothing for a recipe to style, and not a flag.",

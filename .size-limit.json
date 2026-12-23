@@ -2,7 +2,7 @@
     {
         "name": "@sigx/zero (full barrel)",
         "path": "packages/zero/dist/index.js",
-        "limit": "51.8 kB",
+        "limit": "82.06 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -26,7 +26,7 @@
     {
         "name": "@sigx/zero/tabs",
         "path": "packages/zero/dist/components/tabs/index.js",
-        "limit": "4.1 kB",
+        "limit": "5.39 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -38,7 +38,7 @@
     {
         "name": "@sigx/zero/dialog",
         "path": "packages/zero/dist/components/dialog/index.js",
-        "limit": "4.55 kB",
+        "limit": "7.53 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -50,7 +50,7 @@
     {
         "name": "@sigx/zero/menu",
         "path": "packages/zero/dist/components/menu/index.js",
-        "limit": "8.1 kB",
+        "limit": "12.3 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -62,7 +62,7 @@
     {
         "name": "@sigx/zero/select",
         "path": "packages/zero/dist/components/select/index.js",
-        "limit": "9.3 kB",
+        "limit": "10.96 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -74,7 +74,7 @@
     {
         "name": "@sigx/zero/anatomy (tooling entry)",
         "path": "packages/zero/dist/anatomy.js",
-        "limit": "3.8 kB",
+        "limit": "4.79 kB",
         "ignore": [
             "sigx",
             "@sigx/runtime-core",
@@ -84,7 +84,7 @@
     {
         "name": "@sigx/zero/button",
         "path": "packages/zero/dist/components/button/index.js",
-        "limit": "2.6 kB",
+        "limit": "3.91 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -96,7 +96,7 @@
     {
         "name": "@sigx/zero/avatar",
         "path": "packages/zero/dist/components/avatar/index.js",
-        "limit": "1.95 kB",
+        "limit": "2.32 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -108,7 +108,7 @@
     {
         "name": "@sigx/zero/toast",
         "path": "packages/zero/dist/components/toast/index.js",
-        "limit": "4.9 kB",
+        "limit": "8.12 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -120,7 +120,7 @@
     {
         "name": "@sigx/zero/combobox",
         "path": "packages/zero/dist/components/combobox/index.js",
-        "limit": "11.9 kB",
+        "limit": "14.94 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -132,7 +132,7 @@
     {
         "name": "@sigx/zero/virtual-listbox",
         "path": "packages/zero/dist/virtual-listbox/index.js",
-        "limit": "3.3 kB",
+        "limit": "3.58 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -144,7 +144,7 @@
     {
         "name": "@sigx/zero/toggle",
         "path": "packages/zero/dist/components/toggle/index.js",
-        "limit": "2.8 kB",
+        "limit": "3 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -156,7 +156,31 @@
     {
         "name": "@sigx/zero/toggle-group",
         "path": "packages/zero/dist/components/toggle-group/index.js",
-        "limit": "5.1 kB",
+        "limit": "5.49 kB",
+        "ignore": [
+            "sigx",
+            "sigx/jsx-runtime",
+            "sigx/jsx-dev-runtime",
+            "@sigx/runtime-core",
+            "@sigx/runtime-core/internals"
+        ]
+    },
+    {
+        "name": "@sigx/zero/chip",
+        "path": "packages/zero/dist/components/chip/index.js",
+        "limit": "6.21 kB",
+        "ignore": [
+            "sigx",
+            "sigx/jsx-runtime",
+            "sigx/jsx-dev-runtime",
+            "@sigx/runtime-core",
+            "@sigx/runtime-core/internals"
+        ]
+    },
+    {
+        "name": "@sigx/zero/chip-group",
+        "path": "packages/zero/dist/components/chip-group/index.js",
+        "limit": "4.15 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -168,7 +192,7 @@
     {
         "name": "@sigx/zero/number-input",
         "path": "packages/zero/dist/components/number-input/index.js",
-        "limit": "5.05 kB",
+        "limit": "6.06 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -180,7 +204,7 @@
     {
         "name": "@sigx/zero/rating-group",
         "path": "packages/zero/dist/components/rating-group/index.js",
-        "limit": "3.9 kB",
+        "limit": "4.1 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -192,7 +216,7 @@
     {
         "name": "@sigx/zero/tree-view",
         "path": "packages/zero/dist/components/tree-view/index.js",
-        "limit": "5.2 kB",
+        "limit": "7.01 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -204,7 +228,7 @@
     {
         "name": "@sigx/zero/input",
         "path": "packages/zero/dist/components/input/index.js",
-        "limit": "3.25 kB",
+        "limit": "5.7 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -216,7 +240,7 @@
     {
         "name": "@sigx/zero/textarea",
         "path": "packages/zero/dist/components/textarea/index.js",
-        "limit": "3.85 kB",
+        "limit": "4.3 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -228,7 +252,7 @@
     {
         "name": "@sigx/zero/card",
         "path": "packages/zero/dist/components/card/index.js",
-        "limit": "2 kB",
+        "limit": "2.82 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -240,7 +264,7 @@
     {
         "name": "@sigx/zero/alert",
         "path": "packages/zero/dist/components/alert/index.js",
-        "limit": "3 kB",
+        "limit": "4172 B",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -264,7 +288,7 @@
     {
         "name": "@sigx/zero/divider",
         "path": "packages/zero/dist/components/divider/index.js",
-        "limit": "2 kB",
+        "limit": "2.09 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -312,7 +336,7 @@
     {
         "name": "@sigx/zero/spacer",
         "path": "packages/zero/dist/components/spacer/index.js",
-        "limit": "2 kB",
+        "limit": "2.09 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -324,7 +348,19 @@
     {
         "name": "@sigx/zero/stack",
         "path": "packages/zero/dist/components/stack/index.js",
-        "limit": "2.3 kB",
+        "limit": "2.42 kB",
+        "ignore": [
+            "sigx",
+            "sigx/jsx-runtime",
+            "sigx/jsx-dev-runtime",
+            "@sigx/runtime-core",
+            "@sigx/runtime-core/internals"
+        ]
+    },
+    {
+        "name": "@sigx/zero/app-shell",
+        "path": "packages/zero/dist/components/app-shell/index.js",
+        "limit": "1.37 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -336,7 +372,7 @@
     {
         "name": "@sigx/zero/container",
         "path": "packages/zero/dist/components/container/index.js",
-        "limit": "2.05 kB",
+        "limit": "2.23 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -348,7 +384,7 @@
     {
         "name": "@sigx/zero/box",
         "path": "packages/zero/dist/components/box/index.js",
-        "limit": "2.25 kB",
+        "limit": "3.3 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -360,7 +396,7 @@
     {
         "name": "@sigx/zero/center",
         "path": "packages/zero/dist/components/center/index.js",
-        "limit": "2.1 kB",
+        "limit": "2.23 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -372,7 +408,7 @@
     {
         "name": "@sigx/zero/grid",
         "path": "packages/zero/dist/components/grid/index.js",
-        "limit": "2.25 kB",
+        "limit": "2.32 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -432,7 +468,7 @@
     {
         "name": "@sigx/zero/timeline",
         "path": "packages/zero/dist/components/timeline/index.js",
-        "limit": "2 kB",
+        "limit": "2.02 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -456,7 +492,7 @@
     {
         "name": "@sigx/zero/radial-progress",
         "path": "packages/zero/dist/components/radial-progress/index.js",
-        "limit": "2.2 kB",
+        "limit": "2.42 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -468,7 +504,7 @@
     {
         "name": "@sigx/zero/table",
         "path": "packages/zero/dist/components/table/index.js",
-        "limit": "2.4 kB",
+        "limit": "4.43 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -480,7 +516,7 @@
     {
         "name": "@sigx/zero/file-upload",
         "path": "packages/zero/dist/components/file-upload/index.js",
-        "limit": "4.65 kB",
+        "limit": "5.54 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -492,7 +528,7 @@
     {
         "name": "@sigx/zero/carousel",
         "path": "packages/zero/dist/components/carousel/index.js",
-        "limit": "3.8 kB",
+        "limit": "4.23 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -504,7 +540,7 @@
     {
         "name": "@sigx/zero/swap",
         "path": "packages/zero/dist/components/swap/index.js",
-        "limit": "2.8 kB",
+        "limit": "3.11 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -528,7 +564,7 @@
     {
         "name": "@sigx/zero/diff",
         "path": "packages/zero/dist/components/diff/index.js",
-        "limit": "3.2 kB",
+        "limit": "3.54 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -541,6 +577,18 @@
         "name": "@sigx/zero/visually-hidden",
         "path": "packages/zero/dist/components/visually-hidden/index.js",
         "limit": "0.5 kB",
+        "ignore": [
+            "sigx",
+            "sigx/jsx-runtime",
+            "sigx/jsx-dev-runtime",
+            "@sigx/runtime-core",
+            "@sigx/runtime-core/internals"
+        ]
+    },
+    {
+        "name": "@sigx/zero/hotkeys",
+        "path": "packages/zero/dist/components/hotkeys/index.js",
+        "limit": "1.65 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -564,7 +612,7 @@
     {
         "name": "@sigx/zero/navbar",
         "path": "packages/zero/dist/components/navbar/index.js",
-        "limit": "1.6 kB",
+        "limit": "2.09 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -588,7 +636,7 @@
     {
         "name": "@sigx/zero/breadcrumbs",
         "path": "packages/zero/dist/components/breadcrumbs/index.js",
-        "limit": "1.8 kB",
+        "limit": "4333 B",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -600,7 +648,7 @@
     {
         "name": "@sigx/zero/pagination",
         "path": "packages/zero/dist/components/pagination/index.js",
-        "limit": "3.2 kB",
+        "limit": "3.73 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -612,7 +660,7 @@
     {
         "name": "@sigx/zero/steps",
         "path": "packages/zero/dist/components/steps/index.js",
-        "limit": "4.1 kB",
+        "limit": "5.72 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -624,7 +672,19 @@
     {
         "name": "@sigx/zero/drawer",
         "path": "packages/zero/dist/components/drawer/index.js",
-        "limit": "5.25 kB",
+        "limit": "8.56 kB",
+        "ignore": [
+            "sigx",
+            "sigx/jsx-runtime",
+            "sigx/jsx-dev-runtime",
+            "@sigx/runtime-core",
+            "@sigx/runtime-core/internals"
+        ]
+    },
+    {
+        "name": "@sigx/zero/fieldset",
+        "path": "packages/zero/dist/components/fieldset/index.js",
+        "limit": "1.88 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",

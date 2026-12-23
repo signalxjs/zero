@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { renderToString } from '@sigx/server-renderer';
 import { defineApp } from 'sigx';
-import { Alert, Avatar, Badge, Breadcrumbs, Card, Carousel, Chat, Collapsible, Combobox, Countdown, Dialog, Diff, Divider, Drawer, FileUpload, Indicator, Input, Join, Kbd, Navbar, NumberInput, Pagination, Progress, RadialProgress, RadioGroup, RatingGroup, Select, Skeleton, Slider, Spinner, Stats, Status, Steps, Swap, Switch, Table, Tabs, Textarea, Timeline, Toast, ToggleGroup, TreeView, clearThemes, createToaster, registerThemes, zeroPlugin } from '@sigx/zero';
+import { Alert, AppShell, Avatar, Badge, Breadcrumbs, Card, Carousel, Chat, Checkbox, CheckboxGroup, Collapsible, Combobox, Countdown, Dialog, Diff, Divider, Drawer, Field, FileUpload, Indicator, Input, Join, Kbd, Menu, Menubar, Navbar, NumberInput, Pagination, Progress, RadialProgress, RadioGroup, RatingGroup, Select, Skeleton, Slider, Spinner, Stats, Status, Steps, Swap, Switch, Table, Tabs, Textarea, Timeline, Toast, ToggleGroup, TreeView, clearThemes, createToaster, registerThemes, zeroPlugin } from '@sigx/zero';
 
 function page() {
     return (
@@ -206,6 +206,7 @@ function page() {
                 </Table.Body>
             </Table.Root>
             <Divider />
+            <Divider.Root><Divider.Label placement="start">Section</Divider.Label></Divider.Root>
             <Skeleton.Root>Article title</Skeleton.Root>
             <Spinner label="Loading results" />
             <RadialProgress.Root value={62}>
@@ -310,6 +311,19 @@ describe('SSR', () => {
     // emits `open` so the page paints it open instead of flashing open at
     // hydration (#38). A modal one stays closed: the top layer is a
     // `showModal()` call, never markup.
+    // The popup mirrors its trigger's axes in server markup too (#514): a
+    // variant that changes the surface must be right on first paint.
+    it('renders the trigger\'s axis attributes on a popup server-side', async () => {
+        const html = await renderApp(
+            <Dialog.Root>
+                <Dialog.Trigger variant="full-screen" color="primary">Open</Dialog.Trigger>
+                <Dialog.Popup>Form</Dialog.Popup>
+            </Dialog.Root>,
+        );
+        expect(html).toMatch(/<dialog[^>]*data-variant="full-screen"/);
+        expect(html).toMatch(/<dialog[^>]*data-color="primary"/);
+    });
+
     it('emits the open attribute for a default-open non-modal Dialog and Drawer only', async () => {
         const inlineDrawer = await renderApp(
             <Drawer.Root defaultOpen modal={false} label="Nav">
@@ -390,6 +404,12 @@ describe('SSR', () => {
                     <RadioGroup.Label>Plan</RadioGroup.Label>
                     <RadioGroup.Item value="a">A</RadioGroup.Item>
                 </RadioGroup.Root>
+                <CheckboxGroup.Root defaultValue={['a']} allValues={['a', 'b']} name="letters">
+                    <CheckboxGroup.Label>Letters</CheckboxGroup.Label>
+                    <Checkbox.Root parent>All</Checkbox.Root>
+                    <Checkbox.Root value="a">A</Checkbox.Root>
+                    <Checkbox.Root value="b">B</Checkbox.Root>
+                </CheckboxGroup.Root>
                 <Slider.Root defaultValue={30}>
                     <Slider.Label>Volume</Slider.Label>
                     <Slider.Control />
@@ -409,6 +429,11 @@ describe('SSR', () => {
         expect(html).toMatch(new RegExp(`role="progressbar"[^>]*aria-labelledby="${idOf('progress', 'label')}"|aria-labelledby="${idOf('progress', 'label')}"[^>]*role="progressbar"`));
         expect(html).toContain(`aria-labelledby="${idOf('radial-progress', 'label')}"`);
         expect(html).toContain(`aria-labelledby="${idOf('radio-group', 'label')}"`);
+        expect(html).toContain(`aria-labelledby="${idOf('checkbox-group', 'label')}"`);
+        // The group's model reaches the server markup: the parent box
+        // derives `indeterminate` from one of two, the child is checked.
+        expect(html).toMatch(/<label[^>]*data-scope="checkbox"[^>]*data-part="root"[^>]*data-state="indeterminate"/);
+        expect(html).toMatch(/<input[^>]*name="letters"[^>]*value="a"[^>]*checked|<input[^>]*checked[^>]*name="letters"[^>]*value="a"/);
         const controlId = html.match(/<input[^>]*data-scope="slider"[^>]*data-part="control"[^>]*>/)?.[0].match(/\sid="([^"]+)"/)?.[1];
         expect(controlId).toBeTruthy();
         expect(html).toMatch(new RegExp(`<label[^>]*for="${controlId}"`));
@@ -419,5 +444,116 @@ describe('SSR', () => {
         expect(labels[1]).not.toMatch(/\sfor=/);
         const priceId = labels[1].match(/\sid="([^"]+)"/)?.[1];
         expect(html.match(new RegExp(`role="slider"[^>]*aria-labelledby="${priceId}"|aria-labelledby="${priceId}"[^>]*role="slider"`, 'g'))).toHaveLength(2);
+    });
+
+    // #289: the bar's roles and its one tab stop are in the server markup.
+    it('server-renders a Menubar with menuitem triggers and one tab stop', async () => {
+        const html = await renderApp(
+            <Menubar.Root aria-label="Editor">
+                <Menu.Root value="file">
+                    <Menu.Trigger>File</Menu.Trigger>
+                    <Menu.Popup><Menu.Item value="new">New</Menu.Item></Menu.Popup>
+                </Menu.Root>
+                <Menu.Root value="edit">
+                    <Menu.Trigger>Edit</Menu.Trigger>
+                    <Menu.Popup><Menu.Item value="undo">Undo</Menu.Item></Menu.Popup>
+                </Menu.Root>
+            </Menubar.Root>,
+        );
+        expect(html).toMatch(/<div[^>]*data-scope="menubar"[^>]*role="menubar"/);
+        const triggers = html.match(/<button[^>]*data-part="trigger"[^>]*>/g) ?? [];
+        expect(triggers).toHaveLength(2);
+        for (const t of triggers) expect(t).toContain('role="menuitem"');
+        expect(triggers.map((t) => t.match(/tabindex="(-?\d)"/i)?.[1])).toEqual(['0', '-1']);
+    });
+
+    // #266: a Field's describedby is optimistic on the server — nothing
+    // re-renders there after the Description/Error report — and the text
+    // controls' enumerated `spellcheck` keeps its "false" token.
+    it("server-renders a Field control's description ids and the native text attributes", async () => {
+        const html = await renderApp(
+            <Field.Root>
+                <Input.Root spellcheck={false} inputmode="numeric" pattern="[0-9]+">
+                    <Input.Control><Input.Input /></Input.Control>
+                </Input.Root>
+                <Field.Description>Digits only.</Field.Description>
+            </Field.Root>,
+        );
+        const input = html.match(/<input[^>]*data-scope="input"[^>]*>/)?.[0] ?? '';
+        const describedBy = input.match(/aria-describedby="([^"]+)"/)?.[1] ?? '';
+        expect(describedBy.split(' ')).toHaveLength(2);
+        expect(html).toMatch(new RegExp(`<p[^>]*id="${describedBy.split(' ')[0]}"`));
+        expect(input).toMatch(/\sspellcheck="false"/i);
+        expect(input).toMatch(/\sinputmode="numeric"/i);
+        expect(input).toMatch(/\spattern="\[0-9\]\+"/);
+    });
+    // #453: the non-native mode server-renders its closed panel hidden but
+    // findable, and no <details> at all.
+    it('server-renders a non-native Collapsible as a div, a button and an until-found panel', async () => {
+        const html = await renderApp(
+            <Collapsible.Root native={false}>
+                <Collapsible.Trigger>Toggle</Collapsible.Trigger>
+                <Collapsible.Panel>Content</Collapsible.Panel>
+            </Collapsible.Root>,
+        );
+        expect(html).not.toMatch(/<details|<summary/);
+        expect(html).toMatch(/<div[^>]*data-scope="collapsible"[^>]*data-part="root"/);
+        const trigger = html.match(/<button[^>]*data-part="trigger"[^>]*>/)?.[0] ?? '';
+        expect(trigger).toMatch(/aria-expanded="false"/);
+        expect(trigger).toMatch(/type="button"/);
+        const panel = html.match(/<div[^>]*data-part="panel"[^>]*>/)?.[0] ?? '';
+        expect(panel).toMatch(/\shidden="until-found"/);
+        expect(trigger).toMatch(new RegExp(`aria-controls="${panel.match(/\sid="([^"]+)"/)?.[1]}"`));
+
+        const open = await renderApp(
+            <Collapsible.Root native={false} defaultOpen>
+                <Collapsible.Trigger>Toggle</Collapsible.Trigger>
+                <Collapsible.Panel>Content</Collapsible.Panel>
+            </Collapsible.Root>,
+        );
+        expect(open.match(/<div[^>]*data-part="panel"[^>]*>/)?.[0]).not.toMatch(/hidden/);
+    });
+
+    // #270: the table's scroll region is optimistic about its caption only
+    // when the app gave no name — an app-named table keeps that name on the
+    // server rather than an IDREF to a caption that may not exist.
+    it('server-renders an app-named table region with its own name, not a caption reference', async () => {
+        const html = await renderApp(
+            <Table.Root aria-label="Revenue">
+                <Table.Body>
+                    <Table.Row><Table.Cell>1</Table.Cell></Table.Row>
+                </Table.Body>
+            </Table.Root>,
+        );
+        const root = html.match(/<div[^>]*data-scope="table"[^>]*data-part="root"[^>]*>/)?.[0] ?? '';
+        expect(root).toMatch(/\srole="region"/);
+        expect(root).toMatch(/\saria-label="Revenue"/);
+        expect(root).not.toMatch(/aria-labelledby/);
+    });
+
+    // #542: the frame's landmarks are real elements on the server — `<main>`
+    // and a named, focusable `<section>` — not something a mount adds.
+    it('server-renders the app shell with its <main> and a named, focusable region', async () => {
+        const tree = () => (
+            <AppShell.Root>
+                <AppShell.Body>
+                    <AppShell.Main>
+                        <AppShell.Region label="Messages">list</AppShell.Region>
+                    </AppShell.Main>
+                </AppShell.Body>
+            </AppShell.Root>
+        );
+        const html = await renderApp(tree());
+        expect(html).toBe(await renderApp(tree()));
+        const main = html.match(/<main[^>]*>/)?.[0] ?? '';
+        expect(main).toMatch(/\sdata-scope="app-shell"/);
+        expect(main).toMatch(/\sdata-part="main"/);
+        const region = html.match(/<section[^>]*>/)?.[0] ?? '';
+        expect(region).toMatch(/\sdata-scope="app-shell"/);
+        expect(region).toMatch(/\sdata-part="region"/);
+        expect(region).toMatch(/\saria-label="Messages"/);
+        // sigx serialises the prop as `tabIndex`; HTML attribute names are
+        // case-insensitive, so it parses as `tabindex` (the Menubar test does the same).
+        expect(region).toMatch(/\stabindex="0"/i);
     });
 });

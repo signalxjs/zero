@@ -22,12 +22,14 @@ export type {
     CustomTokenDecl,
     RolesDecl,
     ScopeVocabulary,
+    StructuralMap,
     SystemTokens,
     ThemeColors,
     ThemeInput,
     ThemeSystem,
     TokenValue,
     TokensInput,
+    TypeRoleDecl,
     TypographyDecl,
 } from './tokens.js';
 export { defineTokens } from './tokens.js';
@@ -41,8 +43,12 @@ export type { CssProps, PartStyles, RecipeContext, RecipeHooks, RecipeInput } fr
 export { defineRecipe, HOOK_PSEUDO_ELEMENTS } from './recipes.js';
 
 export { LAYOUT_SCOPES, layoutCss, layoutRecipes, layoutScopes } from './layout-recipes.js';
+export type { DocumentCssOptions, DocumentGround } from './document-css.js';
+export { documentCss } from './document-css.js';
 export type { TableStackPart } from './table-stack.js';
 export { tableStackAt } from './table-stack.js';
+export type { PopupArrowOptions } from './popup-arrow.js';
+export { popupArrow, popupArrowHost } from './popup-arrow.js';
 
 export type { FitReport } from './fit.js';
 export { explainFit, fitRecipes, fitRecipesToVocabulary } from './fit.js';

@@ -289,7 +289,7 @@ export async function writeArtifacts(
     // css/components/, so a removed recipe's stale <scope>.css would stay
     // importable — and packable. The directory is the kit's alone, so it is
     // cleared whole; every other artifact this run does not write is removed
-    // by name. Never outDir itself: tsgo emits the package's own JS there.
+    // by name. Never outDir itself: tsc emits the package's own JS there.
     await rm(componentsDir, { recursive: true, force: true });
     await mkdir(componentsDir, { recursive: true });
     const stale = [

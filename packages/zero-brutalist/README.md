@@ -22,7 +22,7 @@ declaration:
 | mono, heavy, tracked out | `typography.fonts.mono` for both stacks, weights to 900, `tracking.wide` |
 | violent type jump | `scale: { base: '1rem', ratio: 1.414 }`, `3xl` hand-tuned to a `clamp()` |
 | doesn't ease | `easings: { standard: 'steps(2, end)' }` |
-| nothing glides | the drawer sheet fades rather than sliding (#83) — the four skins that slide do it in their own recipes |
+| nothing glides | the drawer sheet fades rather than sliding (#83), the `top`/`bottom` sheet too (#291) — square, with the doubled rule on its inner edge; the four skins that slide do it in their own recipes |
 
 It validated and compiled **clean on the first run** — no errors, no warnings,
 all fifteen components.
@@ -88,6 +88,17 @@ A tabs list scrolls inside its own box when it is wider than its column
 `--tabs-ring-room` (the border-weight outline plus its 3px offset, which
 also covers the hard shadow and the hover shove), with matching scroll
 padding, so a focused tab's ring is never clipped at the row's edge.
+
+## Per-stat colour
+
+`<Stats.Item color="warning">` colours one figure's value while the Root's
+`color` paints the rest of the row (#161); the recipe keys `--stats-accent`
+on the item, which re-carries the colour axis. Measuring every role on the
+value for the first time found the yellow `accent` and `warning` at 1.71:1
+on light paper. The value now mixes each role 70/30 toward the page ink, as
+the rating's fill does: `--color-base-content` flips with the scheme, so
+one declaration deepens a role on paper and lightens it on ink. The yellow
+roles now measure 4.25:1, above the 3:1 floor for the value's large text.
 
 ## Writing direction
 

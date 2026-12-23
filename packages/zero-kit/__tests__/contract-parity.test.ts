@@ -59,6 +59,12 @@ const SHARED: Record<string, [unknown, unknown]> = {
     // The closed data-placement vocabulary — zero's position strategy writes
     // these, the kit's mergeManifests holds fragment `placements` to them.
     PLACEMENT_VOCABULARY: [zero.PLACEMENT_VOCABULARY, kit.PLACEMENT_VOCABULARY],
+    // The anchored-position strategy's published geometry — zero's strategy
+    // writes exactly these names, the kit admits them as runtime properties
+    // (web-only) a recipe may read.
+    POSITION_PROPERTIES: [zero.POSITION_PROPERTIES, kit.POSITION_PROPERTIES],
+    // The arrow offsets the same strategy writes on a popup's arrow part.
+    ARROW_PROPERTIES: [zero.ARROW_PROPERTIES, kit.ARROW_PROPERTIES],
     // The named-prop axes and the attributes they render. Zero's copy guards
     // the runtime `axes` bag; the kit's drives selector emission.
     VARIANT_AXES: [zero.VARIANT_AXES, kit.VARIANT_AXES],
@@ -67,6 +73,10 @@ const SHARED: Record<string, [unknown, unknown]> = {
     // rules that can never match — silently, since a presence-only selector
     // has nothing to compare against.
     MOD_ATTR_PREFIX: [zero.MOD_ATTR_PREFIX, kit.MOD_ATTR_PREFIX],
+    // The domain-flag namespace (#457). The runtime renders `data-x-<name>`
+    // and the anatomy writes `selectors['x-<name>']`, which the kit resolves;
+    // a drift would compile rules for attributes nothing ever renders.
+    DOMAIN_FLAG_PREFIX: [zero.DOMAIN_FLAG_PREFIX, kit.DOMAIN_FLAG_PREFIX],
     // The layout family. The prefix is load-bearing on both sides — it is
     // what keeps seventeen ordinary words out of RESERVED_AXES — and the
     // vocabulary itself must not drift, because a design system's compiled
@@ -99,6 +109,7 @@ const KNOWN_UNSHARED: Record<string, string> = {
     layoutAttrSpec: 'function — compared by behavior, not by value',
     parseLayoutAttr: 'function — compared by behavior, not by value',
     isLayoutValue: 'function — compared by behavior, not by value',
+    domainFlagKey: 'function — compared by behavior, not by value',
 };
 
 describe('kit ↔ zero contract parity', () => {
@@ -106,6 +117,15 @@ describe('kit ↔ zero contract parity', () => {
     it.each(Object.keys(SHARED))('%s is identical in both contract copies', (name) => {
         const [fromZero, fromKit] = SHARED[name]!;
         expect(fromKit).toEqual(fromZero);
+    });
+
+    it('domainFlagKey agrees, and the key is the prefix tail', () => {
+        for (const name of ['unread', 'optional', 'has-attachment', 'x']) {
+            expect(kit.domainFlagKey(name)).toBe(zero.domainFlagKey(name));
+            // `data-${key}` IS the rendered attribute: the web compiler's
+            // selectors and the lynx flag class both lean on it.
+            expect(`data-${kit.domainFlagKey(name)}`).toBe(`${zero.DOMAIN_FLAG_PREFIX}${name}`);
+        }
     });
 
     it('the layout attribute parse agrees on every name both copies can render', () => {
@@ -144,6 +164,27 @@ describe('kit ↔ zero contract parity', () => {
         // rewrite); the kit calls them RESERVED_ROLE_NAMES (names a design
         // system must not declare as roles). Same set, two vantage points.
         expect([...kit.RESERVED_ROLE_NAMES].sort()).toEqual([...zero.CSS_COLOR_KEYWORDS].sort());
+    });
+
+    // Runtime properties (#537). The kit's list is a hand-kept copy of what
+    // zero writes: the behavior-level entries no scope owns, plus every name
+    // zero's own anatomies declare as `runtimeProperties`. Held as derived, so
+    // a component that starts writing one — or stops — fails here until both
+    // sides say so.
+    it('RUNTIME_PROPERTIES is the behavior list plus every name zero\'s anatomies declare', () => {
+        const declared = Object.values(anatomies).flatMap((a) => a.runtimeProperties ?? []);
+        const derived = new Set([...kit.BEHAVIOR_RUNTIME_PROPERTIES, ...declared]);
+        expect(new Set(kit.RUNTIME_PROPERTIES)).toEqual(derived);
+        // No name twice in the kit's list — a Set comparison alone would
+        // hide one.
+        expect(kit.RUNTIME_PROPERTIES.length).toBe(new Set(kit.RUNTIME_PROPERTIES).size);
+    });
+
+    it('BEHAVIOR_RUNTIME_PROPERTIES carries the anchored-position strategy\'s geometry', () => {
+        const behavior: readonly string[] = kit.BEHAVIOR_RUNTIME_PROPERTIES;
+        for (const name of [...zero.POSITION_PROPERTIES, ...zero.ARROW_PROPERTIES]) {
+            expect(behavior, name).toContain(name);
+        }
     });
 
     // ── 2. completeness ──

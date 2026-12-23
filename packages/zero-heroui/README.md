@@ -46,7 +46,7 @@ Every claim above is asserted in `packages/zero-kit/__tests__/heroui-acceptance.
 
 ## Coverage
 
-Every component is styled: all 52 authored recipes (52/52), plus the kit's
+Every component is styled: all 60 authored recipes (60/60), plus the kit's
 layout tier for the six layout primitives. The package still exists to exercise
 the *axis surface*, and button carries all of it — `variant` is wired on button
 only, matching the repo-wide decision that the other carriers wire none
@@ -59,6 +59,8 @@ playground alongside the other design systems.
 The modal drawer sheet slides in from its placement edge, as HeroUI's Drawer
 does, instead of fading (#83): decelerating in, accelerating out. The travel
 flips with the placement and with `dir="rtl"`, and reduced motion drops it.
+HeroUI's `top`/`bottom` placements (#291) are full-width sheets with rounded
+inner corners, travelling on the block axis, which never mirrors.
 
 ## Usage
 
@@ -117,6 +119,15 @@ HeroUI ships no countdown, so the modifier has no vendor name: on
 `tokens.axes` and wires on avatar alone, so the `/register` module types
 `axes.shape` there and nowhere else. One declaration on the root, whose
 `overflow: hidden` clips the image and the initials alike. `rounded` is HeroUI's `radius="sm"`; unset, the avatar is the circle it always was.
+
+## Toast stack and promise toasts
+
+HeroUI's toasts stack: at rest a deck on the viewport's edge, newest in
+front with the older cards a step behind, smaller and faded, fanned into a
+column while the viewport is `open` (hovered or holding focus) from the
+runtime's measured `--toast-offset`. `Toast.Indicator` leads the row: v3's
+spinner ring while loading, then a tick in the primary fill or a cross in
+the danger fill.
 
 ## Writing direction
 

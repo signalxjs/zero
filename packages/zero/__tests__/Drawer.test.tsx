@@ -3,17 +3,19 @@
  * inherited deliberately (presence-tracked labelling, model-driven
  * showModal/show, cancel routed through the model). What is Drawer's OWN:
  * `data-placement="start|end"` on the panel (the logical pair — an edge
- * panel anchors to the reading direction, not to the glass), the `label`
+ * panel anchors to the reading direction, not to the glass) plus the
+ * sheet-only block edges `top|bottom` (#291), the `label`
  * prop (a navigation drawer often has no visible title), and the inline
  * non-modal mode. The real-browser half (scrim geometry, Escape via
  * cancel, focus restore) lives in e2e/drawer.spec.ts.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render } from '@sigx/runtime-dom';
 import { signal } from 'sigx';
 import { Drawer, clearThemes, drawerAnatomy, registerThemes } from '@sigx/zero';
-import type { DrawerCloseDetail } from '@sigx/zero';
-import { expectAnatomy } from './helpers';
+import type { DrawerCloseDetail, DrawerPlacement } from '@sigx/zero';
+import { expectAnatomy, pressDialog } from './helpers';
+import { describeTriggerHandlers } from './trigger-handlers';
 
 /** Presence flags land one microtask after the render pass; settle them. */
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -21,7 +23,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 const part = (c: HTMLElement, name: string) =>
     c.querySelector<HTMLElement>(`[data-scope="drawer"][data-part="${name}"]`)!;
 
-function mount(container: HTMLElement, state: { open: boolean }, extra: { placement?: 'start' | 'end' } = {}) {
+function mount(container: HTMLElement, state: { open: boolean }, extra: { placement?: DrawerPlacement } = {}) {
     render(
         <Drawer.Root model={[state, 'open']} placement={extra.placement}>
             <Drawer.Trigger>Menu</Drawer.Trigger>
@@ -58,6 +60,22 @@ describe('Drawer', () => {
         mount(end, signal({ open: false }), { placement: 'end' });
         expect(part(end, 'panel').getAttribute('data-placement')).toBe('end');
         expectAnatomy(end, drawerAnatomy);
+    });
+
+    it('stamps the block edges (#291), declared in the anatomy', () => {
+        expect(drawerAnatomy.parts.panel.placements).toEqual(['start', 'end', 'top', 'bottom']);
+        for (const placement of ['top', 'bottom'] as const) {
+            const host = document.createElement('div');
+            document.body.appendChild(host);
+            const state = signal({ open: false });
+            mount(host, state, { placement });
+            const panel = part(host, 'panel') as HTMLDialogElement;
+            expect(panel.getAttribute('data-placement')).toBe(placement);
+            expect(panel.getAttribute('data-l-dock')).toBe('sheet');
+            expectAnatomy(host, drawerAnatomy);
+            part(host, 'trigger').click();
+            expect(panel.open).toBe(true);
+        }
     });
 
     it('trigger opens, close closes, state stays in the model', () => {
@@ -248,7 +266,7 @@ describe('Drawer close reason (#52) — Dialog\'s contract, minus cancel', () =>
 
         panel.dispatchEvent(new Event('cancel', { cancelable: true }));
         state.open = true;
-        panel.dispatchEvent(new MouseEvent('click', { clientX: 300, clientY: 50, detail: 1, bubbles: true }));
+        pressDialog(panel, { x: 300, y: 50 });
         state.open = true;
         state.open = false;
         expect(log.filter(([name]) => name === 'close')).toEqual([
@@ -264,6 +282,92 @@ describe('Drawer close reason (#52) — Dialog\'s contract, minus cancel', () =>
         await tick();
         document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
         expect(log).toEqual([['openChange', false], ['close', { reason: 'escape' }]]);
+    });
+
+    const drag = (el: Element, from: [number, number], to: [number, number]) => {
+        const at = (type: string, [x, y]: [number, number]) => el.dispatchEvent(new PointerEvent(type, {
+            bubbles: true, cancelable: true, pointerId: 1, isPrimary: true, button: 0, clientX: x, clientY: y,
+        }));
+        at('pointerdown', from);
+        at('pointermove', [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2]);
+        at('pointermove', to);
+        at('pointerup', to);
+    };
+
+    it('a swipe toward the edge closes the sheet with `swipe` (#293)', () => {
+        expect(drawerAnatomy.parts.panel.flags).toContain('swiping');
+        const state = signal({ open: true });
+        const log = mountRecorded(state);
+        const title = part(container, 'title');
+        // `start` in a left-to-right document: leftward. The other way is not it.
+        drag(title, [100, 10], [200, 10]);
+        expect(log).toEqual([]);
+        drag(title, [200, 10], [60, 10]);
+        expect(log).toEqual([['openChange', false], ['close', { reason: 'swipe' }]]);
+        expect(part(container, 'panel').hasAttribute('data-swiping')).toBe(false);
+    });
+
+    it('the swipe clears on the next opening, and a bottom sheet swipes down (#293)', () => {
+        const state = signal({ open: true });
+        const log: unknown[] = [];
+        render(
+            <Drawer.Root model={[state, 'open']} placement="bottom" onClose={(d: DrawerCloseDetail) => log.push(d)}>
+                <Drawer.Panel>
+                    <Drawer.Title>Share</Drawer.Title>
+                </Drawer.Panel>
+            </Drawer.Root>,
+            container,
+        );
+        const panel = part(container, 'panel');
+        drag(panel, [10, 10], [10, 120]);
+        expect(log).toEqual([{ reason: 'swipe' }]);
+        // The exit leaves from where it was let go…
+        expect(panel.style.getPropertyValue('--swipe-y')).toBe('110px');
+        state.open = true;
+        // …and the next opening starts from the edge.
+        expect(panel.style.getPropertyValue('--swipe-y')).toBe('');
+    });
+
+    it('no swipe inline, nor on a sheet that is not dismissible (#293)', () => {
+        const state = signal({ open: true });
+        const log = mountRecorded(state, { modal: false });
+        drag(part(container, 'title'), [200, 10], [20, 10]);
+        expect(log).toEqual([]);
+        expect(part(container, 'panel').hasAttribute('data-swiping')).toBe(false);
+
+        const pinned = document.createElement('div');
+        document.body.appendChild(pinned);
+        const closes: unknown[] = [];
+        render(
+            <Drawer.Root defaultOpen dismissible={false} onClose={(d: DrawerCloseDetail) => closes.push(d)}>
+                <Drawer.Panel>
+                    <Drawer.Title>Pinned</Drawer.Title>
+                </Drawer.Panel>
+            </Drawer.Root>,
+            pinned,
+        );
+        drag(part(pinned, 'title'), [200, 10], [20, 10]);
+        expect(closes).toEqual([]);
+    });
+
+    it('a controlled model that stays open puts the swiped sheet back (#293)', () => {
+        // A model that refuses the write: the close is asked for, and stays open.
+        const asked: boolean[] = [];
+        const held = { get open() { return true; }, set open(v: boolean) { asked.push(v); } };
+        render(
+            <Drawer.Root model={[held, 'open']}>
+                <Drawer.Panel>
+                    <Drawer.Title>Held</Drawer.Title>
+                </Drawer.Panel>
+            </Drawer.Root>,
+            container,
+        );
+        const panel = part(container, 'panel');
+        expect(panel.getAttribute('data-state')).toBe('open');
+        drag(panel, [200, 10], [20, 10]);
+        expect(asked).toEqual([false]);
+        expect(panel.getAttribute('data-state')).toBe('open');
+        expect(panel.style.getPropertyValue('--swipe-x')).toBe('');
     });
 
     it('a native close zero did not start carries the returnValue; a requested close is reported once', () => {
@@ -478,6 +582,42 @@ describe('Drawer responsive regime (#82) — modal={{ below }}', () => {
         expect(panel.getAttribute('data-state')).toBe('open');
     });
 
+    it('a block-edge drawer does not dock: it warns and stays a modal sheet at every width (#291)', async () => {
+        viewport(true);
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            const state = signal({ open: false });
+            render(
+                <Drawer.Root model={[state, 'open']} modal={{ below: 'md' }} placement="bottom">
+                    <Drawer.Trigger>Filters</Drawer.Trigger>
+                    <Drawer.Panel>
+                        <Drawer.Title>Filters</Drawer.Title>
+                        <Drawer.Close>Close</Drawer.Close>
+                    </Drawer.Panel>
+                </Drawer.Root>,
+                container,
+            );
+            await tick();
+            expect(warn).toHaveBeenCalledTimes(1);
+            expect(String(warn.mock.calls[0][0])).toMatch(/placement="bottom" cannot dock/);
+            // No breakpoint reaches the markup or the viewport: nothing docks.
+            expect(queries).toEqual([]);
+            for (const name of ['trigger', 'panel', 'close']) {
+                expect(part(container, name).hasAttribute('data-l-dock-above')).toBe(false);
+            }
+            const panel = part(container, 'panel') as HTMLDialogElement;
+            // Wide viewport, yet closed and a sheet — the model decides.
+            expect(panel.open).toBe(false);
+            expect(panel.getAttribute('data-l-dock')).toBe('sheet');
+            part(container, 'trigger').click();
+            await tick();
+            expect(panel.open).toBe(true);
+            expectAnatomy(container, drawerAnatomy);
+        } finally {
+            warn.mockRestore();
+        }
+    });
+
     it('an undeclared breakpoint throws at setup rather than never matching', () => {
         viewport(true);
         expect(() => render(
@@ -486,5 +626,104 @@ describe('Drawer responsive regime (#82) — modal={{ below }}', () => {
             </Drawer.Root>,
             container,
         )).toThrow(/breakpoint "xl" is not declared/);
+    });
+});
+
+describe('Drawer dismissal guards (#260) — Dialog\'s', () => {
+    let container: HTMLElement;
+    beforeEach(() => {
+        container = document.createElement('div');
+        document.body.appendChild(container);
+    });
+
+    function mountGuarded(state: { open: boolean }, opts: { dismissible?: boolean } = {}) {
+        render(
+            <Drawer.Root model={[state, 'open']} dismissible={opts.dismissible}>
+                <Drawer.Panel>
+                    <Drawer.Title>Navigation</Drawer.Title>
+                    <p data-testid="text">Selectable text</p>
+                    <Drawer.Close>Close</Drawer.Close>
+                </Drawer.Panel>
+            </Drawer.Root>,
+            container,
+        );
+        const panel = part(container, 'panel') as HTMLDialogElement;
+        panel.getBoundingClientRect = () =>
+            ({ left: 0, top: 0, right: 200, bottom: 100, width: 200, height: 100, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+        return panel;
+    }
+
+    it('a press from text inside released over the scrim does not dismiss; one from the scrim does', () => {
+        const state = signal({ open: true });
+        const panel = mountGuarded(state);
+        const text = container.querySelector<HTMLElement>('[data-testid="text"]')!;
+        pressDialog(panel, { x: 50, y: 50, target: text }, { x: 300, y: 50 });
+        expect(state.open).toBe(true);
+        pressDialog(panel, { x: 300, y: 50 });
+        expect(state.open).toBe(false);
+    });
+
+    it('Escape on a non-dismissible sheet is prevented; a forced close request reopens it', () => {
+        const state = signal({ open: true });
+        const panel = mountGuarded(state, { dismissible: false });
+        const e = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+        panel.dispatchEvent(e);
+        expect(e.defaultPrevented).toBe(true);
+        panel.dispatchEvent(new Event('cancel', { cancelable: false }));
+        panel.close();
+        expect(panel.open).toBe(true);
+        expect(state.open).toBe(true);
+    });
+});
+
+describeTriggerHandlers('Drawer.Trigger', '[data-scope="drawer"][data-part="trigger"]', (p, child) => (
+    <Drawer.Root><Drawer.Trigger {...p}>{child}</Drawer.Trigger></Drawer.Root>
+));
+describeTriggerHandlers('Drawer.Close', '[data-scope="drawer"][data-part="close"]', (p, child) => (
+    <Drawer.Root defaultOpen><Drawer.Panel><Drawer.Close {...p}>{child}</Drawer.Close></Drawer.Panel></Drawer.Root>
+));
+
+describe('Drawer handler ordering (#486)', () => {
+    let container: HTMLElement;
+    beforeEach(() => {
+        container = document.createElement('div');
+        document.body.appendChild(container);
+    });
+    afterEach(() => container.remove());
+
+    it('Trigger onClick runs once, after the open', () => {
+        const state = signal({ open: false });
+        const seen: boolean[] = [];
+        render(
+            <Drawer.Root model={[state, 'open']}>
+                <Drawer.Trigger onClick={() => seen.push(state.open)}>Menu</Drawer.Trigger>
+                <Drawer.Panel>Body</Drawer.Panel>
+            </Drawer.Root>,
+            container,
+        );
+        part(container, 'trigger').click();
+        expect(seen).toEqual([true]);
+    });
+
+    it('Close onClick runs before the close, and preventDefault() vetoes it', () => {
+        const state = signal({ open: true });
+        const seen: boolean[] = [];
+        const onClose = vi.fn();
+        let veto = true;
+        render(
+            <Drawer.Root model={[state, 'open']} onClose={onClose}>
+                <Drawer.Panel>
+                    <Drawer.Close onClick={(e: MouseEvent) => { seen.push(state.open); if (veto) e.preventDefault(); }}>Close</Drawer.Close>
+                </Drawer.Panel>
+            </Drawer.Root>,
+            container,
+        );
+        part(container, 'close').click();
+        expect(state.open).toBe(true);
+        expect(onClose).not.toHaveBeenCalled();
+        veto = false;
+        part(container, 'close').click();
+        expect(seen).toEqual([true, true]);
+        expect(state.open).toBe(false);
     });
 });

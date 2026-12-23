@@ -27,16 +27,18 @@
  * right before hydration. `createAutosize` measures the chrome the bounds
  * need and, on an engine without `field-sizing`, the height itself.
  */
-import { component, compound, defineInjectable, defineProvide, effect } from 'sigx';
+import { component, compound, defineInjectable, defineProvide, effect, watch } from 'sigx';
 import type { Define, ModelModifiers } from 'sigx';
 import { createControllableState, createInertState, type ControllableState } from '../../behaviors/controllable.js';
-import { createFormControl } from '../../behaviors/form-control.js';
+import { createFormControl, type FormControl } from '../../behaviors/form-control.js';
 import { onFormReset } from '../../behaviors/form-reset.js';
 import { createAutosize, type Autosize } from '../../behaviors/autosize.js';
 import { useTextControlBinding } from '../../behaviors/text-control-binding.js';
 import { timingModifiers } from '../../behaviors/model-modifiers.js';
 import { isFocusVisible } from '../../behaviors/focus-visible.js';
 import { dataAttr } from '../../contract/data-attrs.js';
+import { nativeTextAttrs } from '../../contract/native-text-attrs.js';
+import type { Autocapitalize, EnterKeyHint, NativeTextJsx } from '../../contract/native-text-attrs.js';
 import { htmlAttrs } from '../../contract/props.js';
 import type {
     TextControlHandle,
@@ -63,6 +65,8 @@ interface TextareaContext {
     defaultValue(): string;
     autocomplete(): string | undefined;
     maxlength(): number | undefined;
+    /** The native constraint and hint attributes, as JSX props for the textarea. */
+    nativeAttrs(): NativeTextJsx;
     rows(): number | undefined;
     /** The autosize bounds, or `undefined` when the box keeps its `rows`. */
     autosize(): AutosizeBounds | undefined;
@@ -74,6 +78,14 @@ interface TextareaContext {
     required(): boolean;
     readonly(): boolean;
     focusVisible: { value: boolean };
+    /**
+     * What the box shows: kept from the element on every keystroke and from
+     * every model write, so `data-placeholder` is right under `lazy` and
+     * `debounce` too, which hold the model back.
+     */
+    text: { value: string };
+    /** The Root's `reportValidity` — the Textarea part reports its element (#284). */
+    reportValidity: FormControl['reportValidity'];
 }
 
 function makeInert(): TextareaContext {
@@ -85,6 +97,7 @@ function makeInert(): TextareaContext {
         defaultValue: () => '',
         autocomplete: () => undefined,
         maxlength: () => undefined,
+        nativeAttrs: () => ({}),
         rows: () => undefined,
         autosize: () => undefined,
         controlId: () => 'zx-textarea-inert',
@@ -95,6 +108,8 @@ function makeInert(): TextareaContext {
         required: () => false,
         readonly: () => false,
         focusVisible: { value: false },
+        text: { value: '' },
+        reportValidity: () => {},
     };
 }
 
@@ -114,6 +129,19 @@ export type TextareaRootProps =
     /** Native autofill hint — `street-address`, `off`, … */
     & Define.Prop<'autocomplete', string, false>
     & Define.Prop<'maxlength', number, false>
+    & Define.Prop<'minlength', number, false>
+    /**
+     * How the value posts: `soft` (the default) as typed, `hard` with the
+     * visual line breaks inserted.
+     */
+    & Define.Prop<'wrap', 'soft' | 'hard', false>
+    /** What the virtual keyboard's Enter key says — `send` for a composer, … */
+    & Define.Prop<'enterkeyhint', EnterKeyHint, false>
+    /** Spell-check the value; renders `spellcheck="true"`/`"false"`. Unset leaves the browser's default. */
+    & Define.Prop<'spellcheck', boolean, false>
+    & Define.Prop<'autocapitalize', Autocapitalize, false>
+    /** Focus the textarea when the page loads (the native `autofocus`). */
+    & Define.Prop<'autofocus', boolean, false>
     & Define.Prop<'rows', number, false>
     /**
      * Grow with the content, never below this many lines (default 1 when
@@ -141,6 +169,8 @@ const TextareaRoot = component<TextareaRootProps>(({ props, slots, emit, signal 
     );
     const fc = createFormControl({ props: () => props, idBase: 'zx-textarea' });
     const focusVisible = signal({ value: false });
+    const text = signal({ value: state.value ?? '' });
+    watch(() => state.value, (v) => { text.value = v ?? ''; });
 
     const ctx: TextareaContext = {
         state,
@@ -150,6 +180,7 @@ const TextareaRoot = component<TextareaRootProps>(({ props, slots, emit, signal 
         defaultValue: () => props.defaultValue ?? '',
         autocomplete: () => props.autocomplete,
         maxlength: () => props.maxlength,
+        nativeAttrs: () => ({ ...nativeTextAttrs(props), wrap: props.wrap }),
         rows: () => props.rows,
         autosize: () => {
             if (props.minRows == null && props.maxRows == null) return undefined;
@@ -168,6 +199,8 @@ const TextareaRoot = component<TextareaRootProps>(({ props, slots, emit, signal 
         required: fc.required,
         readonly: fc.readonly,
         focusVisible,
+        text,
+        reportValidity: fc.reportValidity,
     };
     defineProvide(useTextareaContext, () => ctx);
 
@@ -178,6 +211,7 @@ const TextareaRoot = component<TextareaRootProps>(({ props, slots, emit, signal 
             data-part="root"
             {...fc.flags()}
             data-readonly={dataAttr(fc.readonly())}
+            data-placeholder={dataAttr(text.value === '')}
             {...fc.axisAttrs()}
             class={props.class}
         >
@@ -236,6 +270,12 @@ const TextareaTextarea = component<TextareaTextareaProps>(({ props, expose, onMo
     // keys first, and every text or caret change.
     const claim = useTextControlBinding()?.claim() ?? null;
     let el: HTMLTextAreaElement | null = null;
+    ctx.reportValidity({
+        element: () => el,
+        value: () => ctx.state.value,
+        focus: () => el?.focus(),
+        empty: () => ctx.text.value === '',
+    }, onUnmounted);
 
     // The app's onInput is attached at mount, not in the JSX: sigx appends
     // the model's own listener after every declared prop, so a JSX onInput
@@ -248,6 +288,7 @@ const TextareaTextarea = component<TextareaTextareaProps>(({ props, expose, onMo
     // under a timing modifier: `lazy` and `debounce` exist precisely to NOT
     // write on each input.
     const onInput = (e: Event): void => {
+        if (el) ctx.text.value = el.value;
         if (el && !ctx.modifiers() && ctx.state.value !== el.value) ctx.state.value = el.value;
         claim?.sync(true);
         props.onInput?.(e);
@@ -264,6 +305,7 @@ const TextareaTextarea = component<TextareaTextareaProps>(({ props, expose, onMo
         detachReset = onFormReset(() => el, () => {
             ctx.state.value = ctx.defaultValue();
             if (el) el.value = ctx.state.value;
+            ctx.text.value = ctx.state.value ?? '';
             autosize?.refresh();
         });
         effect(() => {
@@ -309,6 +351,7 @@ const TextareaTextarea = component<TextareaTextareaProps>(({ props, expose, onMo
                 form={ctx.form()}
                 autoComplete={ctx.autocomplete()}
                 maxLength={ctx.maxlength()}
+                {...ctx.nativeAttrs()}
                 rows={bounds ? bounds.min : ctx.rows()}
                 data-scope={SCOPE}
                 data-part="textarea"

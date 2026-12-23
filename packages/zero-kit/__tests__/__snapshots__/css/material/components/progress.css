@@ -1,7 +1,7 @@
 @layer zero.recipes {
     [data-scope="progress"][data-part="root"] {
         --progress-accent: var(--color-primary);
-        --progress-track-size: calc(var(--size-field) * 1.5);
+        --progress-track-size: 0.25rem;
     }
 
     [data-scope="progress"][data-part="root"] {
@@ -11,25 +11,40 @@
     }
 
     [data-scope="progress"][data-part="label"] {
-        font-family: var(--font-sans);
-        font-size: var(--text-sm);
-        font-weight: var(--weight-medium);
-        letter-spacing: var(--tracking-wide);
+        font-family: var(--font-label-large);
+        font-size: var(--text-label-large);
+        font-weight: var(--weight-label-large);
+        letter-spacing: var(--tracking-label-large);
     }
 
     [data-scope="progress"][data-part="track"] {
         position: relative;
         height: var(--progress-track-size);
         border-radius: 624rem;
-        background: var(--color-secondary-soft);
+        background: var(--color-surface-container-highest);
         overflow: hidden;
+    }
+
+    [data-scope="progress"][data-part="track"]::after {
+        content: "";
+        position: absolute;
+        inset-block: 0;
+        inset-inline-end: 0;
+        inline-size: var(--progress-track-size);
+        border-radius: 50%;
+        background: var(--progress-accent);
+    }
+
+    [data-scope="progress"][data-part="track"]:has([data-state="indeterminate"])::after {
+        content: none;
     }
 
     [data-scope="progress"][data-part="range"] {
         height: 100%;
         border-radius: 624rem;
         background: var(--progress-accent);
-        transition: width var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);
+        box-shadow: 0 0 0 var(--space-2xs) var(--tf-surface);
+        transition: width var(--duration-short2) var(--ease-standard), background var(--duration-short2) var(--ease-standard);
         --progress-sweep-dir: 1;
     }
 
@@ -48,7 +63,7 @@
 
     [data-scope="progress"][data-part="value-text"] {
         font-size: var(--text-xs);
-        color: var(--color-outline);
+        color: var(--color-surface-variant-content);
     }
 
     [data-scope="progress"][data-part="root"][data-color="primary"] {
@@ -83,28 +98,20 @@
         --progress-accent: var(--color-warning);
     }
 
-    [data-scope="progress"][data-part="root"][data-color="accent"] {
-        --progress-accent: var(--color-accent);
-    }
-
     [data-scope="progress"][data-part="root"][data-size="xs"] {
-        --progress-track-size: calc(var(--size-field) * 0.75);
+        --progress-track-size: 0.125rem;
     }
 
     [data-scope="progress"][data-part="root"][data-size="sm"] {
-        --progress-track-size: var(--size-field);
-    }
-
-    [data-scope="progress"][data-part="root"][data-size="md"] {
-        --progress-track-size: calc(var(--size-field) * 1.5);
+        --progress-track-size: 0.1875rem;
     }
 
     [data-scope="progress"][data-part="root"][data-size="lg"] {
-        --progress-track-size: calc(var(--size-field) * 2);
+        --progress-track-size: 0.5rem;
     }
 
     [data-scope="progress"][data-part="root"][data-size="xl"] {
-        --progress-track-size: calc(var(--size-field) * 3);
+        --progress-track-size: 0.75rem;
     }
 
     @media (prefers-reduced-motion: reduce) {

@@ -7,16 +7,32 @@ import { defineAnatomy } from '../../contract/anatomy.js';
 const TOAST_PLACEMENTS = ['top-start', 'top', 'top-end', 'bottom-start', 'bottom', 'bottom-end'] as const;
 
 export const toastAnatomy = defineAnatomy('toast', {
+    // `open` while the stack is expanded — hovered or holding focus, or
+    // always with `expand="always"`; `closed` while it rests. Styling only:
+    // the viewport is shown whenever there are toasts, in either state.
     viewport: {
         element: 'ol',
+        states: ['open', 'closed'],
         placements: TOAST_PLACEMENTS,
     },
     root: {
         element: 'li',
         parent: 'viewport',
         states: ['open', 'closed'],
+        // Present while the toast is being swiped away (#293), with the drag
+        // offset as `--swipe-x` / `--swipe-y` beside it.
+        flags: ['swiping'],
         placements: TOAST_PLACEMENTS,
         tokens: ['color', 'radius-box', 'text'],
+    },
+    // The work status of a promise toast (`ToastData.status`); rendered only
+    // while the toast has one. Decorative (`aria-hidden`) — the title says it.
+    indicator: {
+        element: 'span',
+        parent: 'root',
+        states: ['loading', 'complete', 'error'],
+        paint: true,
+        tokens: ['color'],
     },
     title: {
         element: 'div',
@@ -42,4 +58,13 @@ export const toastAnatomy = defineAnatomy('toast', {
         tokens: ['color', 'radius-selector'],
         asChild: true,
     },
+}, {
+    // On every root: its place in the stack and, measured, its own height and
+    // the summed heights of the newer toasts in front of it (#292).
+    runtimeProperties: [
+        '--toast-index',
+        '--toast-count',
+        '--toast-height',
+        '--toast-offset',
+    ],
 });

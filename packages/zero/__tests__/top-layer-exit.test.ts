@@ -1,13 +1,13 @@
 /**
  * createTopLayerExit (#17) — when the native close runs.
  *
- * happy-dom has neither `overlay` nor Web Animations, so the engines are
+ * happy-dom has no `overlay` and runs no animations, so the engines are
  * simulated: `CSS.supports` and `Element.getAnimations` are stubbed per test
  * and frames are driven by fake timers. The real-engine half (the fade
  * actually playing in Firefox/WebKit) is `e2e/top-layer-exit.spec.ts`.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createTopLayerExit } from '../src/behaviors/top-layer-exit.js';
+import { createAnimatedExit, createTopLayerExit } from '../src/behaviors/top-layer-exit.js';
 
 interface FakeAnimation {
     effect: { getComputedTiming(): { endTime: number } };
@@ -56,7 +56,10 @@ describe('createTopLayerExit', () => {
 
     it('hides at once when the engine has no Web Animations', () => {
         const hide = vi.fn();
-        createTopLayerExit().close(document.createElement('div'), hide);
+        const el = document.createElement('div');
+        // happy-dom implements getAnimations since 20.14; remove it here.
+        Object.defineProperty(el, 'getAnimations', { value: undefined });
+        createTopLayerExit().close(el, hide);
         expect(hide).toHaveBeenCalledTimes(1);
     });
 
@@ -136,6 +139,27 @@ describe('createTopLayerExit', () => {
         vi.advanceTimersByTime(16);
         anim.end();
         await flush();
+        expect(hide).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('createAnimatedExit (#276)', () => {
+    it('waits for the exit even where CSS overlay is supported — no top-layer short-circuit', async () => {
+        supportsOverlay = true;
+        const anim = fakeAnimation(150);
+        const hide = vi.fn();
+        createAnimatedExit().close(element([anim]), hide);
+        vi.advanceTimersByTime(16);
+        await flush();
+        expect(hide).not.toHaveBeenCalled();
+        anim.end();
+        await flush();
+        expect(hide).toHaveBeenCalledTimes(1);
+    });
+
+    it('immediate() skips the wait', () => {
+        const hide = vi.fn();
+        createAnimatedExit({ immediate: () => true }).close(element([fakeAnimation(150)]), hide);
         expect(hide).toHaveBeenCalledTimes(1);
     });
 });

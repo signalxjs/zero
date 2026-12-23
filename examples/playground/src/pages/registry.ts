@@ -12,6 +12,7 @@ import type { AnyComponentFactory } from 'sigx';
 import { buttonPage } from './button';
 import { togglePage } from './toggle';
 import { toggleGroupPage } from './toggle-group';
+import { chipPage } from './chip';
 import { swapPage } from './swap';
 import { fieldPage } from './field';
 import { formsPage } from './forms';
@@ -30,7 +31,9 @@ import { dialogPage } from './dialog';
 import { drawerPage } from './drawer';
 import { popoverPage } from './popover';
 import { tooltipPage } from './tooltip';
+import { hoverCardPage } from './hover-card';
 import { menuPage } from './menu';
+import { menubarPage } from './menubar';
 import { toastPage } from './toast';
 import { tabsPage } from './tabs';
 import { accordionPage } from './accordion';
@@ -53,6 +56,7 @@ import { chatPage } from './chat';
 import { virtualListPage } from './virtual-list';
 import { radialProgressPage } from './radial-progress';
 import { joinPage } from './join';
+import { hotkeysPage } from './hotkeys';
 import { navbarPage } from './navbar';
 import { navListPage } from './nav-list';
 import { appShellPage } from './app-shell';
@@ -102,8 +106,10 @@ export const pages: PageEntry[] = [
     buttonPage,
     togglePage,
     toggleGroupPage,
+    chipPage,
     swapPage,
     joinPage,
+    hotkeysPage,
     fieldPage,
     formsPage,
     inputPage,
@@ -121,7 +127,9 @@ export const pages: PageEntry[] = [
     drawerPage,
     popoverPage,
     tooltipPage,
+    hoverCardPage,
     menuPage,
+    menubarPage,
     toastPage,
     tabsPage,
     accordionPage,

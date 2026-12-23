@@ -14,7 +14,7 @@ import type { Orientation } from './data-attrs.js';
 // historical home so no import site changes.
 export { variantAttrs, RESERVED_AXES, VARIANT_AXES, MOD_ATTR_PREFIX } from './variant-attrs.js';
 export { htmlAttrs, RESERVED_DATA_ATTRS } from './html-attrs.js';
-export type { WithHtmlAttrs, HtmlAttrValue } from './html-attrs.js';
+export type { WithHtmlAttrs, HtmlAttrValue, ReservedByZero } from './html-attrs.js';
 
 /** Arbitrary extra classes appended to the part's root element. */
 export type WithClass = Define.Prop<'class', string, false>;
@@ -51,6 +51,22 @@ export type WithTextControlEvents =
     & Define.Prop<'onInput', (e: Event) => void, false>
     & Define.Prop<'onCompositionstart', (e: CompositionEvent) => void, false>
     & Define.Prop<'onCompositionend', (e: CompositionEvent) => void, false>
+    & Define.Prop<'onFocus', (e: FocusEvent) => void, false>
+    & Define.Prop<'onBlur', (e: FocusEvent) => void, false>;
+
+/**
+ * The interaction handlers of a part that acts like a button — Button.Root
+ * and the trigger parts (Tooltip, Dialog, Popover, Drawer, Menu, HoverCard,
+ * and the dialog/popover/drawer closers). sigx forwards no rest props, so a
+ * `<Tooltip.Trigger onClick={…}>` would otherwise be inert. Each part composes
+ * them with its own handlers (its own first, except a closer's `onClick`,
+ * which runs before the close so `preventDefault()` can veto it), skips them
+ * while the part is disabled, and passes them to an `asChild` element through
+ * the bag.
+ */
+export type WithInteractionHandlers =
+    & Define.Prop<'onClick', (e: MouseEvent) => void, false>
+    & Define.Prop<'onKeydown', (e: KeyboardEvent) => void, false>
     & Define.Prop<'onFocus', (e: FocusEvent) => void, false>
     & Define.Prop<'onBlur', (e: FocusEvent) => void, false>;
 
@@ -183,6 +199,24 @@ export type WithOrientation = Define.Prop<'orientation', Orientation, false>;
 export type WithAsChild = Define.Prop<'asChild', boolean, false>;
 
 /**
+ * Receive another zero part's asChild bag (`lend`, #452). The rule for apps:
+ * whatever renders the element gets the bag. A raw element gets it by
+ * spreading (`<button {...p}>`); a zero component gets it through `lend`,
+ * because sigx strips `ref` from component props and a spread would land
+ * on the component, not its element:
+ *
+ * ```tsx
+ * <Tooltip.Trigger asChild>
+ *     {(p) => <Button.Root lend={p} aria-label="Archive"><Icon name="archive" /></Button.Root>}
+ * </Tooltip.Trigger>
+ * ```
+ *
+ * The host keeps its own anatomy; the lent part contributes behaviour and
+ * ARIA only (`mergePartProps`). Only hosts that opt in take the prop.
+ */
+export type WithLend = Define.Prop<'lend', PartProps, false>;
+
+/**
  * Hide the part from sight while it keeps its accessible role — a label that
  * still names its control, a title that still names its dialog. Renders
  * `data-visually-hidden`, which `css/base.css` clips in `@layer
@@ -216,7 +250,7 @@ export interface PartProps {
     'aria-describedby'?: string;
     'aria-expanded'?: boolean | 'true' | 'false';
     'aria-disabled'?: boolean | 'true' | 'false';
-    'aria-checked'?: boolean | 'true' | 'false';
+    'aria-checked'?: boolean | 'true' | 'false' | 'mixed';
     'aria-haspopup'?: string;
     onClick?: (e: MouseEvent) => void;
     onKeydown?: (e: KeyboardEvent) => void;

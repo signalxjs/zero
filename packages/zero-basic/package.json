@@ -1,6 +1,6 @@
 {
     "name": "@sigx/zero-basic",
-    "version": "0.5.0",
+    "version": "0.17.0",
     "description": "Neutral starter design system for SignalX Zero — readable defaults so zero-primitives apps look sane on day one, and the reference input/output pair for the design-system generation skill.",
     "type": "module",
     "main": "./dist/index.js",
@@ -47,8 +47,8 @@
     ],
     "sideEffects": false,
     "scripts": {
-        "build": "tsgo -p tsconfig.json && node build.mjs",
-        "typecheck": "tsgo --noEmit"
+        "build": "tsc -p tsconfig.json && node build.mjs",
+        "typecheck": "tsc --noEmit"
     },
     "author": "Andreas Ekdahl",
     "license": "MIT",
@@ -68,7 +68,7 @@
         "@sigx/zero": "workspace:^",
         "@sigx/zero-ext-example": "workspace:*",
         "@sigx/zero-kit": "workspace:^",
-        "typescript": "^6.0.3"
+        "typescript": "^7.0.2"
     },
     "publishConfig": {
         "access": "public"

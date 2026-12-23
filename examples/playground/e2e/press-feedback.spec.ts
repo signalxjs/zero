@@ -236,7 +236,8 @@ test('menu: the trigger ripples; a real item press activates and closes', async 
 
 test('disclosure triggers ripple on their native summaries', async ({ page }) => {
     test.skip(media(test.info().project.name), 'covered by the media-specific tests');
-    await part(page, 'collapsible', 'trigger').click();
+    // The Collapsible page renders more than one since #437: name the demo.
+    await demoLabelled(page, 'collapsible', 'What is zero?')('trigger').click();
     const log = await logWith(page, 'anim:collapsible-ripple');
     expectSequence(log, ['collapsible/trigger:data-pressed:on', 'anim:collapsible-ripple']);
 });
@@ -286,7 +287,8 @@ test('reduced motion: the one-shot resolves instantly and the held tint remains'
     await expect(button).not.toHaveAttribute('data-press-animating', '');
     await expect(button).toHaveAttribute('data-pressed', '');
     const tint = await button.evaluate((el) => getComputedStyle(el, '::before').opacity);
-    expect(tint).toBe('0.12');
+    // M3's pressed state layer, --state-pressed (#414)
+    expect(tint).toBe('0.1');
     await page.mouse.up();
     // the animation still STARTED (0.01ms, not 0) — the lifecycle never strands
     expect(await readLog(page)).toContain('anim:btn-ripple');
@@ -360,4 +362,24 @@ test('design-system swap mid-ripple leaves no stale press state', async ({ page 
     await swap.click();
     await expect.poll(() => page.locator('[data-press-animating]').count()).toBe(0);
     await expect.poll(() => page.locator('[data-pressed]').count()).toBe(0);
+});
+
+test('a Dialog trigger lent to a Button: one press, the Button\'s (#495)', async ({ page }) => {
+    test.skip(media(test.info().project.name), 'covered by the media-specific tests');
+    // Press ownership (#452): the lent dialog trigger's bag carries no press
+    // handlers the Button would double up — the element's own part owns the
+    // feedback, so the log holds one button/root pair and no dialog/trigger.
+    const trigger = page.getByRole('button', { name: 'Edit profile', exact: true });
+    await trigger.scrollIntoViewIfNeeded();
+    await clearLog(page);
+    await trigger.click();
+    const popup = await controlledPopup(page, trigger, 'the Edit profile trigger');
+    await expect(popup).toHaveAttribute('data-state', 'open');
+    const log = await logWith(page, 'button/root:data-pressed:off');
+    // Let any straggling press write land before counting.
+    await page.waitForTimeout(300);
+    const pressed = (await readLog(page)).filter((e) => e.includes(':data-pressed:'));
+    expect(pressed).toEqual(['button/root:data-pressed:on', 'button/root:data-pressed:off']);
+    expect(log.filter((e) => e.startsWith('dialog/'))).toEqual([]);
+    expect((await readLog(page)).filter((e) => e.startsWith('dialog/'))).toEqual([]);
 });

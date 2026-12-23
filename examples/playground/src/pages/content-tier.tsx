@@ -7,6 +7,20 @@ import type { PageEntry } from './registry';
 
 // ── Card ──────────────────────────────────────────────────────────────────
 
+/**
+ * A self-contained cover image for the media demos (#302): an inline SVG, so
+ * the playground stays offline and every engine decodes the same pixels.
+ */
+const COVER = 'data:image/svg+xml,' + encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="160" viewBox="0 0 320 160">'
+    + '<defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1">'
+    + '<stop offset="0" stop-color="#f6c28b"/><stop offset="1" stop-color="#e9765b"/></linearGradient></defs>'
+    + '<rect width="320" height="160" fill="url(#s)"/>'
+    + '<circle cx="232" cy="92" r="30" fill="#fff4d6"/>'
+    + '<path d="M0 118 L70 78 L130 112 L200 70 L320 124 L320 160 L0 160 Z" fill="#3d3551"/>'
+    + '</svg>',
+);
+
 const CardDemos = component(() => () => (
     <>
         <p>
@@ -32,6 +46,62 @@ const CardDemos = component(() => () => (
             <Card.Root>
                 <Card.Body>Just a body — the smallest card there is.</Card.Body>
             </Card.Root>
+            {/*
+              * #275: the card is an <article>, its title the heading level
+              * the outline wants, its description more than one paragraph.
+              */}
+            <Card.Root asChild aria-labelledby="card-article-title">
+                {(p: PartProps) => (
+                    <article {...p}>
+                        <Card.Header>
+                            <Card.Title asChild id="card-article-title">
+                                {(t: PartProps) => <h4 {...t}>Release notes</h4>}
+                            </Card.Title>
+                            <Card.Description asChild>
+                                {(d: PartProps) => <div {...d}><p>Two fixes.</p><p>One new prop.</p></div>}
+                            </Card.Description>
+                        </Card.Header>
+                    </article>
+                )}
+            </Card.Root>
+        </DemoRow>
+        {/*
+          * #302: `media` is the full-bleed band. The bands pad themselves and
+          * media does not, so the image runs edge to edge and rounds the
+          * corners it shares with the card. `asChild` makes it the <figure>
+          * (with a caption) or the <img> itself.
+          */}
+        <p>Media — a full-bleed band, as a wrapper, a figure, or the image itself:</p>
+        <DemoRow gap="1rem" align="start">
+            <Card.Root class="demo-media-card">
+                <Card.Media>
+                    <img src={COVER} width="320" height="160" alt="A sunset over a mountain ridge" />
+                </Card.Media>
+                <Card.Header>
+                    <Card.Title>Ridge walk</Card.Title>
+                    <Card.Description>Media first, then the bands</Card.Description>
+                </Card.Header>
+                <Card.Body>The image runs to the card's edges; the text keeps its padding.</Card.Body>
+            </Card.Root>
+            <Card.Root class="demo-media-card">
+                <Card.Header>
+                    <Card.Title>Field notes</Card.Title>
+                </Card.Header>
+                <Card.Body>Media can close the card too.</Card.Body>
+                <Card.Media asChild>
+                    {(p: PartProps) => (
+                        <figure {...p}>
+                            <img src={COVER} width="320" height="160" alt="The same ridge, from the valley" />
+                        </figure>
+                    )}
+                </Card.Media>
+            </Card.Root>
+            <Card.Root class="demo-media-card">
+                <Card.Media asChild>
+                    {(p: PartProps) => <img {...p} src={COVER} width="320" height="160" alt="" />}
+                </Card.Media>
+                <Card.Body>A decorative cover: the image is the band, with an empty alt.</Card.Body>
+            </Card.Root>
         </DemoRow>
     </>
 ), { name: 'CardDemos' });
@@ -47,6 +117,7 @@ export const cardPage: PageEntry = {
 
 const AlertDemos = component(() => {
     const state = signal({ quota: true });
+    let bringBack: HTMLElement | null = null;
 
     return () => (
         <>
@@ -61,7 +132,11 @@ const AlertDemos = component(() => {
                 <code>hiddenIn: ['closed']</code> declares.
             </p>
             <DemoRow gap="1rem" align="stretch">
-                <Alert.Root model={() => state.quota} color={pickRole('warning')}>
+                <Alert.Root
+                    model={() => state.quota}
+                    color={pickRole('warning')}
+                    finalFocus={() => bringBack}
+                >
                     <Alert.Icon>⚠</Alert.Icon>
                     <Alert.Title>Approaching your quota</Alert.Title>
                     <Alert.Description>
@@ -73,7 +148,7 @@ const AlertDemos = component(() => {
             <p>
                 <small>
                     Quota alert open: <code>{String(state.quota)}</code>{' '}
-                    <button type="button" onClick={() => { state.quota = true; }}>
+                    <button type="button" ref={(el: HTMLElement | null) => { bringBack = el; }} onClick={() => { state.quota = true; }}>
                         Bring it back
                     </button>
                 </small>
@@ -84,13 +159,24 @@ const AlertDemos = component(() => {
                     <Alert.Title>Payment failed</Alert.Title>
                     <Alert.Description>The card was declined.</Alert.Description>
                 </Alert.Root>
-                <Alert.Root color={pickRole('success')}>
+                {/*
+                  * A confirmation waits its turn: `live="polite"` renders
+                  * role="status" rather than interrupting (#274).
+                  */}
+                <Alert.Root color={pickRole('success')} live="polite">
                     <Alert.Icon>✓</Alert.Icon>
                     <Alert.Title>Deploy complete</Alert.Title>
                     <Alert.Description>Live in every region.</Alert.Description>
                     <Alert.Close>×</Alert.Close>
                 </Alert.Root>
             </DemoRow>
+            <p>
+                The root is named by its Title and described by its
+                Description. Closing an alert that holds focus hands focus to{' '}
+                <code>finalFocus()</code> — the quota alert's is its "Bring it
+                back" button — else to the nearest focusable element before
+                it, instead of dropping it on the page.
+            </p>
         </>
     );
 }, { name: 'AlertDemos' });
@@ -201,6 +287,33 @@ const DividerDemos = component(() => () => (
             <Divider orientation="vertical" color={pickRole('primary')} />
             <span>right</span>
         </DemoRow>
+        <p>
+            A captioned break (#298): a separator's children are presentational,
+            so <code>Divider.Label</code> becomes the root's name through{' '}
+            <code>aria-labelledby</code> rather than text nobody reads. It is
+            centred unless <code>placement</code> names a logical edge, so RTL
+            mirrors it. <code>decorative</code> is the purely visual rule:{' '}
+            <code>role="none"</code>, no orientation, no name.
+        </p>
+        <div style="max-width: 28rem; display: flex; flex-direction: column; gap: 1rem">
+            <Divider.Root>
+                <Divider.Label>or continue with</Divider.Label>
+            </Divider.Root>
+            <Divider.Root color={pickRole('primary')}>
+                <Divider.Label placement="start">Billing</Divider.Label>
+            </Divider.Root>
+            <Divider.Root>
+                <Divider.Label placement="end">End of results</Divider.Label>
+            </Divider.Root>
+            <Divider decorative />
+        </div>
+        <div style="display: flex; gap: 0.75rem; align-items: center; block-size: 6rem">
+            <span>sign in</span>
+            <Divider.Root orientation="vertical">
+                <Divider.Label>or</Divider.Label>
+            </Divider.Root>
+            <span>sign up</span>
+        </div>
     </>
 ), { name: 'DividerDemos' });
 

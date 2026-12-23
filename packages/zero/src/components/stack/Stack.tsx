@@ -7,6 +7,7 @@
  *         <span>Title</span>
  *         <Stack.Item grow>…</Stack.Item>
  *     </Row>
+ *     <Row grow>…fills the height the Col has left…</Row>
  * </Col>
  * ```
  *
@@ -50,7 +51,15 @@ export type StackRootProps =
     & Define.Prop<'align', LayoutProp<'align'>, false>
     & Define.Prop<'justify', LayoutProp<'justify'>, false>
     & Define.Prop<'wrap', LayoutProp<'wrap'>, false>
-    & Define.Slot<'default'>;
+    /**
+     * Take the leftover room in the stack this one sits in (#459). A boolean
+     * for `Stack.Item`'s reason; `false` renders no attribute. It is the way
+     * to make a nested Row or Col fill what its parent has left — a growing
+     * `Stack.Item` wrapper cannot pass its height on to the stack inside it.
+     */
+    & Define.Prop<'grow', boolean, false>
+    & WithAsChild
+    & Define.Slot<'default', PartProps>;
 
 /**
  * One root factory, three exported spellings.
@@ -63,13 +72,13 @@ export type StackRootProps =
 function makeStackRoot(fallbackOrientation: Orientation, name: string) {
     return component<StackRootProps>(({ props, slots }) => {
         const orientation = (): Orientation => props.orientation ?? fallbackOrientation;
-        return () => (
-            <div
-                {...htmlAttrs(props)}
-                data-scope={SCOPE}
-                data-part="root"
-                data-orientation={orientation()}
-                {...layoutAttrs({
+        return () => {
+            const bag: PartProps = {
+                ...htmlAttrs(props),
+                'data-scope': SCOPE,
+                'data-part': 'root',
+                'data-orientation': orientation(),
+                ...layoutAttrs({
                     'gap': props.gap,
                     'gap-x': props.gapX,
                     'gap-y': props.gapY,
@@ -79,12 +88,16 @@ function makeStackRoot(fallbackOrientation: Orientation, name: string) {
                     'align': props.align,
                     'justify': props.justify,
                     'wrap': props.wrap,
-                }, stackAnatomy.parts.root.layout)}
-                class={props.class}
-            >
-                {slots.default?.()}
-            </div>
-        );
+                    'grow': props.grow ? '1' : undefined,
+                }, stackAnatomy.parts.root.layout),
+            };
+            if (props.asChild) return renderAsChild(slots.default, bag);
+            return (
+                <div class={props.class} {...bag}>
+                    {slots.default?.(bag)}
+                </div>
+            );
+        };
     }, { name });
 }
 

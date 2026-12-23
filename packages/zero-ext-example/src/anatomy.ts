@@ -22,10 +22,20 @@ export const stepperAnatomy = defineAnatomy('ext-stepper', {
         states: ['active', 'complete', 'inactive'],
         flags: ['disabled', 'focus-visible'],
         tokens: ['color', 'radius-selector', 'text'],
+        // A fact of the stepper's own domain, not the shared vocabulary
+        // (#457): an optional step renders `data-x-optional=""`, keyed
+        // `x-optional` in selectors and recipe `states`. It carries no
+        // accessibility meaning, so the item says it in text as well.
+        domainFlags: ['optional'],
         asChild: true,
     },
 }, {
     // What the API binds (#451): the manifest says so, and mergeManifests
     // holds the companions to the naming rule.
     models: [{ concept: 'step', type: 'string' }],
+    // What the runtime writes inline (#456): the root publishes its item
+    // count, under the scope's own prefix, which mergeManifests enforces.
+    // A recipe may then read it bare; it is web-only, so the pack reads it
+    // in `targets.web` alone.
+    runtimeProperties: ['--ext-stepper-count'],
 });

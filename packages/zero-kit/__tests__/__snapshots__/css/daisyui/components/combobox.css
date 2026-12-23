@@ -14,11 +14,12 @@
         flex-wrap: wrap;
         min-width: 13rem;
         box-sizing: border-box;
-        height: calc(var(--size-field) * 12);
+        height: auto;
         background: var(--color-base-100);
         border: var(--border) solid var(--color-base-300);
         border-radius: var(--radius-field);
         box-shadow: var(--shadow-xs);
+        min-height: calc(var(--size-field) * 12);
         transition: border-color var(--duration-fast) var(--ease-standard);
     }
 
@@ -80,6 +81,11 @@
         line-height: var(--leading-none);
     }
 
+    [data-scope="combobox"][data-part="tag"][data-focus-visible] {
+        outline: 2px solid var(--color-base-content);
+        outline-offset: 2px;
+    }
+
     [data-scope="combobox"][data-part="tag-label"] {
         white-space: nowrap;
     }
@@ -134,6 +140,23 @@
         cursor: not-allowed;
     }
 
+    [data-scope="combobox"][data-part="clear-trigger"] {
+        appearance: none;
+        border: none;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        opacity: 0.6;
+        padding: 0 var(--space-xs);
+        line-height: var(--leading-none);
+        cursor: pointer;
+        transition: opacity var(--duration-fast) var(--ease-standard);
+    }
+
+    [data-scope="combobox"][data-part="clear-trigger"]:hover:not([data-disabled]) {
+        opacity: 1;
+    }
+
     [data-scope="combobox"][data-part="popup"] {
         opacity: 0;
         transform: translateY(-4px);
@@ -144,7 +167,10 @@
         border-radius: var(--radius-box);
         box-shadow: var(--shadow-lg);
         padding: var(--space-md);
-        min-width: 13rem;
+        min-width: var(--anchor-width, 13rem);
+        box-sizing: border-box;
+        max-height: min(20rem, var(--available-height, 20rem));
+        overflow-y: auto;
     }
 
     [data-scope="combobox"][data-part="popup"][data-state="open"] {
@@ -201,6 +227,19 @@
         font-size: var(--text-sm);
         text-align: center;
         opacity: 0.6;
+    }
+
+    [data-scope="combobox"][data-part="loading"] {
+        padding: var(--space-lg);
+        font-size: var(--text-sm);
+        text-align: center;
+        opacity: 0.6;
+    }
+
+    [data-scope="combobox"][data-part="separator"] {
+        height: var(--border);
+        margin: var(--space-sm) var(--space-md);
+        background: var(--color-base-300);
     }
 
     [data-scope="combobox"][data-part="root"][data-color="primary"] {

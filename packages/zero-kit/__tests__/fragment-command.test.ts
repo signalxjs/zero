@@ -79,6 +79,25 @@ describe('checkFragment', () => {
         });
     });
 
+    it('passes a fragment whose part declares a domain flag, and a pack that keys it (#457)', () => {
+        const row = defineAnatomy('acme-stepper', {
+            'root': { element: 'div' },
+            'item': { element: 'button', parent: 'root', states: ['active', 'inactive'], domainFlags: ['optional'] },
+        });
+        const keyed: RecipeInput = {
+            ...recipe,
+            parts: {
+                ...recipe.parts,
+                item: { ...recipe.parts.item, states: { ...recipe.parts.item!.states, 'x-optional': { borderStyle: 'dashed' } } },
+            },
+        };
+        const result = checkFragment(input({
+            module: { fragment: fragment({ components: [row.toJSON()] as ManifestComponent[] }), recipes: [keyed] },
+        }));
+        expect(result.findings).toEqual([]);
+        expect((result.json as { components: ManifestComponent[] }).components[0]!.parts[1]!.domainFlags).toEqual(['optional']);
+    });
+
     it('catches a version literal that has fallen behind the kit', () => {
         // The literal is hand-written on purpose — importing FRAGMENT_VERSION
         // would drag the kit into the data entry's runtime graph. This check
@@ -273,6 +292,43 @@ describe('checkFragment', () => {
         expect(warnings(result).join('\n')).toMatch(/not lynx-clean/);
     });
 
+    it("reports a runtime property outside the scope's prefix, from the merge (#456)", () => {
+        const misprefixed = defineAnatomy('acme-stepper', {
+            'root': { element: 'div' },
+            'item': { element: 'button', parent: 'root', states: ['active', 'inactive'] },
+        }, { runtimeProperties: ['--stepper-count'] });
+        const result = checkFragment(input({
+            module: { fragment: fragment({ components: [misprefixed.toJSON()] as ManifestComponent[] }), recipes: [recipe] },
+        }));
+        expect(errors(result).join('\n')).toMatch(/"--stepper-count" does not start with "--acme-stepper-"/);
+    });
+
+    it("warns that a pack reading its own declared runtime property in a shared section is not lynx-clean (#456)", () => {
+        const counted = defineAnatomy('acme-stepper', {
+            'root': { element: 'div' },
+            'item': { element: 'button', parent: 'root', states: ['active', 'inactive'] },
+        }, { runtimeProperties: ['--acme-stepper-count'] });
+        const grid: RecipeInput = {
+            ...recipe,
+            parts: { ...recipe.parts, root: { base: { display: 'grid', gridTemplateColumns: 'repeat(var(--acme-stepper-count), 1fr)' } } },
+        };
+        const result = checkFragment(input({
+            module: { fragment: fragment({ components: [counted.toJSON()] as ManifestComponent[] }), recipes: [grid] },
+        }));
+        expect(errors(result)).toEqual([]);
+        expect(warnings(result).join('\n')).toMatch(/not lynx-clean/);
+        // Under targets.web it reads bare and costs adopters nothing.
+        const webOnly: RecipeInput = {
+            ...recipe,
+            targets: { web: { parts: { root: { base: { display: 'grid', gridTemplateColumns: 'repeat(var(--acme-stepper-count), 1fr)' } } } } },
+        };
+        const clean = checkFragment(input({
+            module: { fragment: fragment({ components: [counted.toJSON()] as ManifestComponent[] }), recipes: [webOnly] },
+        }));
+        expect(errors(clean)).toEqual([]);
+        expect(warnings(clean).join('\n')).not.toMatch(/not lynx-clean/);
+    });
+
     it('lets a pack read the standard token vocabulary bare on the lynx probe (#158)', () => {
         // Every design system defines --space-*, --font-*, … — so a recipe in
         // the recommended grammar reads them without a fallback. The probe
@@ -314,6 +370,76 @@ describe('checkFragment', () => {
         };
         const result = checkFragment(input({ module: { fragment: fragment(), recipes: [extra] } }));
         expect(errors(result)).toEqual([]);
+    });
+
+    it('fits a breakpoint at key away rather than failing the probe on it (#225)', () => {
+        // An adopter that declares `md` compiles this whole; one with no ramp
+        // gets the condition dropped by the fit. The probe declares an empty
+        // ramp, so it must take the second path, not throw "unknown condition".
+        const responsive: RecipeInput = {
+            component: 'acme-stepper',
+            parts: {
+                root: {
+                    base: { display: 'flex' },
+                    at: {
+                        'below-md': { base: { display: 'none' } },
+                        md: { base: { display: 'grid' } },
+                    },
+                },
+                item: { base: { color: 'var(--color-base-content)' }, states: { active: {}, inactive: {} } },
+            },
+        };
+        const result = checkFragment(input({ module: { fragment: fragment(), recipes: [responsive] } }));
+        expect(errors(result)).toEqual([]);
+        expect(warnings(result).join('\n')).not.toMatch(/compiles to nothing/);
+    });
+
+    it('fits a breakpoint at key inside composes away too (#225)', () => {
+        const composing: RecipeInput = {
+            component: 'acme-stepper',
+            parts: {
+                root: { base: { display: 'flex' } },
+                item: { base: { color: 'var(--color-base-content)' }, states: { active: {}, inactive: {} } },
+            },
+            composes: {
+                button: {
+                    within: 'root',
+                    parts: { root: { base: { flex: '1' }, at: { 'below-md': { base: { flex: 'none' } } } } },
+                },
+            },
+        };
+        const result = checkFragment(input({ module: { fragment: fragment(), recipes: [composing] } }));
+        expect(errors(result)).toEqual([]);
+    });
+
+    it('keeps a raw @media prelude through the probe fit (#225)', () => {
+        // The prelude hard-codes its width, so it needs no ramp and survives —
+        // a recipe whose only styles sit under it still paints.
+        const raw: RecipeInput = {
+            component: 'acme-stepper',
+            parts: {
+                root: { at: { '@media (width < 48rem)': { base: { display: 'none' } } } },
+                item: { states: { active: {}, inactive: {} } },
+            },
+        };
+        const result = checkFragment(input({ module: { fragment: fragment(), recipes: [raw] } }));
+        expect(errors(result)).toEqual([]);
+        expect(warnings(result).join('\n')).not.toMatch(/compiles to nothing/);
+    });
+
+    it('warns, not errors, when a scope styles only under a breakpoint (#225)', () => {
+        // Under no ramp the phone regime is all there is to drop, so the scope
+        // renders as nothing — which is what an adopter with no ramp gets.
+        const phoneOnly: RecipeInput = {
+            component: 'acme-stepper',
+            parts: {
+                root: { at: { 'below-md': { base: { display: 'none' } } } },
+                item: { states: { active: {}, inactive: {} } },
+            },
+        };
+        const result = checkFragment(input({ module: { fragment: fragment(), recipes: [phoneOnly] } }));
+        expect(errors(result)).toEqual([]);
+        expect(warnings(result).join('\n')).toMatch(/compiles to nothing/);
     });
 });
 

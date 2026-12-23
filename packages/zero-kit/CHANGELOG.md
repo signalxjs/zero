@@ -2,8 +2,640 @@
 
 ## [Unreleased]
 
+### Added
+
+- **`layoutRecipes` emits `app-shell` (#459, #542).** `LAYOUT_SCOPES`
+  grows by `'app-shell'`, so every design system spreading
+  `layoutRecipes(tokens)` and `layoutScopes` gets the frame's recipe and
+  its axis waiver: a flex-column root at `block-size: 100dvh;
+  max-block-size: 100%` that clips with `overflow: clip`, body and main that
+  grow and may shrink below their content, and a `flow-root` region that is
+  the only scroll box (`overflow: auto; overscroll-behavior: contain`).
+  Geometry only, in flex longhands; it compiles for lynx with nothing
+  dropped. `RESERVED_PROPS_BY_SCOPE` gains the `app-shell` entry.
+
+- **`RUNTIME_PROPERTIES` gains Table's and Textarea's names (#538).**
+  `--table-column-width`, `--table-cell-align`, `--textarea-min-rows` and
+  `--textarea-max-rows`, now declared by zero's anatomies. A recipe may read
+  them bare, and the lynx target refuses them outside `targets.web` — a
+  behavior change for a lynx-building skin that read `--table-cell-align`
+  in a shared section (it was a recipe-local property before): move the
+  default and the reads into `targets.web`, as zero-basic and zero-daisyui
+  now do.
+
+- **Axis rules anchor on a part that mirrors its carrier (#514).** A part
+  declaring `mirrorsAxes` (zero's overlay popups, whose carrier is the
+  trigger) renders the carrier's whole axis surface, so it is an axis
+  anchor of its own. New `axisAnchor(component, part)`: the carrier or the
+  nearest mirroring part up the declared tree. The web compiler emits a
+  rule for such a part flat on its own attribute and, for a part inside
+  it, in `@scope ([part][attr]) to ([part])`; variants, modifiers,
+  compounds and the default twin all follow. The dead-rule validator
+  counts those rules as alive, `carriersOf` stops at the part, and the
+  contrast cells root their chains there (a dialog's title is measured
+  inside `dialog.popup`, with the axes on the popup) and probe the part
+  itself with the axes on it. `mergeManifests` and `manifest.schema.json`
+  accept `part.mirrorsAxes`: presence-only, never the carrier, never with
+  `parent`, `pseudo`, `absorbable` or `carries`.
+
+- **The `scrolled` flag and the tabs content geometry (#530).**
+  `FLAG_VOCABULARY` gains `scrolled`, mirroring zero, so a fragment may
+  declare it. `RUNTIME_PROPERTIES` gains
+  `--tabs-indicator-content-inset-inline-start` and
+  `--tabs-indicator-content-inline-size`, and the reserved props of the
+  `navbar` scope gain `scrollContainer`.
+
+- **`RUNTIME_PROPERTIES` is parity-checked against zero's anatomies
+  (#537).** The list must equal `BEHAVIOR_RUNTIME_PROPERTIES` plus every
+  name zero's anatomies declare as `runtimeProperties`, with no name twice,
+  and the behavior list must carry every position and arrow property. The
+  values are unchanged.
+
+- **Domain flags for ecosystem fragments (#457).** A fragment part may
+  declare `domainFlags: ['unread']`, rendered as `data-x-unread=""` and
+  keyed `x-unread` everywhere after the anatomy. `mergeManifests` validates
+  the declaration: a non-empty array without duplicates, kebab names, none a
+  shared flag, a governed state, a state synonym (with the member as the
+  hint) or an interaction state, not on a pseudo or an absorbable part, and
+  `selectors['x-<name>'] === '[data-x-<name>]'` for each. New exports
+  `DOMAIN_FLAG_PREFIX`, `domainFlagKey` (parity-tested against
+  `@sigx/zero`) and `partFlagKeys(part)`, which every flag consumer now
+  reads: recipe validation (`states: { 'x-unread': … }` compiles to
+  `[data-x-unread]`), the lynx target (`.zx-f-x-unread`, and
+  `&[data-x-unread]` translates), coverage in the report and score, and
+  the contrast cells. `manifest.schema.json` accepts `part.domainFlags` and
+  requires `attributeSpec.domainFlagPrefix` (`"data-x-"`);
+  `fragment.schema.json` takes the key through the part definition.
+  `FRAGMENT_VERSION` stays 1, so, as with `carries`, `absorbable`, `models`
+  and `runtimeProperties`, an older kit rejects a fragment that declares
+  `domainFlags` through the schema rather than by name.
+
+- **Runtime properties for notches and gaps (#468, part of #413).**
+  `RUNTIME_PROPERTIES` gains `--input-label-inline-size` (on Input's
+  optional `outline`), `--slider-fraction` and `--slider-start-fraction` —
+  the names Input's and Slider's anatomies now declare — so a recipe
+  reading them validates without a declaration. The
+  design-system skill says to notch a floating label's outline through
+  Input's `outline`/`notch` parts, and to cut a slider handle's gap from
+  the published geometry, never to paint the surface behind the control.
+
+- **`system.custom`, design-system-level custom token values (#424, part
+  of #413).** A token declared in `tokens.custom` can take its value once
+  in `system.custom`. It is emitted under `:root` (on lynx, resolved into
+  every theme block), and a theme overrides it in its own `custom`, which
+  wins. A theme no longer has to restate a token that has a `system.custom`
+  value; a token with a value at neither tier is still an error. A typed
+  token's `@property` `initial-value` is the resolved light value, whichever
+  tier set it, and contrast pairs, `var()` resolution and cycle detection
+  read it too. `zero:validate` refuses a `system.custom` key `tokens.custom`
+  never declared, a value that is not a string or number or that breaks out
+  of its declaration, and a `custom` inside `systemDark` or a theme's
+  `system`. The tokens schema accepts `system.custom`. zero-material sets
+  its M3 state-layer opacities there instead of in each of its six themes;
+  its compiled CSS is unchanged.
+
+- **Ecosystem fragments declare `runtimeProperties` (#456).** A fragment's
+  component may list the CSS custom properties its runtime writes inline
+  (`defineAnatomy`'s new option), and a recipe then reads them bare, like
+  zero's own `RUNTIME_PROPERTIES`. They are web-only: the lynx target refuses
+  them outside `targets.web`, so a discovered pack reading one in a shared
+  section is degraded to web-only on lynx (`lynx.webOnly`) like any other.
+  `mergeManifests` hard-errors, naming the fragment, scope and property, on a
+  list that is empty or repeats a name; a name that is not `--` plus
+  kebab-case; one that does not start with `--<scope>-`; one under the token
+  grammar (`--color-*`, a scale category's prefix, `--border`,
+  `--disabled-opacity`); one of the kit's runtime or medium properties; and
+  one the base manifest or an earlier fragment already declares. The
+  manifest schema's component (and so the fragment schema's) accepts the
+  key. `FRAGMENT_VERSION` stays 1, since the change is additive, but **an
+  older kit's schema rejects a fragment carrying the key**.
+- **`runtimePropertiesOf(manifest)`, `BEHAVIOR_RUNTIME_PROPERTIES` and
+  `runtimePropertyMatcher` (#456).** `runtimePropertiesOf` is
+  `RUNTIME_PROPERTIES` plus every component's declared names: validation,
+  the lynx compile and the contrast audit all read it now.
+  `BEHAVIOR_RUNTIME_PROPERTIES` is the part of `RUNTIME_PROPERTIES` no scope
+  owns (the press trio, the swipe pair, the position and arrow properties);
+  `RUNTIME_PROPERTIES` keeps its members, reordered to start with it.
+  `runtimePropertyMatcher(names)` builds the lynx guard over a set;
+  `runtimePropertyIn(text, match?)`, `compileLynxTokensCss` and
+  `compileLynxRecipeCss` take one as a trailing optional parameter.
+  `tokenVocabulary(tokens, runtime?)` takes the runtime set, and
+  `ThemeEnv.runtime` carries it into the contrast cascade; both default to
+  `RUNTIME_PROPERTIES`.
+
+- **A recipe may read another recipe's published hook (#551).** A
+  `var()` reference with a fallback to a component token that another
+  recipe both declares in `tokens` and publishes in `hooks.properties` no
+  longer warns as undeclared. This is how a group scope hands context to a
+  separate item scope inside it: `chip-group` publishes its `color` as
+  `--chip-group-*`, and a chip falls back to it, so a chip outside any
+  group still renders. A reference without a fallback is still an error,
+  and a token another recipe declares without publishing it stays private.
+- **`RoleDecl.axis` (#425, part of #413).** A role can now say whether it
+  is a value of the `color` axis. Left out, membership is inferred as
+  before: a role with `content: false` or `soft: false` is a fill, every
+  other role an axis value. `isFillRole` (and so `axisRoles`, the
+  `axis-value-coverage/unused` exemption and the score's vocabulary
+  denominator) reads the declared field first, so a fill can keep its ink
+  and a soft tint, and an action role can drop its tint and stay on the
+  axis. The tokens, DS-manifest and lynx-manifest schemas accept the key.
+  `axis: true` with `content: false` is a validation error, because an axis
+  value needs the `-content` ink a control paints its label with.
+- **`<role>-soft-content`, the soft tint's own ink (#421, part of #413).**
+  Every role that emits `-soft` now also emits `--color-<role>-soft-content`.
+  A theme may set it, and it defaults to `var(--color-<role>)`, so a theme
+  that never sets it paints what it painted before. The validator measures
+  it against the tint in every theme, as it does `<role>`/`<role>-content`
+  (below 3:1 an error, below 4.5:1 a warning, with a `suggest`). The default
+  is measured too. The report's per-theme contrast table includes the pair,
+  the lynx target bakes it, `fitRecipesToVocabulary` falls a missing one
+  back to `base-content`, and the manifest's colour convention gains
+  `softContentSuffix`. `derivePalette` emits the token only for a role
+  that does not reach `floors.content` on its own tint.
+
 ### Changed
 
+- **Axis names starting `x-` are refused (#457).** `tokens.axes`,
+  `tokens.scopes.*.axes` and an api `as:` rename in the `x-` prefix would
+  render inside the `data-x-` domain-flag namespace, which zero's runtime
+  refuses.
+
+- **The static contrast matrix answers `:has()` from the probe chain (#469,
+  part of #413).** A probe is a closed world: below a node there is exactly
+  the declared chain, which is also all the browser probe renders. So
+  `:has()` on a chain node now reads the chain's own nodes, and a relative
+  selector that no chain node satisfies is `no`, where it was `unknown`
+  and left the cell `unsupported-selector`. A sibling step inside the argument is `no`, since
+  every node below the root is an only child, and a leading `+`/`~` on the
+  chain root stays unknown. `:has()` now takes its most specific argument's
+  specificity, as the browser does. zero-material's five floating-label
+  cells (`field.label`, `select.value`) are now measured, and every skin
+  measures 100% of its cells apart from daisyui's and heroui's paint.
+
+- **The layout Box inks a coloured surface with `-soft-content` (#421).**
+  `--box-ink` was the role itself, which only reads while the tint stays a
+  light wash of the role. A design system whose roles already read on their
+  tints renders unchanged. One whose soft fill inverts, like Material's
+  containers in the high-contrast schemes, sets the ink.
+- **A theme whose role does not read on its own tint now fails validation
+  (#421).** The pair was never measured before, so a theme that validated
+  clean may now report `contrast <role>-soft vs <role>-soft-content`. Set
+  `<role>-soft-content` to the suggested value.
+
+- **`typography.roles`: composite type roles (#423, part of #413).**
+  `system.typography.roles` declares a role whole — name →
+  `{ size, leading, weight, tracking, font? }` — and each field folds into
+  its ramp under the role's name, so `title-medium` emits
+  `--text-title-medium`, `--leading-title-medium`, `--weight-title-medium`,
+  `--tracking-title-medium` and, with a family, `--font-title-medium`: the
+  same properties the parallel-keys spelling produced. The validator requires
+  the four core fields, holds each to its category's grammar (`leading` stays
+  unitless), rejects a role name that is also a key of a ramp it folds into,
+  and lets a theme or `systemDark` restate fields of declared roles only.
+  The DS and lynx manifests gain `tokens.typeRoles` (role → the property
+  each field binds; `{}` when none), and recipe validation warns when one
+  declaration block reads two roles' tokens. `tokens.schema.json` gains
+  `typography.roles`; `withTypeRoles`, `typeRoleProperties`,
+  `TYPE_ROLE_FIELDS` and the `TypeRoleDecl` type are exported. A kit older
+  than this rejects a manifest carrying `typeRoles` against its schema.
+
+- **`documentCss`, an opt-in document baseline (#455).** On
+  `@sigx/zero-kit/define` (and the barrel): `documentCss(tokens, options?)`
+  returns `html, body { margin: 0; block-size: 100% }` and a `body` on
+  `var(--color-<ground>)` in `var(--color-base-content)`, set in
+  `var(--font-<font>)` only when the design system declares that font.
+  Options: `ground` (`base-100` default, `base-200`, `base-300`; anything
+  else throws), `font` (default `sans`), `fullHeight` (default `true`). A
+  design system adds it to its `css`, which compiles inside
+  `@layer zero.recipes`, so unlayered app CSS still wins. Zero's own CSS
+  stays free of visual design; `create-zero-ds` scaffolds now include it.
+
+### Changed
+
+- **The stack recipe grows its root, and floors whatever grows (part of
+  #459).** `layoutRecipes()`'s stack root declares `--l-grow: 0` with its
+  other defaults and consumes it as `flex-grow`, and
+  `[data-l-grow="1"]` on the root sets `flex-basis: 0` and
+  `min-block-size: 0`. The item's grow rule gains the same
+  `min-block-size: 0`. Behaviour note for a design system that patches the
+  stack recipe: a growing item in a column can now shrink below its
+  content's height, which is what lets a region inside it scroll; the floor
+  never applies to a part that does not grow. `grow` joins the stack's
+  reserved props, so an api axis can no longer take that name.
+
+- **`Stack.Item grow` grows from a zero basis (#454).** `layoutRecipes()`'s
+  stack item rule gives `[data-l-grow="1"]` `flex-basis: 0` beside
+  `flex-grow: 1`, like Tailwind's `flex-1`. A grow item that held long
+  truncated (nowrap) text used to start from the whole text's width,
+  overflow its row, and squeeze its fixed siblings: a timestamp beside a
+  subject wrapped. It now takes only the room its siblings leave.
+  Behaviour change: several `grow` siblings split the free space equally
+  instead of in proportion to their content, and a grow item in a column
+  stack with no definite height grows from 0 rather than from its content
+  height. Written as the `flex-basis` longhand, so the lynx target passes
+  it through unchanged. Every design system's compiled `stack` CSS gains
+  the rule.
+
+- **`system.structural` maps the structural roles onto a design system's own
+  keys (#422).** The recommended `radius` (`selector`/`field`/`box`) and
+  `text` (`xs`…`3xl`) keys are the names zero reads by — the anatomy's
+  `radius-*` token hints, the structural fallbacks, the layout Box — and a
+  design system that names its scale its own way now maps them instead of
+  declaring aliases: `structural: { radius: { box: 'medium' } }`. An
+  unmapped role resolves to its own name, so nothing changes for a design
+  system without a map. A mapped role is emitted as `--radius-box:
+  var(--radius-medium)` (restated by every theme block that re-emits the
+  key; inlined to a literal on lynx), the layout Box reads the resolved
+  token, and the DS manifest (and the lynx one) gains
+  `tokens.structural`: every recommended structural token → the token that
+  plays it. `sigx zero:validate` refuses a mapping onto an undeclared key, a
+  role both mapped and declared by its own name, an unknown category or
+  role, and a remap in `systemDark` or a theme. New exports:
+  `STRUCTURAL_ROLES`, `StructuralMap`, `StructuralCategory`,
+  `resolveStructural`, `structuralToken`, `structuralTokenMap`.
+
+- **The disclosure guidance knows the optional indicator (#437).** With
+  collapsible and accordion now declaring an optional `indicator`, the
+  design-system skill and the `state-legibility/disclosure` notes say to
+  style it and still keep the trigger legible on its own, since a trigger
+  the app renders without one has nothing else. The rule's behaviour is
+  unchanged; its finding on those scopes now names the indicator as the
+  other place the signal may live.
+
+## [0.17.0] - 2026-09-29
+
+### Added
+
+- **`native` is a reserved Collapsible root prop (#453).**
+  `RESERVED_PROPS_BY_SCOPE.collapsible` gains `native`, the new
+  `Collapsible.Root` prop that picks the non-native mode, so a design
+  system's api cannot name an axis prop after it.
+
+## [0.16.0] - 2026-09-28
+
+### Added
+
+- **`absorbable` on manifest parts (#493, part of #452).** The manifest
+  schema's part definition and `ManifestPart` gain `absorbable: true`
+  (presence-only): the part may lend its asChild bag to a host through
+  `lend`, and then renders no element of its own, so its recipe does not
+  apply there. `mergeManifests` holds ecosystem fragments to the
+  invariants: a value other than `true`, a missing `asChild: true`, an
+  absorbable part another part names as its `parent`, and absorbable with
+  `hiddenIn`, `layout` or `pseudo` are each rejected by name.
+  `FRAGMENT_VERSION` stays 1 — the change is additive, like `carries` —
+  but an **older kit rejects the new key** when it validates a newer
+  fragment (or zero manifest) against its schema, whose part definition
+  allows no unknown keys: upgrade the kit alongside zero.
+
+## [0.15.0] - 2026-09-28
+
+### Fixed — the lynx target ships logical sizing as width/height (signalxjs/lynx#1250)
+
+- Lynx ignores `block-size`, `inline-size` and their `min-`/`max-`
+  variants. daisy's divider draws its rule thickness only through them, so
+  on device the bare rule painted nothing, labelled segments filled the
+  label row, and the size ramp did nothing. Lynx has no writing modes, so
+  the lynx emitter now rewrites each one to the physical property it names
+  there (`block-size` to `height`, `inline-size` to `width`, and so on), in
+  recipe declarations, raw `targets.lynx.css` and keyframes bodies, with a
+  `translated` report entry. The same rewrite brings the badge, status,
+  spinner, steps, timeline, pagination, navbar, carousel and radial-progress
+  sizes and several `inline-size: 100%` fills into effect on lynx.
+- New exports on the lynx target: `LOGICAL_SIZE_PROPERTIES` and
+  `logicalSizeToPhysical`.
+
+### Fixed — zero-daisyui on lynx: the alert close is a square chip, kbd caps are monospace
+
+- The alert close button is sized outright on lynx (a
+  `text-md + 2 × space-2xs` square, glyph centred). Lynx does not carry the
+  close's `line-height: 1` into the glyph's `<text>`, so it measured
+  14 × 20pt and its press wash and focus ring drew as vertical ovals
+  (signalxjs/lynx#1253).
+- The kbd cap sets `font-family: Menlo, monospace` on lynx. The web's
+  monospace comes from the browser's UA style for `<kbd>`, which lynx does
+  not have (signalxjs/lynx#1254).
+
+### Fixed — a padded Container stays inside its column (zero#445)
+
+- The layout pack's Container root is now `box-sizing: border-box`. zero
+  ships no reset, so in the content box `inline-size: 100%` plus `pad` made a
+  padded Container in a column narrower than its measure overflow that
+  column by twice its padding, in all six skins.
+- `measure` is now the Container's outer width, padding included — the usual
+  reading of a max-width.
+
+## [0.13.0] - 2026-09-28
+
+### Fixed — the lynx target refuses SVG data-URI images and `clip-path` (zero#401)
+
+- iOS Lynx hands a `url("data:image/svg+xml,…")` background to SDWebImage,
+  which cannot decode it: daisy's `--fx-noise` tile raised the dev client's
+  red error screen on every checkbox and radio section (signalxjs/lynx#1215).
+  The lynx emitters now drop, with a report entry, every token holding an
+  SVG data URI (after var() chains are inlined), every recipe declaration
+  and keyframes body carrying one, and every declaration reading a refused
+  token. Raster data URIs pass.
+- `clip-path` is not applied on lynx (signalxjs/lynx#1216 — daisy's
+  polygon-cut checkbox tick drew as a solid diamond). Every `clip-path`
+  declaration, and any keyframes body animating it, is dropped with a report
+  entry.
+- New exports on the lynx target: `hasSvgDataUri` and
+  `lynxRefusedImageTokens`. `compileLynxRecipeCss` takes an optional fifth
+  argument, the refused image tokens.
+- zero-daisyui's checkbox draws its lynx tick as two borders on a rotated
+  box (daisy's L geometry, stroke 20% of the content box), and its
+  indeterminate dash as a filled 60% × 20% bar centred in the box
+  (signalxjs/lynx#1216, #1217). The web output is unchanged byte for byte.
+
+## [0.11.0] - 2026-09-27
+
+### Added — the `clearable` flag (zero#387)
+
+- `FLAG_VOCABULARY` gains `clearable` (mirroring `@sigx/zero`), so ecosystem
+  fragments may declare it and recipes may key on `[data-clearable]`.
+
+## [0.10.0] - 2026-09-27
+
+### Fixed — The lynx target rewrites `rem` to `px` at 16px/rem (zero#381)
+
+- Lynx resolves `rem` against its 14px default page font size, so every
+  rem-based size drew 12.5% small on device. Daisy's button ramp measured
+  21/28/35/42/49 instead of 24/32/40/48/56 (signalxjs/lynx#1183).
+- The lynx emitters now rewrite every `rem` length to `px` at 16px/rem as
+  their last pass. That covers token values, recipe declarations, `calc()`
+  operands, raw `targets.lynx.css` and keyframes. `url()` and quoted
+  strings are left alone. Each rewrite records one `translated` report
+  entry per stylesheet.
+- New exports on the lynx target: `remToPx` and `LYNX_REM_PX`.
+- The web output is unchanged byte for byte.
+
+### Added — the `swiping` flag and the `--swipe-*` runtime properties (zero#293)
+
+- `FLAG_VOCABULARY` gains `swiping` (mirroring `@sigx/zero`), so ecosystem
+  fragments may declare it and recipes may key on `[data-swiping]`.
+- `RUNTIME_PROPERTIES` gains `--swipe-x` / `--swipe-y`, the swipe gesture's
+  drag offset: referenced without a declaration, web-only (the lynx target
+  rejects them outside `targets.web`).
+- The contrast matrices skip `swiping` as they skip `press-animating`: a
+  gesture frame that moves the part, not a resting style.
+
+## [0.8.0] - 2026-09-27
+
+### Changed — `RESERVED_PROPS_BY_SCOPE.breadcrumbs` reserves `defaultExpanded`, `itemsAfterCollapse`, `itemsBeforeCollapse` and `maxItems` (zero#295)
+
+- Breadcrumbs' new root props are reserved, so a vendor-named api cannot
+  claim them as axis props.
+
+### Changed — `RESERVED_PROPS_BY_SCOPE.divider` (zero#298)
+
+- Reserves divider's new `decorative` root prop, so a generated
+  `./components` module never lets an api axis shadow it. A design system's
+  generated `Divider` now also carries zero's statics (`Divider.Label`).
+
+### Changed — `RESERVED_PROPS_BY_SCOPE.combobox` gains `inlineComplete` (zero#301)
+
+- Combobox's new root prop is reserved, so a vendor-named api cannot claim
+  it as an axis prop.
+
+### Added — Toast's stack properties are runtime properties (zero#292)
+
+- `RUNTIME_PROPERTIES` gains `--toast-index`, `--toast-count`,
+  `--toast-height` and `--toast-offset`, which `@sigx/zero` writes on every
+  toast root. A recipe may reference them without declaring them. They are
+  web-only: on the lynx target they belong in `targets.web`.
+
+### Changed — The indicator matrix pins positioned presence surfaces open (zero#292)
+
+- A mark's derived ancestor chain now pins open any ancestor that declares
+  `placements` and an `open` state, as it already did for popups. Only
+  toast's `viewport` and `root` qualify today: a toast root is `closed` only
+  during its enter/exit frame, so the new `toast.indicator` is measured
+  inside `viewport=open > root=open`. A trigger's `open` is still unpinned.
+
+### Changed — `RESERVED_PROPS_BY_SCOPE['number-input']` reserves `locale` and `formatOptions` (zero#300)
+
+- NumberInput's new root props are reserved, so a vendor-named api cannot
+  claim them as axis props.
+
+### Added — the `chat-log` scope (zero#299)
+
+- **`RESERVED_PROPS_BY_SCOPE`** reserves `chat-log`'s root props
+  (`defaultFollowing`, `id`, `label`, `threshold`, `title`), so a
+  vendor-named api cannot claim them as axis props.
+
+### Added — the `avatar-group` scope (zero#297)
+
+- **`RESERVED_PROPS_BY_SCOPE`** reserves `avatar-group`'s root props
+  (`id`, `label`, `title`).
+
+### Added — the `menubar` scope (zero#289)
+
+- **`RESERVED_PROPS_BY_SCOPE`** reserves `menubar`'s root props
+  (`defaultValue`, `id`, `loop`, `title`, `value`); the `menu` entry already
+  covered its new `value`.
+
+### Changed — `RESERVED_PROPS_BY_SCOPE['hover-card']` (zero#290)
+
+- The new `hover-card` scope's root props are reserved (`openDelay`,
+  `closeDelay`, `openOnFocus`, `placement`, `offset` and the other
+  anchored-popup props), so a vendor-named api cannot claim them as axis
+  props.
+
+### Changed — `RESERVED_PROPS_BY_SCOPE.pagination` reserves `firstLabel`, `getPageHref`, `lastLabel` and `withEdges` (zero#294)
+
+- Pagination's new root props are reserved, so a vendor-named api cannot
+  claim them as axis props.
+
+### Changed — `RESERVED_PROPS_BY_SCOPE['tree-view']` reserves `checkable` and `defaultCheckedValues` (zero#288)
+
+- TreeView's new root props are reserved, so a vendor-named api cannot
+  claim them as axis props.
+
+## [0.7.0] - 2026-09-26
+
+### Added — The sort state family (zero#286)
+
+- `STATE_VOCABULARY` gains `sort: ['ascending', 'descending', 'none']` and
+  `STATE_SYNONYMS` maps `asc`, `desc` and `unsorted` to them, mirroring
+  `@sigx/zero/contract`, so `mergeManifests` accepts the family in an
+  ecosystem fragment and names the member for a rejected spelling.
+
+### Changed — `RESERVED_PROPS_BY_SCOPE.table` gains `defaultSort` and `sortCycle` (zero#286)
+
+- Table's new root props are reserved, so a vendor-named api cannot claim
+  them as axis props. The named `model:sort` reserves nothing, since no
+  `as` can spell a `model:<name>` key.
+
+### Added — `popupArrow`, and the arrow offsets as runtime properties (zero#279)
+
+- **`popupArrow(scope, { size, paint })`** and **`popupArrowHost(scope)`**
+  (`/define` and the barrel): the recipe half of zero's new popup arrow.
+  The first is the `arrow` part's styles for every placement — a `size`
+  square of the popup's `paint`, rotated 45°, clipped to the half that
+  sticks out, centred on the edge facing the anchor at
+  `--arrow-x`/`--arrow-y`, with the inline tips turned under RTL, and
+  `display: none` anywhere but under a root popup with a placement. The
+  second is the popup's `overflow: visible` while it holds an arrow.
+- **`ARROW_PROPERTIES`** (`--arrow-x`, `--arrow-y`) mirrors zero's contract
+  list (parity-tested) and joins `RUNTIME_PROPERTIES`: readable without a
+  declaration, web-only on the lynx target.
+- The physical-direction lint exempts `var(--arrow-x)` like `--press-x`: it
+  is a measured offset from the popup's left edge.
+- **`RESERVED_PROPS_BY_SCOPE`** reserves `arrowPadding` on `menu`,
+  `popover` and `tooltip`.
+- The design-system skill tells an author to paint the arrow with
+  `popupArrow`.
+
+### Changed — `RESERVED_PROPS_BY_SCOPE['tree-view']` reserves `multiple` (zero#287)
+
+- TreeView's new root prop is reserved, so a vendor-named api cannot claim
+  it as an axis prop.
+
+### Changed — `RESERVED_PROPS_BY_SCOPE` gains `fieldset` (zero#285)
+
+- The new `fieldset` scope's root props (`id`, `invalid`, `readonly`,
+  `role`, `title`) are reserved, so a vendor-named api cannot claim them as
+  axis props.
+
+## [0.6.0] - 2026-09-26
+
+### Added — The tabs indicator's box is a runtime-published property (zero#283)
+
+- `RUNTIME_PROPERTIES` gains `--tabs-indicator-inset-inline-start`,
+  `--tabs-indicator-inset-block-start`, `--tabs-indicator-inline-size` and
+  `--tabs-indicator-block-size`, which `@sigx/zero` writes on
+  `Tabs.Indicator`. A recipe may reference them without declaring them;
+  like the rest of the list they are web-only (`targets.web`).
+
+### Changed — `RESERVED_PROPS_BY_SCOPE.tabs` gains `lazyMount` and `unmountOnExit` (zero#283)
+
+- Tabs' new root props are reserved, so a vendor-named api cannot claim
+  them as axis props.
+
+### Fixed — lynx target translates flag/state attribute compounds in `selectors:` keys (zero#326)
+
+- A `selectors:` key that is a compound of attribute tests on `&`
+  (`&[data-pressed]`, `&[data-state="open"]`,
+  `&[data-orientation="vertical"][data-state="active"]`, …) now translates
+  to the grammar classes the part's anatomy declares, instead of being
+  dropped. daisy's press rule `&[data-pressed]:not([data-disabled])` finally
+  reaches lynx as `.zx-f-pressed`: `:not([data-disabled])` is elided beside
+  `pressed`, which the lynx runtime never stamps on a disabled part. Any
+  other negation, undeclared flag or undeclared state still drops with a
+  report entry naming the reason.
+
+### Added — `POSITION_PROPERTIES`, and the position geometry as runtime properties (zero#278)
+
+- **`POSITION_PROPERTIES`** (`--anchor-width`, `--anchor-height`,
+  `--available-width`, `--available-height`, `--transform-origin`) mirrors
+  zero's new contract list (parity-tested), and **`RUNTIME_PROPERTIES`
+  includes it**: a recipe may read the geometry zero's position strategy
+  publishes on every popup without declaring it, and the lynx target
+  rejects it outside `targets.web`, exactly like `--press-*`.
+- **`RESERVED_PROPS_BY_SCOPE`** reserves `collisionPadding` and
+  `alignOffset` on `select`, `combobox`, `menu`, `popover` and `tooltip`,
+  so a vendor-named api cannot claim them as axis props.
+- The design-system skill tells an author to size listbox popups from the
+  published geometry rather than a fixed width.
+
+### Changed — `RESERVED_PROPS_BY_SCOPE.field` reserves `validate` and `validateOn` (zero#284)
+
+- Field's new root props are reserved, so a vendor-named api cannot claim
+  them as axis props.
+
+### Changed — `RESERVED_PROPS_BY_SCOPE` reserves the listbox parts' root props (zero#280)
+
+- `select` reserves `clearable`; `combobox` reserves `clearable`, `loading`
+  and `loadingText`, so a vendor-named api cannot claim them as axis props.
+
+### Changed — `RESERVED_PROPS_BY_SCOPE` gains `checkbox-group`, and `checkbox` gains `parent` (zero#282)
+
+- The new scope's root props (`allValues`, `defaultValue`, `form`, `id`,
+  `invalid`, `name`, `readonly`, `required`, `title`, `value`) and
+  Checkbox's new `parent` are reserved, so a vendor-named api cannot claim
+  them as axis props. Every skin's goldens gain the scope.
+
+### Added — Disclosure panel sizes are runtime-published properties (zero#276)
+
+- `RUNTIME_PROPERTIES` gains `--accordion-panel-height`,
+  `--accordion-panel-width`, `--collapsible-panel-height` and
+  `--collapsible-panel-width`, which `@sigx/zero` now writes on the panels.
+  A recipe may reference them without declaring them; like the rest of the
+  list they are web-only (`targets.web`).
+
+### Changed — `RESERVED_PROPS_BY_SCOPE.accordion` gains `loop` and `regions` (zero#276)
+
+- Accordion's new root props are reserved, so a vendor-named api cannot
+  claim them as axis props.
+
+### Changed — `RESERVED_PROPS_BY_SCOPE.input` gains `defaultVisible` (zero#281)
+
+- Input's new root prop, which seeds the password visibility model, is
+  reserved, so a vendor-named api cannot claim it as an axis prop.
+
+### Changed — `RESERVED_PROPS_BY_SCOPE['file-upload']` gains the constraint props (zero#273)
+
+- FileUpload's new root props — `capture`, `directory`, `maxFileSize`,
+  `maxFiles`, `minFileSize`, `validate` — are reserved, so a vendor-named
+  api cannot claim them as axis props.
+
+### Changed — `RESERVED_PROPS_BY_SCOPE.button` gains `focusableWhenDisabled` (zero#275)
+
+- Button's new prop is reserved, so a vendor-named api cannot claim it as
+  an axis prop.
+
+### Changed — `RESERVED_PROPS_BY_SCOPE` gains the range-stepping props (zero#272)
+
+- `slider` reserves `largeStep` and `minStepsBetweenThumbs`, and
+  `number-input` reserves `largeStep`, so a vendor-named api cannot claim
+  them as axis props.
+
+### Changed — `RESERVED_PROPS_BY_SCOPE` reserves the feedback tier's new root props (zero#274)
+
+- `progress` and `radial-progress` reserve `getValueText`, `locale` and
+  `formatOptions`; `alert` reserves `live` and `finalFocus`; `spinner`
+  reserves `decorative`. A DS-wide api mapping onto one of them is refused.
+
+### Changed — `RESERVED_PROPS_BY_SCOPE.menu` gains `loop` (zero#263)
+
+- Menu's new root prop is reserved, so a vendor-named api cannot claim it
+  as an axis prop.
+
+### Changed — `RESERVED_PROPS_BY_SCOPE` reserves TreeView's `expandOnClick` (zero#271)
+
+- `tree-view` reserves `expandOnClick`, the new `TreeView.Root` prop. A
+  vendor-named api cannot claim it as an axis prop.
+
+### Changed — `RESERVED_PROPS_BY_SCOPE` gains the native text props (zero#266)
+
+- `input` reserves `autocapitalize`, `autocorrect`, `autofocus`,
+  `enterkeyhint`, `inputmode`, `minlength`, `pattern` and `spellcheck`;
+  `textarea` reserves `autocapitalize`, `autofocus`, `enterkeyhint`,
+  `minlength`, `spellcheck` and `wrap`. A vendor-named api cannot claim
+  them as axis props.
+
+### Changed — `RESERVED_PROPS_BY_SCOPE.combobox` gains `openOnClick` (zero#265)
+
+- Combobox's new root prop is reserved, so a vendor-named api cannot claim
+  it as an axis prop.
+
+### Changed — the text matrix measures stats' re-carried colour (zero#161)
+
+- `stats.item` is the third re-carrier, and the first with no text of its
+  own: `axisCellsFor` adds one cell per wired colour for its title, value
+  and desc, with the attribute on the item. Stats wires no variant, so its
+  colour had never been measured, not even on the root. basic and material
+  cleared the floors as shipped; daisyUI failed 13 value cells and brutalist
+  2, both fixed in their recipes (see their READMEs).
+- The README and the design-system skill name `stats.item` beside
+  `timeline.marker` and `steps.item`.
+
+### Changed
+
+- **`RESERVED_PROPS_BY_SCOPE` gains `readonly` on checkbox, switch,
+  radio-group, select and slider (zero#267).** Their roots take `readonly`
+  now, so a vendor-named api cannot claim it as an axis prop.
 - **`RESERVED_PROPS_BY_SCOPE.pagination` gains `pageLabel` (zero#176).**
   Pagination's new per-page accessible-name prop is reserved, so a
   vendor-named api cannot claim it as an axis prop.
@@ -23,6 +655,14 @@
 
 ### Fixed
 
+- **`zero:fragment`'s probe fits a breakpoint `at` key away instead of
+  failing on it (#225).** `HOSTILE_TOKENS` declared no `breakpoints`, so the
+  fit kept every condition and the probe compile died on the first
+  `below-md` or `md` with "uses unknown condition". It now declares an empty
+  ramp: the fit drops breakpoint keys, bare and `below-`, the way it does for
+  an adopter with no ramp, and keeps raw `@` preludes and the built-in
+  conditions. A scope styled only under breakpoints gets the "compiles to
+  nothing" warning, which now names breakpoints too.
 - **The README and the design-system skill state zero-basic's real baseline
   (#197).** Both said the scaffold lays down "50 recipes"; the baseline is
   52. The count is now held to the tree by `scripts/__tests__/docs-counts.test.ts`,

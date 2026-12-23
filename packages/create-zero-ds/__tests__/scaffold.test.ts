@@ -189,6 +189,15 @@ describe("the brief's signature survives the composition", () => {
         expect(all).not.toMatch(/var\(--color-(?!base-|riso-)/);
     });
 
+    it('ships the document baseline in its own ground and type (#455)', async () => {
+        const dir = scaffoldDir();
+        writePlan(dir, planScaffold({ name: 'zero-doc', brief: 'riso' }, templates));
+        const { designSystem } = await import(generated(dir)) as { designSystem: DesignSystemInput };
+        const { indexCss } = compileDesignSystem(designSystem, manifest);
+        expect(indexCss).toContain('html,\nbody {\n    margin: 0;');
+        expect(indexCss).toContain('background: var(--color-base-100);');
+    });
+
     it('brutalist: the tracked-out mono type and zero radius are what every component wears', async () => {
         const dir = scaffoldDir();
         writePlan(dir, planScaffold({ name: 'zero-brut', brief: 'brutalist' }, templates));
@@ -264,6 +273,66 @@ describe('options', () => {
         writePlan(dir, plan);
         expect(() => writePlan(dir, plan)).toThrow(/not empty/);
         expect(() => writePlan(dir, plan, { force: true })).not.toThrow();
+    });
+});
+
+describe('workspace mode (#449)', () => {
+    type Pkg = {
+        version: string;
+        private?: boolean;
+        files?: string[];
+        scripts: Record<string, string>;
+        peerDependencies: Record<string, string>;
+        devDependencies: Record<string, string>;
+    };
+    const pkgOf = (workspace?: boolean): { raw: string; pkg: Pkg } => {
+        const raw = planScaffold({ name: 'zero-ws', brief: 'corporate', workspace }, templates)
+            .find((f) => f.path === 'package.json')!.content;
+        return { raw, pkg: JSON.parse(raw) as Pkg };
+    };
+
+    it('links @sigx/zero and @sigx/zero-kit with workspace:^, builds with tsc, and is private', () => {
+        const { pkg } = pkgOf(true);
+        expect(pkg.peerDependencies['@sigx/zero']).toBe('workspace:^');
+        expect(pkg.devDependencies['@sigx/zero']).toBe('workspace:^');
+        expect(pkg.devDependencies['@sigx/zero-kit']).toBe('workspace:^');
+        expect(pkg.private).toBe(true);
+        expect(pkg.version).toBe('0.0.0');
+        expect(pkg.files).toBeUndefined();
+        expect(pkg.scripts).toEqual({
+            build: 'tsc -p tsconfig.json && node build.mjs',
+            typecheck: 'tsc --noEmit -p tsconfig.json',
+            validate: 'tsc -p tsconfig.json && sigx zero:validate --report',
+        });
+        // Kept, like packages/zero-basic and examples/mail/ds.
+        expect(pkg.devDependencies.typescript).toBe(templates.versions.typescript);
+    });
+
+    it('the default is the published shape: registry ranges, tsc, public, files', () => {
+        const range = `^${templates.versions.version}`;
+        for (const workspace of [undefined, false]) {
+            const { raw, pkg } = pkgOf(workspace);
+            expect(pkg.peerDependencies['@sigx/zero']).toBe(range);
+            expect(pkg.devDependencies['@sigx/zero']).toBe(range);
+            expect(pkg.devDependencies['@sigx/zero-kit']).toBe(range);
+            expect(pkg.private).toBeUndefined();
+            expect(pkg.version).toBe('0.1.0');
+            expect(pkg.files).toEqual(['dist', 'src']);
+            expect(pkg.scripts.build).toBe('tsc -p tsconfig.json && node build.mjs');
+            expect(raw).not.toMatch(/workspace:/);
+        }
+        const plan = planScaffold({ name: 'zero-ws', brief: 'corporate' }, templates);
+        for (const file of plan) expect(file.content, file.path).not.toMatch(/workspace:/);
+    });
+
+    it('only package.json differs from the default plan', () => {
+        const byPath = (workspace: boolean): Map<string, string> =>
+            new Map(planScaffold({ name: 'zero-ws', brief: 'corporate', workspace }, templates).map((f) => [f.path, f.content]));
+        const ws = byPath(true);
+        const std = byPath(false);
+        expect([...ws.keys()]).toEqual([...std.keys()]);
+        expect([...ws.keys()].filter((path) => ws.get(path) !== std.get(path)).sort())
+            .toEqual(['package.json']);
     });
 });
 

@@ -23,7 +23,8 @@ UIs people read all day.
 - **Borders, not shadows; ink, not motion** — nothing moves on hover, pressed
   feedback is instantaneous ink density, overlays enter with a 4px rise and
   fade out with no travel. The drawer sheet fades too, rather than sliding
-  across the viewport (#83). Meta-text is mono; numbers are tabular everywhere.
+  across the viewport (#83) — the `top`/`bottom` sheet as well (#291), a
+  full-width sheet with rounded inner corners. Meta-text is mono; numbers are tabular everywhere.
 - **Marks are drawn ink, not typeset glyphs** — the checkbox tick and the
   rating star are geometry that interpolates, so a mark's weight is Monograph's
   and not the reader's font's, and it draws itself out of the corner rather than
@@ -80,6 +81,30 @@ the ring still draws the whole dot.
 `tokens.axes` and wires on avatar alone, so the `/register` module types
 `axes.shape` there and nowhere else. One declaration on the root, whose
 `overflow: hidden` clips the image and the initials alike. `rounded` is the selector radius, which is also the un-attributed default here.
+
+## Search inputs
+
+An `<Input.Root type="search">` paints no native cancel button (#446): the
+`input` part hides the engine's `::-webkit-search-cancel-button` (and resets
+`::-webkit-search-decoration`), because `Input.ClearTrigger` and zero's own
+Escape-clear already cover it — and Firefox never draws one, so every engine
+now matches. The other five skins, and every skin `pnpm create @sigx/zero-ds`
+scaffolds from this baseline, do the same.
+
+## Toast stack and promise toasts
+
+At rest the toasts lie as a deck on the viewport's edge — the newest in
+front, each older one a step behind and smaller, its content faded — and
+they fan into a column while the viewport is `open` (hovered or holding
+focus), using the runtime's measured `--toast-offset`. A bridge on each
+fanned card's far side keeps the pointer in the stack across the gaps.
+The deck is web-only (`targets.web`); on lynx the toasts stay a column.
+Swiped (#293), a toast follows the pointer by `--swipe-x` / `--swipe-y`
+ahead of its enter offset, and a swiped-away toast fades where it was let go
+— web-only too.
+`Toast.Indicator` sits in a leading column the grid grows only while it is
+rendered: a pen ring while loading (still under reduced motion), then the
+checkbox's tick in success ink or a cross in error ink.
 
 ## Writing direction
 

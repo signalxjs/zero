@@ -19,7 +19,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import type { ValidateFunction } from 'ajv/dist/2020.js';
-import { anatomies } from '@sigx/zero/anatomy';
+import { anatomies, defineAnatomy } from '@sigx/zero/anatomy';
 import {
     RECOMMENDED_ROLE_LIST,
     BASE_SURFACE_TOKEN_LIST,
@@ -31,6 +31,7 @@ import {
     PLACEMENT_VOCABULARY,
     LAYOUT_ATTR_PREFIX,
     LAYOUT_VOCABULARY,
+    DOMAIN_FLAG_PREFIX,
 } from '@sigx/zero/contract';
 import { AUDIT_RULES, auditDesignSystem, buildAuditArtifact, buildDsManifest, buildReport, compileDesignSystem } from '@sigx/zero-kit';
 import type { DesignSystemInput, ManifestComponent } from '@sigx/zero-kit';
@@ -58,6 +59,9 @@ const validateTokens = ajv.compile(loadSchema('tokens'));
 const validateRecipe = ajv.compile(loadSchema('recipe'));
 const validateReport = ajv.compile(loadSchema('report'));
 const validateAudit = ajv.compile(loadSchema('audit'));
+// After the manifest schema: its `$defs/component` is what a fragment's
+// components `$ref`, resolved by `$id` in this one instance.
+const validateFragment = ajv.compile(loadSchema('fragment'));
 
 /**
  * JSON roundtrip before validating. The design systems are authored as TS
@@ -106,6 +110,7 @@ const manifest = {
         ),
         stateSynonyms: { ...STATE_SYNONYMS },
         placementVocabulary: [...PLACEMENT_VOCABULARY],
+        domainFlagPrefix: DOMAIN_FLAG_PREFIX,
         layoutPrefix: LAYOUT_ATTR_PREFIX,
         layoutVocabulary: Object.fromEntries(
             Object.entries(LAYOUT_VOCABULARY).map(([attr, spec]) => [
@@ -128,7 +133,7 @@ const manifest = {
     },
     tokens: {
         colors: {
-            convention: { prefix: '--color-', contentSuffix: '-content', softSuffix: '-soft' },
+            convention: { prefix: '--color-', contentSuffix: '-content', softSuffix: '-soft', softContentSuffix: '-soft-content' },
             required: BASE_SURFACE_TOKEN_LIST.map((t) => `--color-${t}`),
             recommendedRoles: [...RECOMMENDED_ROLE_LIST],
         },
@@ -191,10 +196,69 @@ describe('manifest.schema.json', () => {
         expect(validateManifest(empty)).toBe(false);
     });
 
+    it('names the domain-flag namespace, and holds a part\'s domainFlags to its shape (#457)', () => {
+        expect(manifest.attributeSpec.domainFlagPrefix).toBe('data-x-');
+        const wrongPrefix = asJson(manifest) as typeof manifest;
+        (wrongPrefix.attributeSpec as { domainFlagPrefix: string }).domainFlagPrefix = 'data-d-';
+        expect(validateManifest(wrongPrefix)).toBe(false);
+        const noPrefix = asJson(manifest) as typeof manifest;
+        delete (noPrefix.attributeSpec as { domainFlagPrefix?: string }).domainFlagPrefix;
+        expect(validateManifest(noPrefix)).toBe(false);
+
+        const withFlags = (domainFlags: unknown): unknown => {
+            const m = asJson(manifest) as typeof manifest;
+            const part = m.components[0]!.parts[0] as { domainFlags?: unknown; selectors: Record<string, string> };
+            part.domainFlags = domainFlags;
+            part.selectors['x-unread'] = '[data-x-unread]';
+            return m;
+        };
+        expectValid(validateManifest, withFlags(['unread']), 'a part with domainFlags');
+        expect(validateManifest(withFlags([]))).toBe(false);
+        expect(validateManifest(withFlags(['unread', 'unread']))).toBe(false);
+        expect(validateManifest(withFlags(['Unread']))).toBe(false);
+    });
+
+    it('carries runtimeProperties on a component, and rejects an empty, duplicated or ungrammatical list (#456)', () => {
+        const withRuntime = (runtimeProperties: unknown) => {
+            const m = asJson(manifest) as typeof manifest;
+            (m.components.find((c) => c.scope === 'badge') as { runtimeProperties?: unknown }).runtimeProperties = runtimeProperties;
+            return m;
+        };
+        // Zero's own anatomies declare theirs (#537), so the manifest the
+        // first test validates already carries the key.
+        expect((asJson(manifest) as typeof manifest).components.find((c) => c.scope === 'toast')!.runtimeProperties)
+            .toEqual(['--toast-index', '--toast-count', '--toast-height', '--toast-offset']);
+        expectValid(validateManifest, withRuntime(['--badge-count']), 'manifest with runtimeProperties');
+        expect(validateManifest(withRuntime([]))).toBe(false);
+        expect(validateManifest(withRuntime(['--badge-count', '--badge-count']))).toBe(false);
+        expect(validateManifest(withRuntime(['badge-count']))).toBe(false);
+        expect(validateManifest(withRuntime(['--Badge-count']))).toBe(false);
+        expect(validateManifest(withRuntime(['--badge--count']))).toBe(false);
+    });
+
     it('rejects a non-kebab flag name', () => {
         const bad = asJson(manifest) as typeof manifest;
         (bad.attributeSpec.flagVocabulary as string[]).push('Focus_Visible');
         expect(validateManifest(bad)).toBe(false);
+    });
+});
+
+describe('fragment.schema.json', () => {
+    // defineAnatomy's own output, with and without the key: the schema is
+    // held to what the authoring helper emits.
+    const component = (runtimeProperties?: readonly `--${string}`[]) => asJson(defineAnatomy('acme-stepper', {
+        root: { element: 'div' },
+    }, runtimeProperties ? { runtimeProperties } : {}).toJSON());
+    const fragmentOf = (c: unknown) => ({ version: 1, package: '@acme/zero-stepper', components: [c] });
+
+    it('accepts a component with and without runtimeProperties', () => {
+        expectValid(validateFragment, fragmentOf(component()), 'fragment without runtimeProperties');
+        expectValid(validateFragment, fragmentOf(component(['--acme-stepper-count'])), 'fragment with runtimeProperties');
+    });
+
+    it('rejects an empty list and an ungrammatical name through the component $ref', () => {
+        expect(validateFragment(fragmentOf({ ...(component() as object), runtimeProperties: [] }))).toBe(false);
+        expect(validateFragment(fragmentOf({ ...(component() as object), runtimeProperties: ['acme-stepper-count'] }))).toBe(false);
     });
 });
 
@@ -466,6 +530,21 @@ describe('tokens.schema.json', () => {
         expect(validateTokens(with_((t) => { t.custom = { ink: { syntax: "<color>'; } body{x:y} @property --z {syntax:'*" } }; }))).toBe(false);
         expect(validateTokens(with_((t) => { t.custom = { ink: { syntax: '<color>\\' } }; }))).toBe(false);
         expectValid(validateTokens, with_((t) => { t.custom = { ink: { syntax: '<length> | <percentage>' } }; }), 'a multi-type syntax');
+    });
+
+    it('accepts typography.roles and a theme restating one field, and rejects a partial or unknown-field role (#423)', () => {
+        const role = { size: '1rem', leading: 1.5, weight: 500, tracking: '0rem', font: 'var(--font-sans)' };
+        const withRoles = (roles: unknown, themeRoles?: unknown) => {
+            const t = structuredClone(asJson(basicDS.tokens)) as { system: Record<string, Record<string, unknown>>; themes: Record<string, Record<string, unknown>>; defaultLight: string };
+            t.system['typography'] = { ...t.system['typography'], roles };
+            if (themeRoles) t.themes[t.defaultLight]!['system'] = { typography: { roles: themeRoles } };
+            return t;
+        };
+        expectValid(validateTokens, withRoles({ 'title-medium': role }, { 'title-medium': { weight: 600 } }), 'type roles');
+        const { tracking: _t, ...partial } = role;
+        expect(validateTokens(withRoles({ 'title-medium': partial }))).toBe(false);
+        expect(validateTokens(withRoles({ 'title-medium': { ...role, lineHeight: 1.5 } }))).toBe(false);
+        expect(validateTokens(withRoles({ 'Title Medium': role }))).toBe(false);
     });
 
     it('rejects an unknown top-level key', () => {

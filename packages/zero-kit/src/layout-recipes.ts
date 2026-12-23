@@ -53,9 +53,10 @@ import type { RecipeInput } from './recipes.js';
 import type { ScopeVocabulary, TokensInput } from './tokens.js';
 import { LAYOUT_ATTR_PREFIX, axisRoles, layoutAttrSpec, resolveRoles } from './contract.js';
 import type { LayoutAttrName } from './contract.js';
+import { structuralToken } from './structural.js';
 
 /** The scopes this pack paints. Grows as the layout tier does. */
-export const LAYOUT_SCOPES = ['stack', 'spacer', 'grid', 'center', 'box', 'container'] as const;
+export const LAYOUT_SCOPES = ['stack', 'spacer', 'grid', 'center', 'box', 'container', 'app-shell'] as const;
 
 /**
  * The layout attributes the emitted scopes actually consume.
@@ -278,7 +279,10 @@ export const layoutScopes: Readonly<Record<string, ScopeVocabulary>> = Object.fr
  * does not change as the pack learns to read more of it.
  */
 export function layoutRecipes(tokens: TokensInput): RecipeInput[] {
-    return [stackRecipe(), spacerRecipe(), gridRecipe(), centerRecipe(), boxRecipe(tokens), containerRecipe()];
+    return [
+        stackRecipe(), spacerRecipe(), gridRecipe(), centerRecipe(), boxRecipe(tokens), containerRecipe(),
+        appShellRecipe(),
+    ];
 }
 
 /**
@@ -305,6 +309,7 @@ function stackRecipe(): RecipeInput {
             '--l-align': 'stretch',
             '--l-justify': 'flex-start',
             '--l-wrap': 'nowrap',
+            '--l-grow': '0',
         },
         parts: {
             root: {
@@ -321,6 +326,12 @@ function stackRecipe(): RecipeInput {
                     alignItems: 'var(--l-align)',
                     justifyContent: 'var(--l-justify)',
                     flexWrap: 'var(--l-wrap)',
+                    // A root is itself a flex item when it sits in another
+                    // stack, and `grow` makes a nested Row or Col fill what
+                    // its parent has left (#459). `0` unless the table says
+                    // otherwise — declared in `tokens`, so a nested stack
+                    // never inherits its parent's growth.
+                    flexGrow: 'var(--l-grow)',
                 },
                 selectors: {
                     // `Row` and `Col` are the same scope with a different
@@ -328,6 +339,14 @@ function stackRecipe(): RecipeInput {
                     // attribute zero already had rather than a new one.
                     '&[data-orientation="horizontal"]': { flexDirection: 'row' },
                     '&[data-orientation="vertical"]': { flexDirection: 'column' },
+                    // A growing root grows from a zero basis, like a growing
+                    // item (#454), and may shrink below its content's height:
+                    // without the `min-block-size` floor a column item keeps
+                    // `min-height: auto`, so a region inside it that should
+                    // scroll pushes the whole column taller instead. Keyed on
+                    // grow ONLY — made unconditional, the floor would let a
+                    // non-growing header Row be squashed below its content.
+                    '&[data-l-grow="1"]': { flexBasis: '0', minBlockSize: '0' },
                 },
             },
             item: {
@@ -338,6 +357,21 @@ function stackRecipe(): RecipeInput {
                     '--l-grow': '0',
                     flexGrow: 'var(--l-grow)',
                     minInlineSize: '0',
+                },
+                selectors: {
+                    // `grow` grows from zero, like Tailwind's `flex-1`
+                    // (#454). Left at `auto`, a grow item holding long
+                    // truncated (nowrap) text starts from the whole text's
+                    // width, overflows the row, and the shrink that follows
+                    // squeezes its fixed siblings — a timestamp beside a
+                    // subject wraps. From a zero basis it takes only what is
+                    // left, and several grow siblings split it equally.
+                    // The `min-block-size` floor is the root's (#459): it lets
+                    // a growing item in a column shrink so a region inside it
+                    // can scroll, and is keyed on grow for the same reason.
+                    // Longhands, never `flex`: the lynx target mis-parses the
+                    // shorthand.
+                    '&[data-l-grow="1"]': { flexBasis: '0', minBlockSize: '0' },
                 },
             },
         },
@@ -473,8 +507,16 @@ function centerRecipe(): RecipeInput {
  * `--box-surface` is the role's SOFT tint rather than the role itself. A
  * panel is a large area of colour, and a large area of `--color-error` is a
  * warning label, not a container; `-soft` is the tint the token contract
- * derives against `base-100` for exactly this. Its readable ink is then the
- * role's own colour, not `-content`, which is the ink for the SOLID fill.
+ * derives against `base-100` for exactly this. Its ink is the soft tint's
+ * own, `-soft-content` — not `-content`, which is the ink for the SOLID
+ * fill. It defaults to the role's colour, which reads while the tint is a
+ * light wash of it; a skin whose soft fill inverts (Material's containers
+ * go dark in the high-contrast schemes) sets it (#421).
+ *
+ * Its corner is the `box` structural role, resolved through the design
+ * system's `system.structural` map (#422): `var(--radius-medium)` in a skin
+ * that plays the role with its own `medium` key, `var(--radius-box)` in one
+ * that keeps the recommended name.
  */
 function boxRecipe(tokens: TokensInput): RecipeInput {
     // `resolveRoles`, not `?? {}`: the declaration grammar distinguishes
@@ -503,7 +545,7 @@ function boxRecipe(tokens: TokensInput): RecipeInput {
                     display: 'flow-root',
                     background: 'var(--box-surface)',
                     color: 'var(--box-ink)',
-                    borderRadius: 'var(--radius-box)',
+                    borderRadius: `var(--${structuralToken(tokens.system, 'radius', 'box')})`,
                     paddingInline: 'var(--l-pad-x)',
                     paddingBlock: 'var(--l-pad-y)',
                 },
@@ -516,7 +558,7 @@ function boxRecipe(tokens: TokensInput): RecipeInput {
                         root: {
                             base: {
                                 '--box-surface': `var(--color-${role}-soft)`,
-                                '--box-ink': `var(--color-${role})`,
+                                '--box-ink': `var(--color-${role}-soft-content)`,
                             },
                         },
                     }])),
@@ -537,6 +579,12 @@ function boxRecipe(tokens: TokensInput): RecipeInput {
  * The default `--l-measure` is `none`, so a Container with no `measure` is a
  * gutter-only wrapper rather than an accidentally narrow one — a page that
  * wants no bound should not have to say `measure="full"`.
+ *
+ * `box-sizing: border-box`, because zero ships no global reset: in the
+ * content box, `inline-size: 100%` plus `pad` made a padded Container in a
+ * column narrower than its measure overflow that column by twice its padding
+ * (zero#445). It also means `measure` is the Container's OUTER width, padding
+ * included — the usual reading of a max-width.
  */
 function containerRecipe(): RecipeInput {
     return {
@@ -550,11 +598,79 @@ function containerRecipe(): RecipeInput {
         parts: {
             root: {
                 base: {
+                    boxSizing: 'border-box',
                     inlineSize: '100%',
                     maxInlineSize: 'var(--l-measure)',
                     marginInline: 'auto',
                     paddingInline: 'var(--l-pad-x)',
                     paddingBlock: 'var(--l-pad-y)',
+                },
+            },
+        },
+    };
+}
+
+/**
+ * AppShell — the frame (#459): claim the viewport, and hand scrolling to the
+ * regions inside it.
+ *
+ * Geometry only — no `--color-*`, no axes — which is why it is generated here
+ * rather than authored per skin. A skin that wants paint on the frame (a
+ * background on `main`, a thin scrollbar on a region) patches this recipe.
+ *
+ * - The root is `100dvh` capped at `100%`: the viewport in an app, a sized
+ *   parent's height when embedded (a docs page, a demo), and — under a
+ *   parent of `auto` height, where the percentage resolves to `none` — the
+ *   viewport again.
+ * - The root clips with `overflow: clip`, not `hidden`. `hidden` makes it a
+ *   scroll container, and a `focus()` deep inside could then scroll the
+ *   frame itself with no way back; `clip` cannot scroll, and fixed-position
+ *   descendants (a toast viewport, a top-layer sheet) still escape it.
+ * - `body` and `main` grow into what is left and may shrink below their
+ *   content (`min-*-size: 0`), so the pressure lands on the region.
+ * - The region is the scroll box, and a `flow-root` block rather than a flex
+ *   column: as a flex column, a growing child (whose `min-block-size` is 0)
+ *   could shrink below its content, and its padding and background would
+ *   end early while the content went on scrolling. As a block, its children
+ *   keep their natural height. `overscroll-behavior: contain` stops a scroll
+ *   that reaches the end chaining out to the document.
+ *
+ * Flex longhands, never `flex`: the lynx target mis-parses the shorthand.
+ */
+function appShellRecipe(): RecipeInput {
+    const fill = {
+        flexGrow: '1',
+        flexShrink: '1',
+        flexBasis: 'auto',
+        minBlockSize: '0',
+        minInlineSize: '0',
+    };
+    return {
+        component: 'app-shell',
+        parts: {
+            root: {
+                base: {
+                    display: 'flex',
+                    flexDirection: 'column',
+                    blockSize: '100dvh',
+                    maxBlockSize: '100%',
+                    minInlineSize: '0',
+                    overflow: 'clip',
+                },
+            },
+            body: {
+                base: { display: 'flex', flexDirection: 'row', ...fill },
+            },
+            main: {
+                // No overflow: the region inside is the scroll box.
+                base: { display: 'flex', flexDirection: 'column', ...fill },
+            },
+            region: {
+                base: {
+                    display: 'flow-root',
+                    ...fill,
+                    overflow: 'auto',
+                    overscrollBehavior: 'contain',
                 },
             },
         },

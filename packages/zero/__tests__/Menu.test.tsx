@@ -1,8 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render } from '@sigx/runtime-dom';
-import { signal } from 'sigx';
-import { Menu, menuAnatomy } from '@sigx/zero';
+import { component, signal } from 'sigx';
+import { Box, Card, Menu, menuAnatomy, mergePartProps } from '@sigx/zero';
+import type { PartProps, PositionAnchor, PositionOptions, PositionStrategy } from '@sigx/zero';
 import { expectAnatomy } from './helpers';
+import { describeTriggerHandlers } from './trigger-handlers';
 
 /** watch()-driven cascades settle a microtask after the write. */
 const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -47,6 +49,66 @@ describe('Menu', () => {
         );
         expect(container.querySelector('[data-part="popup"]')!.getAttribute('data-state')).toBe('open');
         expect(container.querySelector('[data-part="sub-popup"]')!.getAttribute('data-state')).toBe('open');
+    });
+
+    it('hands the root popup\'s arrow to the strategy; a submenu positions none', async () => {
+        const seen: PositionOptions[] = [];
+        const spy: PositionStrategy = { apply: (_a, _f, opts) => { seen.push(opts); return () => {}; } };
+        const root = signal({ open: false });
+        const sub = signal({ open: false });
+        render(
+            <Menu.Root model={[root, 'open']} positionStrategy={spy}>
+                <Menu.Trigger>Actions</Menu.Trigger>
+                <Menu.Popup>
+                    <Menu.Arrow />
+                    <Menu.Item value="rename">Rename</Menu.Item>
+                    <Menu.Sub model={[sub, 'open']} positionStrategy={spy}>
+                        <Menu.SubTrigger>More</Menu.SubTrigger>
+                        <Menu.SubPopup><Menu.Arrow /><Menu.Item value="a">A</Menu.Item></Menu.SubPopup>
+                    </Menu.Sub>
+                </Menu.Popup>
+            </Menu.Root>,
+            container,
+        );
+        root.open = true;
+        await tick();
+        sub.open = true;
+        await tick();
+        expectAnatomy(container, menuAnatomy);
+        const popup = container.querySelector<HTMLElement>('[data-part="popup"]')!;
+        const rootArrow = popup.querySelector<HTMLElement>(':scope > [data-part="arrow"]')!;
+        expect(rootArrow.getAttribute('aria-hidden')).toBe('true');
+        const arrows = seen.map((o) => o.getArrow?.() ?? null);
+        expect(arrows).toContain(rootArrow);
+        // The submenu is positioned exactly once, arrowless; every other call is
+        // the root's (its arrow mounting with the popup content re-applies).
+        expect(arrows.filter((a) => a !== rootArrow)).toEqual([null]);
+        expect(seen.every((o) => o.arrowPadding === 8)).toBe(true);
+        // Still a menu of three items: the arrow is not one of them.
+        expect(container.querySelectorAll('[role="menuitem"]').length).toBe(3);
+    });
+
+    it('re-applies the strategy when an arrow mounts while the menu is open', async () => {
+        const seen: PositionOptions[] = [];
+        const spy: PositionStrategy = { apply: (_a, _f, opts) => { seen.push(opts); return () => {}; } };
+        const state = signal({ open: false, arrow: false });
+        const App = component(() => () => (
+            <Menu.Root model={[state, 'open']} positionStrategy={spy}>
+                <Menu.Trigger>Actions</Menu.Trigger>
+                <Menu.Popup>
+                    {state.arrow ? <Menu.Arrow /> : null}
+                    <Menu.Item value="rename">Rename</Menu.Item>
+                </Menu.Popup>
+            </Menu.Root>
+        ));
+        render(<App />, container);
+        state.open = true;
+        await tick();
+        const before = seen.length;
+        state.arrow = true;
+        await tick();
+        expect(seen.length).toBe(before + 1);
+        expect(seen.at(-1)!.getArrow?.()).toBe(container.querySelector('[data-scope="menu"][data-part="arrow"]'));
     });
 
     it('renders a valid anatomy with APG roles', () => {
@@ -625,6 +687,158 @@ describe('Menu submenus', () => {
         expect(subPopup.getAttribute('data-state')).toBe('closed');
     });
 
+    describe('Tab leaves the menu (#263)', () => {
+        const tab = (el: HTMLElement, shiftKey = false) => {
+            const e = new KeyboardEvent('keydown', { key: 'Tab', shiftKey, cancelable: true, bubbles: true });
+            el.dispatchEvent(e);
+            return e;
+        };
+
+        it('Tab and Shift+Tab on an item close the menu, unprevented, without refocusing the trigger', async () => {
+            for (const shiftKey of [false, true]) {
+                const onOpenChange = vi.fn();
+                const host = document.createElement('div');
+                container.appendChild(host);
+                render(
+                    <Menu.Root onOpenChange={onOpenChange}>
+                        <Menu.Trigger>Actions</Menu.Trigger>
+                        <Menu.Popup>
+                            <Menu.Item value="rename">Rename</Menu.Item>
+                        </Menu.Popup>
+                    </Menu.Root>,
+                    host,
+                );
+                const trigger = host.querySelector<HTMLElement>('[data-part="trigger"]')!;
+                trigger.click();
+                const item = host.querySelector<HTMLElement>('[data-part="item"]')!;
+                item.focus();
+                const e = tab(item, shiftKey);
+                // The browser's own Tab moves focus onward — never prevented.
+                expect(e.defaultPrevented).toBe(false);
+                await tick();
+                expect(onOpenChange).toHaveBeenLastCalledWith(false);
+                expect(trigger.getAttribute('aria-expanded')).toBe('false');
+                // happy-dom moves no focus on Tab: had the close restored
+                // focus, it would be on the trigger now.
+                expect(document.activeElement).not.toBe(trigger);
+            }
+        });
+
+        it('Tab inside a submenu closes the whole chain', async () => {
+            const { rootTrigger, subTrigger, subPopup } = mountSub();
+            rootTrigger.click();
+            subTrigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', cancelable: true, bubbles: true }));
+            expect(subPopup.getAttribute('data-state')).toBe('open');
+            const email = subPopup.querySelector<HTMLElement>('[data-part="item"]')!;
+            email.focus();
+            expect(tab(email).defaultPrevented).toBe(false);
+            await tick();
+            await tick();
+            expect(rootTrigger.getAttribute('aria-expanded')).toBe('false');
+            expect(subPopup.getAttribute('data-state')).toBe('closed');
+            expect(document.activeElement).not.toBe(rootTrigger);
+            expect(document.activeElement).not.toBe(subTrigger);
+        });
+
+        it('Tab on a sub-trigger closes the chain too', async () => {
+            const { rootTrigger, subTrigger } = mountSub();
+            rootTrigger.click();
+            subTrigger.focus();
+            expect(tab(subTrigger).defaultPrevented).toBe(false);
+            await tick();
+            expect(rootTrigger.getAttribute('aria-expanded')).toBe('false');
+        });
+
+        it('focus moving outside the menu closes it; onto the trigger it does not', async () => {
+            const outside = document.createElement('button');
+            document.body.appendChild(outside);
+            try {
+                const { rootTrigger, subTrigger, subPopup } = mountSub();
+                rootTrigger.click();
+                subTrigger.click();
+                expect(subPopup.getAttribute('data-state')).toBe('open');
+                // Focus inside any level, or onto the trigger, keeps it open.
+                subPopup.querySelector<HTMLElement>('[data-part="item"]')!.focus();
+                rootTrigger.focus();
+                await tick();
+                expect(rootTrigger.getAttribute('aria-expanded')).toBe('true');
+
+                outside.focus();
+                await tick();
+                expect(rootTrigger.getAttribute('aria-expanded')).toBe('false');
+                expect(subPopup.getAttribute('data-state')).toBe('closed');
+                // Focus stays where it went.
+                expect(document.activeElement).toBe(outside);
+
+                // An ordinary close afterwards restores focus again.
+                rootTrigger.focus();
+                rootTrigger.click();
+                container.querySelector<HTMLElement>('[data-part="item"]')!.focus();
+                rootTrigger.click();
+                await tick();
+                expect(document.activeElement).toBe(rootTrigger);
+            } finally {
+                outside.remove();
+            }
+        });
+    });
+
+    describe('loop', () => {
+        const arrow = (el: HTMLElement, key: string) =>
+            el.dispatchEvent(new KeyboardEvent('keydown', { key, cancelable: true, bubbles: true }));
+
+        function mountLoop(loop?: boolean) {
+            render(
+                <Menu.Root loop={loop}>
+                    <Menu.Trigger>Actions</Menu.Trigger>
+                    <Menu.Popup>
+                        <Menu.Item value="a">A</Menu.Item>
+                        <Menu.Item value="b">B</Menu.Item>
+                        <Menu.Sub>
+                            <Menu.SubTrigger value="more">More</Menu.SubTrigger>
+                            <Menu.SubPopup>
+                                <Menu.Item value="x">X</Menu.Item>
+                                <Menu.Item value="y">Y</Menu.Item>
+                            </Menu.SubPopup>
+                        </Menu.Sub>
+                    </Menu.Popup>
+                </Menu.Root>,
+                container,
+            );
+            container.querySelector<HTMLElement>('[data-part="trigger"]')!.click();
+            const [a, , x, y] = Array.from(container.querySelectorAll<HTMLElement>('[data-part="item"]'));
+            return { a: a!, x: x!, y: y!, more: container.querySelector<HTMLElement>('[data-part="sub-trigger"]')! };
+        }
+
+        it('wraps at the ends by default, at every level', () => {
+            const { a, x, y, more } = mountLoop();
+            a.focus();
+            arrow(a, 'ArrowUp');
+            expect(document.activeElement).toBe(more);
+            more.click();
+            y.focus();
+            arrow(y, 'ArrowDown');
+            expect(document.activeElement).toBe(x);
+        });
+
+        it('loop={false} stops at the ends, at every level', () => {
+            const { a, x, y, more } = mountLoop(false);
+            a.focus();
+            arrow(a, 'ArrowUp');
+            expect(document.activeElement).toBe(a);
+            more.focus();
+            arrow(more, 'ArrowDown');
+            expect(document.activeElement).toBe(more);
+            more.click();
+            y.focus();
+            arrow(y, 'ArrowDown');
+            expect(document.activeElement).toBe(y);
+            x.focus();
+            arrow(x, 'ArrowUp');
+            expect(document.activeElement).toBe(x);
+        });
+    });
+
     it('a disabled sub-trigger neither opens nor presses', () => {
         const { rootTrigger, subTrigger, subPopup } = mountSub(() => {}, true);
         rootTrigger.click();
@@ -1013,5 +1227,173 @@ describe('Menu.ContextTrigger', () => {
         surface.focus();
         await tick();
         expect(surface.hasAttribute('data-focus-visible')).toBe(false);
+    });
+});
+
+describe('Menu.ContextTrigger lent to a zero host (#450)', () => {
+    let container: HTMLElement;
+    beforeEach(() => {
+        container = document.createElement('div');
+        document.body.appendChild(container);
+    });
+    afterEach(() => { container.remove(); });
+
+    function mountLent(opts: { hostDisabled?: boolean; strategy?: PositionStrategy } = {}) {
+        render(
+            <Menu.Root positionStrategy={opts.strategy}>
+                <Menu.ContextTrigger asChild>
+                    {(p) => (
+                        <Card.Root lend={p} aria-disabled={opts.hostDisabled ? 'true' : undefined}>
+                            <span>Right-click the card</span>
+                        </Card.Root>
+                    )}
+                </Menu.ContextTrigger>
+                <Menu.Popup>
+                    <Menu.Item value="copy">Copy</Menu.Item>
+                    <Menu.Item value="paste">Paste</Menu.Item>
+                </Menu.Popup>
+            </Menu.Root>,
+            container,
+        );
+        return container.querySelector<HTMLElement>('[data-scope="card"][data-part="root"]')!;
+    }
+    const popupState = () => container.querySelector('[data-scope="menu"][data-part="popup"]')!.getAttribute('data-state');
+
+    it('renders no context-trigger element: the card is the surface, with its own anatomy', () => {
+        const card = mountLent();
+        expect(container.querySelector('[data-part="context-trigger"]')).toBeNull();
+        expect(card.getAttribute('data-scope')).toBe('card');
+        expect(card.hasAttribute('data-state')).toBe(false);
+        expect(card.getAttribute('aria-haspopup')).toBe('menu');
+        const popup = container.querySelector<HTMLElement>('[data-scope="menu"][data-part="popup"]')!;
+        expect(card.getAttribute('aria-controls')).toBe(popup.id);
+        expectAnatomy(container, menuAnatomy);
+    });
+
+    it('a contextmenu on the card opens the menu, a task later', async () => {
+        const card = mountLent();
+        const e = new MouseEvent('contextmenu', { clientX: 40, clientY: 30, bubbles: true, cancelable: true });
+        card.dispatchEvent(e);
+        expect(e.defaultPrevented).toBe(true);
+        expect(popupState()).toBe('closed');
+        await tick();
+        expect(popupState()).toBe('open');
+    });
+
+    it('Shift+F10 opens the menu anchored to the card element', async () => {
+        const anchors: PositionAnchor[] = [];
+        const card = mountLent({ strategy: { apply: (a) => { anchors.push(a); return () => {}; } } });
+        const e = new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true });
+        card.dispatchEvent(e);
+        expect(e.defaultPrevented).toBe(true);
+        await tick();
+        expect(popupState()).toBe('open');
+        expect(anchors.at(-1)).toBe(card);
+    });
+
+    it('a disabled host skips the contextmenu and keydown paths', async () => {
+        const card = mountLent({ hostDisabled: true });
+        const e = new MouseEvent('contextmenu', { clientX: 10, clientY: 10, bubbles: true, cancelable: true });
+        card.dispatchEvent(e);
+        expect(e.defaultPrevented).toBe(false);
+        card.dispatchEvent(new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true }));
+        await tick();
+        expect(popupState()).toBe('closed');
+    });
+
+    it('a re-rendering host keeps one chained ref: its own ref never detaches', async () => {
+        // sigx patches a CHANGED ref as ref(null) + ref(el); a host that
+        // re-renders often (a virtual list while scrolling) must not see its
+        // own ref churn because the lent one was chained afresh.
+        const own = vi.fn();
+        const state = signal({ n: 0 });
+        const Host = component<{ lend?: PartProps }>(({ props }) => () => (
+            <div {...mergePartProps(props.lend, {
+                'data-scope': 'host',
+                'data-part': 'root',
+                'data-n': String(state.n),
+                ref: own,
+            })}>Host {state.n}</div>
+        ));
+        render(
+            <Menu.Root>
+                <Menu.ContextTrigger asChild>
+                    {(p) => <Host lend={p} />}
+                </Menu.ContextTrigger>
+                <Menu.Popup><Menu.Item value="a">A</Menu.Item></Menu.Popup>
+            </Menu.Root>,
+            container,
+        );
+        const host = container.querySelector<HTMLElement>('[data-scope="host"]')!;
+        for (let i = 1; i <= 4; i++) {
+            state.n = i;
+            await tick();
+        }
+        expect(host.getAttribute('data-n')).toBe('4');
+        // The lender re-renders too: opening flips its data-state.
+        host.dispatchEvent(new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true }));
+        await tick();
+        expect(popupState()).toBe('open');
+        state.n = 5;
+        await tick();
+        expect(own).toHaveBeenCalledTimes(1);
+        expect(own).toHaveBeenCalledWith(host);
+        expect(own).not.toHaveBeenCalledWith(null);
+    });
+
+    it('a Box hosts it the same way', async () => {
+        render(
+            <Menu.Root>
+                <Menu.ContextTrigger asChild>
+                    {(p) => <Box lend={p} pad="md">Zone</Box>}
+                </Menu.ContextTrigger>
+                <Menu.Popup><Menu.Item value="a">A</Menu.Item></Menu.Popup>
+            </Menu.Root>,
+            container,
+        );
+        expect(container.querySelector('[data-part="context-trigger"]')).toBeNull();
+        const box = container.querySelector<HTMLElement>('[data-scope="box"][data-part="root"]')!;
+        expect(box.getAttribute('aria-haspopup')).toBe('menu');
+        box.dispatchEvent(new MouseEvent('contextmenu', { clientX: 5, clientY: 5, bubbles: true, cancelable: true }));
+        await tick();
+        expect(popupState()).toBe('open');
+    });
+});
+
+describeTriggerHandlers('Menu.Trigger', '[data-scope="menu"][data-part="trigger"]', (p, child) => (
+    <Menu.Root><Menu.Trigger {...p}>{child}</Menu.Trigger></Menu.Root>
+));
+
+describe('Menu.Trigger handler ordering (#486)', () => {
+    let container: HTMLElement;
+    beforeEach(() => {
+        container = document.createElement('div');
+        document.body.appendChild(container);
+    });
+    afterEach(() => container.remove());
+
+    it('onClick runs once, after the open; onKeydown after the menu-button keys', () => {
+        const state = signal({ open: false });
+        const clicks: boolean[] = [];
+        const keys: boolean[] = [];
+        render(
+            <Menu.Root model={[state, 'open']}>
+                <Menu.Trigger
+                    onClick={() => clicks.push(state.open)}
+                    onKeydown={(e: KeyboardEvent) => keys.push(e.defaultPrevented)}
+                >Actions</Menu.Trigger>
+                <Menu.Popup><Menu.Item value="a">A</Menu.Item></Menu.Popup>
+            </Menu.Root>,
+            container,
+        );
+        const trigger = container.querySelector<HTMLElement>('[data-scope="menu"][data-part="trigger"]')!;
+        trigger.click();
+        expect(clicks).toEqual([true]);
+        state.open = false;
+        trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+        // The trigger's own ArrowDown handling ran first: it opened the menu
+        // and claimed the key.
+        expect(state.open).toBe(true);
+        expect(keys).toEqual([true]);
     });
 });

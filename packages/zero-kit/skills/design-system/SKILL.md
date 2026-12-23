@@ -48,7 +48,7 @@ component's anatomy). No component code is ever written or changed.
      build.mjs           # runStandardBuild — validate → compile → report → writeArtifacts
      src/tokens.ts       # the brief's TokensInput (roles, system, themes)
      src/button.ts       # the brief's worked Button recipe
-     src/baseline.ts     # @sigx/zero-basic's 52 recipes, copied whole — yours now
+     src/baseline.ts     # @sigx/zero-basic's 60 recipes, copied whole — yours now
      src/recipes.ts      # [...fitRecipesToVocabulary(baseline, tokens) minus button, button]
      src/design-system.ts, src/index.ts
    ```
@@ -99,7 +99,10 @@ component's anatomy). No component code is ever written or changed.
    (`primary|secondary|accent|neutral|info|success|warning|error`, the
    default when `roles` is omitted) unless the brief demands otherwise, and
    add/rename/drop roles freely when it does (e.g. Material-style
-   `surface: { content: false, soft: false }` tonal steps).
+   `surface: { axis: false, soft: false }` tonal steps). `axis: false` keeps
+   a role off the `color` axis — a token recipes read, not a value a control
+   can be; left out, a role with `content: false` or `soft: false` is
+   inferred to be such a fill, and every other role is an axis value.
 
    **Then derive the themes, don't author them.** Name the hues that carry
    the brief and let the kit solve every other colour:
@@ -136,6 +139,11 @@ component's anatomy). No component code is ever written or changed.
      paste that rather than guessing).
    - oklch() everywhere; keep hue families consistent between light and dark.
    - `softMix` (0.08–0.2) controls the derived `-soft` tinted surfaces.
+     Their ink, `x-soft-content`, defaults to `x` itself and is measured
+     against `x-soft` like `x-content` against `x` (#421). A light, bright
+     role — amber, yellow, a pale neutral — rarely reads on its own tint:
+     set `x-soft-content` to the validator's `suggest` value rather than
+     darkening the role.
    - **Structural feel goes in `system`, declared once for the whole design
      system — not repeated per theme.** Categories today: `radius`
      (selector/field/box), `size` (selector/field), `spacing`, `shadow`,
@@ -159,6 +167,15 @@ component's anatomy). No component code is ever written or changed.
    - The keys inside a category are **yours**: `recommended` is what
      `@sigx/zero/css` ships fallbacks for, not a limit. Declare
      `radius: { pill: '9999px' }` and it flows into your manifest.
+   - If the brief names its own shape scale or type ramp (M3's
+     `extra-small … full`), declare it by those names and **map** zero's
+     structural roles onto it rather than adding `selector`/`field`/`box`
+     aliases: `system.structural: { radius: { selector: 'extra-small',
+     field: 'extra-small', box: 'medium' } }` (`text` roles map the same
+     way). Token hints, fallbacks and the layout Box resolve through it, the
+     manifest records `tokens.structural`, and `var(--radius-box)` still
+     works — the kit emits it as `var(--radius-medium)`. A mapped key must be
+     declared, and a mapped role must not also be declared by its own name.
    - **Typography is the axis a style brief leans on hardest.**
      `typography` declares `fonts` (FAMILIES — `--font-sans` is a stack, never
      a size), `weights`, `leading`, `tracking`, and the `--text-*` size ramp.
@@ -179,6 +196,15 @@ component's anatomy). No component code is ever written or changed.
      validator rejects `700px` and `1.5rem`, because CSS drops both silently.
      Fluid type belongs in `sizes` as a `clamp()`, not in the generator: the
      bounds are a design decision, not a ratio.
+     A brief that names **type roles** (Material's `title-medium`, a
+     "caption" / "eyebrow" voice) declares them whole under
+     `typography.roles` — name → `{ size, leading, weight, tracking, font? }`.
+     Each field emits into its ramp under the role's name
+     (`--text-title-medium`, `--leading-title-medium`, `--weight-title-medium`,
+     `--tracking-title-medium`, `--font-title-medium`); a recipe block reads
+     all of one role's tokens, and the validator warns when it mixes two. A
+     role name must not also be a key in `sizes` / `leading` / `weights` /
+     `tracking` / `fonts`.
    - **Density and elevation are personality axes too.** `spacing` emits
      `--space-*` (padding, gap, margin) and `shadow` emits `--shadow-*`.
      Recipes reference them instead of literal rems and box-shadows, so the
@@ -211,6 +237,9 @@ component's anatomy). No component code is ever written or changed.
    - DS-specific tokens (a blur radius, a glow color…) go in `custom`
      declarations (name → `{ description, syntax? }`), valued per-theme in
      `custom` — never in `extra`, which the validator flags as undeclared.
+     A value no theme changes (an opacity, a blur) goes once in
+     `system.custom` instead; a theme then omits it, or overrides it in its
+     own `custom`.
      A custom token inside a category namespace (`--radius-…`) is an error;
      declare it in `system` instead.
 
@@ -320,9 +349,28 @@ component's anatomy). No component code is ever written or changed.
      an unconditional one would defeat the UA's hiding of the closed
      popover. Stacked/offset effects key on the published `--toast-index` /
      `--toast-count` custom properties, the same contract idea as
-     `--press-*`. The toast root also carries `data-color` per toast, so a
+     `--press-*`, plus the measured `--toast-height` / `--toast-offset`
+     (the heights of the newer toasts in front) and the viewport's
+     `data-state` (`open` while the stack is expanded): enough to deal a
+     resting stack as cards and fan it out on `open`, or to ignore it and
+     keep a column (then `skipStates: { viewport: ['open', 'closed'] }`).
+     All four properties are web runtime properties — in a design system
+     that also builds lynx they go in `targets.web`. A promise toast's
+     `indicator` (`loading|complete|error`) is a paint part: draw each state
+     distinctly and cancel the loading spin under reduced motion. The toast root also carries `data-color` per toast, so a
      `variants.color` block routing roles through a component token is the
      natural shape.
+   - **Swipe to dismiss moves the part by `--swipe-x` / `--swipe-y`** (#293)
+     — on a toast root and a drawer sheet (`data-l-dock="sheet"`). Compose
+     `translate(var(--swipe-x, 0px), var(--swipe-y, 0px))` FIRST into the
+     part's `transform` in every state (a swiped part keeps its offset while
+     it exits), drop the transition while `[data-swiping]` so it tracks the
+     pointer, keep `transform` in the open transition so a short drag springs
+     back, and set `touch-action` (`none` on a toast; `pan-y` / `pan-x` on a
+     reading-edge / block-edge sheet) so a touch drag reaches the gesture.
+     Web runtime properties: `targets.web` in a design system that builds
+     lynx. On a drawer panel, key the offset at a weight above the presence's
+     open `transform` (`&[data-l-dock="sheet"][data-state]`).
    - **A disclosure panel animates through `::details-content`.** Collapsible
      and Accordion are native `<details>`, so the height animation belongs on
      the browser's own wrapper, with `interpolate-size` making `auto` a legal
@@ -351,14 +399,25 @@ component's anatomy). No component code is ever written or changed.
      `*trigger` part in a component with **no `popup` part** — collapsible, accordion, tree-view, i.e. the ones
      that disclose *in flow* — must differentiate its states on itself or on a
      sibling `*indicator`. Tree-view's rotating `branch-indicator` is the
-     idiomatic answer; collapsible and accordion declare no indicator part, so
-     the signal has nowhere to go but the header itself — a tint, an accent ink,
-     an inset rule under it. If you have a reason for an in-flow trigger to say
+     idiomatic answer. Collapsible and accordion declare an `indicator` too
+     (#437), a chevron slot inside the trigger — but it is optional, rendered
+     only where the app places `Collapsible.Indicator` / `Accordion.Indicator`,
+     so style it AND keep the header itself saying it (a tint, an accent ink,
+     an inset rule under it): a trigger without one has nothing else. If you have a reason for an in-flow trigger to say
      nothing, `skipStates: { trigger: ['open'] }` waives the rule — state the
      reason. Triggers of components that open an *overlay* (dialog, popover,
      tooltip, menu, select, combobox) are **outside the rule entirely**, not
      waived by it: the revealed thing floats above the page and takes focus, so
      whether the trigger also changes is your call and the guard never asks.
+   - **A floating label notches a real outline, never a painted one.** If your
+     text field floats its label onto the border, style Input's optional
+     `outline` (a `<fieldset>` laid over the control) and its `notch` (the
+     `<legend>`, #468): size the notch from the runtime-published
+     `--input-label-inline-size` at the scale you float the label with, open
+     it only while the label is floated, and let the engine cut the border.
+     Backing the label with the surface colour is wrong over any image,
+     gradient or container you did not anticipate. A skin whose label never
+     floats sets both parts `display: none` and keeps the control's border.
    - **Spell direction logically. It is a correctness rule, not a style.**
      `inset-inline-start` / `margin-inline-*` / `padding-inline-*` /
      `border-inline-*`, never `left` / `right` / `margin-left` / `border-left`.
@@ -383,6 +442,17 @@ component's anatomy). No component code is ever written or changed.
        entry. A recipe whose geometry rides a logical spelling restates it
        physically (`top`/`left`/`margin-left`/`transform: translate…()`) in
        its `targets.lynx` section.
+     - **Logical sizing is translated, not refused.** Lynx ignores
+       `block-size`/`inline-size` and their `min-`/`max-` variants
+       (measured, signalxjs/lynx#1250), but it has no writing modes, so the
+       lynx emitter rewrites them to `height`/`width` (`min-height`, …) in
+       declarations, raw `targets.lynx.css` and keyframes. Author them as on
+       the web; there is nothing to restate.
+     - **Keep authoring in `rem` for lynx too.** Lynx resolves `rem` against
+       its 14px default page font size, not the web's 16px, so the lynx
+       emitter rewrites every `rem` length to `px` at 16px/rem (measured,
+       signalxjs/lynx#1183). A `targets.lynx` section written in `rem` gets
+       the same size it would on the web; do not pre-scale it.
      - **`transform` has no logical form**, so it needs a shape rather than a
        rename: put the sign in a custom property and rebind it. This is the one
        case the lint cannot see, so it is on you.
@@ -574,9 +644,32 @@ component's anatomy). No component code is ever written or changed.
        Chrome treats range inputs as ALWAYS `:focus-visible` — even on
        mouse focus — so an input-box outline reads as a stuck rectangle on
        press; the halo must BE the focus indicator. Fill the track with the
-       runtime-published `--slider-percent` as a gradient stop, and revert
+       runtime-published `--slider-percent` as a gradient stop (a handle
+       that stands in a gap cuts it from the unitless `--slider-fraction`
+       and `--slider-start-fraction` — never paint the surface behind the
+       slider over the track, #468), and revert
        to `appearance: 'auto'` under `forced-colors` (native rendering
        knows forced colors better than a custom skin).
+   - **Popup geometry is published too — size floating parts from it.** The
+     position strategy writes `--anchor-width`/`--anchor-height` (the
+     anchor's size), `--available-width`/`--available-height` (the room on
+     the side the popup opened to, less `collisionPadding`) and
+     `--transform-origin` (the anchor-facing edge, e.g. `top left`) on every
+     select, combobox, menu, popover and tooltip popup. A listbox popup
+     should be `boxSizing: 'border-box', minWidth: 'var(--anchor-width,
+     12rem)', maxHeight: 'min(20rem, var(--available-height, 20rem))',
+     overflowY: 'auto'` rather than a fixed width that ignores its trigger;
+     a popup that scales in sets `transformOrigin: 'var(--transform-origin,
+     center)'`. Always read them with a fallback. They are runtime
+     properties, so web-only: in a design system that also builds lynx, put
+     them in the recipe's `targets.web` section.
+   - **Paint the popup arrow with `popupArrow`.** Popover, tooltip and menu
+     have an `arrow` part the strategy points at the anchor through
+     `--arrow-x`/`--arrow-y`. Do not hand-place it: `popupArrow(scope,
+     { size, paint })` (from `@sigx/zero-kit/define`) is the whole geometry,
+     and `paint` is just the popup's own `background` and `border`; spread
+     `popupArrowHost(scope)` into the popup's `selectors` so the arrow is not
+     clipped. Web-only, like the geometry above.
    - `RecipeInput.css` takes raw CSS for anything the typed surface can't say.
    - **Style Button first, and make its axes compose.** It is the component a
      design system is judged on, and the only one where all three axes matter
@@ -699,8 +792,8 @@ component's anatomy). No component code is ever written or changed.
         whole system.** Usually it means you declared a vocabulary wider than
         the one you built — narrow the declaration, wire the step, or say the
         vocabulary belongs to one scope in `tokens.scopes`. The one
-        exemption is colour: a role declared `content: false` or `soft: false`
-        is a fill or a hairline (Material's `surface*`, `outline`), which is a
+        exemption is colour: a role declared `axis: false` (or, without
+        `axis`, `content: false` or `soft: false`) is a fill or a hairline (Material's `surface*`, `outline`), which is a
         token and not something a control can be, so it is never expected on
         the `color` axis.
    - **Declare the `variant` axis and any custom axes** (`tokens.variants` /
@@ -820,9 +913,10 @@ component's anatomy). No component code is ever written or changed.
      reaches the popup, because zero has no portals. Don't look for a per-part
      restriction in `tokens.scopes`; there isn't one, and `parts` is rejected
      by name to keep it that way (docs/architecture.md, "Declared vocabulary").
-     (A part whose anatomy declares `carries` — timeline's `marker` and
-     steps' `item` carry `color` — takes the SAME axis per instance:
-     `<Timeline.Marker color="error">`, `<Steps.Item color="error">`. That
+     (A part whose anatomy declares `carries` — timeline's `marker`,
+     steps' `item` and stats' `item` carry `color` — takes the SAME axis
+     per instance: `<Timeline.Marker color="error">`,
+     `<Steps.Item color="error">`, `<Stats.Item color="warning">`. That
      is one vocabulary on a second carrier, not a second vocabulary; just
      key your `variants.color.<c>` values on the part, not the root — a
      root-keyed value leaves the part's own attribute matching nothing,
@@ -1031,7 +1125,7 @@ the reader differentiating. Errors fail the command; warnings fail it under
 | `button-affordance` | error | a part zero renders as a real `<button>` with no unconditional `appearance` reset, so the user agent paints its chip | — (set `appearance: none`) |
 | `axis-value-coverage/gap` | error | a declared step a sibling scope implements that this scope neither paints nor claims as its base | `tokens.scopes` |
 | `axis-value-coverage/ambiguous-base` | error | two values written as empty entries, both claiming the base | — |
-| `axis-value-coverage/unused` | warning | a declared value no recipe paints or claims; or one in no scope's vocabulary | a role declared `content: false` / `soft: false` (a fill, not an axis value) |
+| `axis-value-coverage/unused` | warning | a declared value no recipe paints or claims; or one in no scope's vocabulary | a role declared `axis: false`, or without `axis` one with `content: false` / `soft: false` (a fill, not an axis value) |
 | `axis-coverage` | warning | a styled scope that accepts a declared `color`/`size` axis and wires nothing | `roles: {}` / `sizes: []`; `tokens.scopes.<scope>.colors: []` / `.sizes: []` |
 | `reduced-motion/loop` | error | an infinite animation with no `animation: none` on the same selector under `prefers-reduced-motion: reduce` — the kit collapses durations there, so a loop strobes rather than stops | — |
 
@@ -1117,7 +1211,7 @@ Five live in this repo, in increasing distance from the defaults:
   easings, hard offset shadows drawn in the foreground colour, a 1.414 type
   ratio. Generated from this skill.
 - `@sigx/zero-material` — a foreign vocabulary: thirteen colour roles, a
-  `level1`–`level5` elevation ramp, `soft: false` tonal surfaces, and a role
+  `level1`–`level5` elevation ramp, `axis: false` tonal surfaces and containers, and a role
   (`outline`) with `content: false`. Read this one when the brief needs names
   the recommended eight don't cover.
 - `@sigx/zero-heroui` — a differently *shaped* vocabulary rather than a wider

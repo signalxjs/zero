@@ -61,6 +61,9 @@ export {
     STATE_NAMES,
     STATE_SYNONYMS,
     PLACEMENT_VOCABULARY,
+    DOMAIN_FLAG_PREFIX,
+    domainFlagKey,
+    domainFlagAttrs,
     dataAttr,
     stateAttr,
 } from './data-attrs.js';
@@ -83,8 +86,10 @@ export type { Anatomy, AnatomyJSON, CarriedAxis, PartPaint, PartSpec, PartJSON, 
 export { defineAnatomy, defaultPropOf, changeEventOf } from './anatomy.js';
 
 export { variantAttrs, RESERVED_AXES, VARIANT_AXES, MOD_ATTR_PREFIX } from './variant-attrs.js';
-export type { WithHtmlAttrs, HtmlAttrValue } from './html-attrs.js';
+export type { WithHtmlAttrs, HtmlAttrValue, ReservedByZero } from './html-attrs.js';
 export { htmlAttrs, RESERVED_DATA_ATTRS } from './html-attrs.js';
+export type { LentBag } from './merge-part-props.js';
+export { mergePartProps } from './merge-part-props.js';
 
 export {
     CLASS_GRAMMAR_VERSION,

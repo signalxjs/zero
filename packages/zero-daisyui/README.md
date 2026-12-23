@@ -21,12 +21,19 @@ Override `--depth: 0` on a subtree to flatten it.
 
 The modal drawer sheet **slides** in from its edge and back out, the way daisy's
 `drawer-side` does (`translate` over 0.3s), instead of fading (#83). The travel
-flips with the placement and with `dir="rtl"`, and reduced motion drops it.
+flips with the placement and with `dir="rtl"`, and reduced motion drops it. A
+`top`/`bottom` sheet (#291) spans the viewport's width, rounds its inner
+corners, and rises (or drops) on the block axis, which never mirrors.
 
 The checkbox tick, the radio dot and the rating fill are **drawn**, not typeset:
 each is geometry that interpolates between states, so it rides the size ramp and
 animates. Under `forced-colors` and `print` the checkbox swaps to a `✔`/`−`
 glyph; the rating keeps its geometry, since no glyph can say "half".
+
+Daisy has no group component for radios or checkboxes; its forms stack rows. The
+`radio-group` and `checkbox-group` roots stack their items the same way, and
+`orientation="horizontal"` lays them in a wrapping row with a `--space-lg` gap
+(#393).
 
 The slider is **rebuilt** with `appearance: none` (#26), like every other skin,
 instead of a stock native range behind `accent-color`: daisy's `range.css` track
@@ -73,8 +80,7 @@ fidelity; the same trade as the ratios below.
 Five of daisy's own ratios are deliberately moved, and only these five: the
 unchecked toggle knob and the unfilled rating symbol are base-content at **60%**
 rather than daisy's 50% and 20%, the rating's default `warning` fill is deepened
-**60/40** toward its content pair, the progress bar's fill **90/10** (its
-`complete` green **55/45**), and the role **ink** — the colour a transparent or
+**60/40** toward its content pair, the progress bar's fill **90/10**, and the role **ink** — the colour a transparent or
 tinted surface draws a label, a border, a focus ring or an error message with —
 is the role mixed toward `--color-base-content`, per role, rather than the raw
 role token daisy draws with. Each was measured under 3:1 against the surface it
@@ -197,6 +203,24 @@ every tint in the light theme leaned red — warning's came out pink.
 
 On `./components`, `Steps.Item` takes the same `color` union as the Root.
 
+## Per-stat colour
+
+`<Stats.Item color="warning">` colours one figure's value while the Root's
+`color` paints the rest of the row (#161). The item re-carries the colour
+axis, so the recipe keys `--stats-accent` on `item`; a root colour reaches
+every item exactly as before.
+
+Measuring every role on a stat's value for the first time found the raw
+role unreadable as ink in 13 cells: the light theme's `accent`, `info`,
+`success`, `warning` and `error` (1.8–2.9:1), nord's muted roles
+(1.4–2.5:1) and the dark themes' `neutral`, which is darker than the page
+(1.1–1.3:1). The value now takes `roleInk`, the per-role share of the role
+over `base-content` that field and button text already use. Every cell
+clears 3:1 (worst 3.32:1, dim `neutral`); the value is large text, and 12
+cells sit in the 3–4.5:1 band the audit reports as an AA warning.
+
+On `./components`, `Stats.Item` takes the same `color` union as the Root.
+
 ## Deriving from this skin: the public hooks
 
 A product skin built on this one with `extendDesignSystem` (from
@@ -205,7 +229,10 @@ A product skin built on this one with `extendDesignSystem` (from
 `components[scope].hooks`. Today that is the component-level colour and
 metric properties of button (`--btn-accent`, `--btn-on-accent`, `--btn-soft`,
 `--btn-ink`), switch (`--switch-size`, `--switch-accent`, `--switch-ink`),
-badge, table, card, timeline, toggle-group, skeleton and collapsible; the
+badge, table, card, timeline, toggle-group, chip (`--chip-accent`,
+`--chip-on-accent`) and chip-group (`--chip-group-accent`,
+`--chip-group-on-accent`, which a chip inside falls back to), skeleton and
+collapsible; the
 dialog popup's `zero-daisy-pop` keyframe; and the collapsible trigger's
 `::after` chevron. Anything else a patch reaches — `--switch-p`, the spinner
 keyframes, the menu's checkmark `::after` — is private and may change in any

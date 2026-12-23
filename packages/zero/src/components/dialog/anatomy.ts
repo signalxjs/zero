@@ -12,9 +12,13 @@ export const dialogAnatomy = defineAnatomy('dialog', {
         flags: ['disabled', 'focus-visible', 'pressed', 'press-animating'],
         tokens: ['color', 'radius-field', 'size', 'text'],
         asChild: true,
+        absorbable: true,
     },
+    // Mirrors the trigger's axis attributes (#514): the popup is a top-layer
+    // sibling of the carrier, so this is how a variant reaches the surface.
     popup: {
         element: 'dialog',
+        mirrorsAxes: true,
         states: ['open', 'closed'],
         tokens: ['color', 'radius-box'],
     },
@@ -46,6 +50,7 @@ export const dialogAnatomy = defineAnatomy('dialog', {
         flags: ['disabled', 'focus-visible', 'pressed', 'press-animating'],
         tokens: ['color', 'radius-field', 'size'],
         asChild: true,
+        absorbable: true,
     },
     // The least-destructive action of an alert dialog — behaviorally a close
     // button, but a distinct part: recipes style it as the quiet member of
@@ -58,6 +63,7 @@ export const dialogAnatomy = defineAnatomy('dialog', {
         flags: ['disabled', 'focus-visible', 'pressed', 'press-animating'],
         tokens: ['color', 'radius-field', 'size'],
         asChild: true,
+        absorbable: true,
     },
 }, {
     models: [

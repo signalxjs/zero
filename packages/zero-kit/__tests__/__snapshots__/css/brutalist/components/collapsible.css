@@ -55,10 +55,43 @@
         outline-offset: 3px;
     }
 
+    [data-scope="collapsible"][data-part="trigger"]:where(button) {
+        appearance: none;
+        margin: 0;
+        border: 0;
+        background: none;
+        color: inherit;
+        font-style: inherit;
+        line-height: inherit;
+        text-align: start;
+        inline-size: 100%;
+        box-sizing: border-box;
+    }
+
+    [data-scope="collapsible"][data-part="indicator"] {
+        flex: none;
+        width: 0.75em;
+        height: 0.75em;
+        background: currentColor;
+        clip-path: polygon(0% 20%, 100% 20%, 50% 85%);
+    }
+
+    [data-scope="collapsible"][data-part="indicator"][data-state="open"] {
+        rotate: 180deg;
+    }
+
     [data-scope="collapsible"][data-part="panel"] {
         padding: var(--space-md);
         border-top: var(--border) solid var(--color-base-content);
         line-height: var(--leading-normal);
+        overflow: clip;
+    }
+
+    [data-scope="collapsible"][data-part="panel"][data-state="closed"][hidden] {
+        block-size: 0;
+        padding-block: 0;
+        border-block-width: 0;
+        animation: none;
     }
 
     [data-scope="collapsible"][data-part="root"][data-color="primary"] {
@@ -142,6 +175,18 @@
 
         [data-scope="collapsible"][data-part="panel"] {
             padding: var(--space-xl);
+        }
+    }
+
+    @media (forced-colors: active) {
+        [data-scope="collapsible"][data-part="indicator"] {
+            forced-color-adjust: none;
+        }
+    }
+
+    @media print {
+        [data-scope="collapsible"][data-part="indicator"] {
+            print-color-adjust: exact;
         }
     }
 

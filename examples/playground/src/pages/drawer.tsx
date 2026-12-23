@@ -7,6 +7,8 @@ const DrawerDemos = component(({ signal }) => {
     // What the responsive drawer REPORTED — the e2e reads it to prove a
     // regime switch says nothing (#82).
     const reported = signal({ openChange: 0, close: 0 });
+    // Why the bottom sheet last closed — `swipe` after a drag to its edge (#293).
+    const sheet = signal({ reason: 'none' });
     return () => (
         <>
             <p>
@@ -14,7 +16,7 @@ const DrawerDemos = component(({ signal }) => {
                 machinery (top layer, scrim, Escape via <code>cancel</code>, native
                 focus restore) with the edge as its own contract:{' '}
                 <code>data-placement="start|end"</code> from the logical pair, so
-                RTL mirrors free. <code>modal={'{false}'}</code> is the inline
+                RTL mirrors free, plus the block edges <code>top|bottom</code>. <code>modal={'{false}'}</code> is the inline
                 mode: in flow, no dismiss trap, Escape still closes.
             </p>
             <Drawer.Root>
@@ -40,6 +42,32 @@ const DrawerDemos = component(({ signal }) => {
                     <Drawer.Title>Details</Drawer.Title>
                     <p>An inspector panel sits at the reading end.</p>
                     <Drawer.Close>Close details</Drawer.Close>
+                </Drawer.Panel>
+            </Drawer.Root>
+            <p>
+                From a block edge — <code>placement="bottom"</code> and{' '}
+                <code>"top"</code> (#291): a sheet across the viewport's width,
+                as tall as its content up to the design system's cap. Sheet-only
+                (a block-edge drawer never docks), and it never mirrors in RTL.
+                Every modal sheet swipes back to its edge (#293): drag the panel
+                toward the side it sits on — a short drag springs back, and the
+                close reports <code>reason: 'swipe'</code>.
+            </p>
+            <Drawer.Root placement="bottom" onClose={(d: DrawerCloseDetail) => { sheet.reason = d.reason; }}>
+                <Drawer.Trigger>Open bottom sheet</Drawer.Trigger>
+                <Drawer.Panel>
+                    <Drawer.Title>Share</Drawer.Title>
+                    <p>A bottom sheet rises from the block end of the viewport.</p>
+                    <Drawer.Close>Close bottom sheet</Drawer.Close>
+                </Drawer.Panel>
+            </Drawer.Root>
+            <output aria-label="Bottom sheet close reason">Bottom sheet closed by: {sheet.reason}</output>
+            <Drawer.Root placement="top">
+                <Drawer.Trigger>Open top sheet</Drawer.Trigger>
+                <Drawer.Panel>
+                    <Drawer.Title>Announcements</Drawer.Title>
+                    <p>A top sheet drops from the block start.</p>
+                    <Drawer.Close>Close top sheet</Drawer.Close>
                 </Drawer.Panel>
             </Drawer.Root>
             <p>
@@ -72,6 +100,19 @@ const DrawerDemos = component(({ signal }) => {
                     <Drawer.Title visuallyHidden>App menu</Drawer.Title>
                     <p><strong>Acme</strong> workspace</p>
                     <Drawer.Close>Close app menu</Drawer.Close>
+                </Drawer.Panel>
+            </Drawer.Root>
+            <p>
+                <code>dismissible={'{false}'}</code>: the scrim and Escape leave
+                the sheet up, however many times Escape is pressed (#260) — only
+                its own action closes it.
+            </p>
+            <Drawer.Root dismissible={false}>
+                <Drawer.Trigger>Open pinned drawer</Drawer.Trigger>
+                <Drawer.Panel>
+                    <Drawer.Title>Unsaved changes</Drawer.Title>
+                    <p>Review your edits before leaving this panel.</p>
+                    <Drawer.Close>Done reviewing</Drawer.Close>
                 </Drawer.Panel>
             </Drawer.Root>
             <p>Inline (non-modal) — furniture, not a popup:</p>

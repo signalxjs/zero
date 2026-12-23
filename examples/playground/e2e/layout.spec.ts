@@ -16,7 +16,7 @@
  */
 import { expect, test } from '@playwright/test';
 import { bootPage } from './nav';
-import { rootLabelled, settledBox } from './demo';
+import { partsOf, rootLabelled, settledBox } from './demo';
 
 /**
  * How many tracks a grid computes to.
@@ -240,6 +240,41 @@ test.describe('the layout tier resolves through the design system', () => {
         expect(coarse).not.toBe(tight);
     });
 
+    test('a padded Container stays inside a column narrower than its measure', async ({ page }) => {
+        // zero#445: zero ships no reset, so a content-box Container with
+        // `inline-size: 100%` and `pad` ran twice its padding past a column
+        // narrower than its measure. The demo wraps a `measure="lg" pad="xl"`
+        // Container in a 20rem column; its border box must stay inside that
+        // column's content box. Both extreme skins, since the padding rung is
+        // each skin's own.
+        for (const ds of [TIGHT, COARSE]) {
+            // A fresh page per skin: `bootPage` seeds the design system
+            // before load, so it cannot switch one already booted.
+            const fresh = await page.context().newPage();
+            await bootPage(fresh, 'layout', ds);
+            await fresh.setViewportSize({ width: 1600, height: 900 });
+            const container = rootLabelled(fresh, 'container', 'pad="xl"');
+            const box = await settledBox(container, `the padded container under ${ds}`);
+            const column = await settledBox(container.locator('xpath=..'), `its column under ${ds}`);
+            const { padStart, padEnd, ownPad } = await container.evaluate((el) => {
+                const parent = getComputedStyle(el.parentElement!);
+                const own = getComputedStyle(el);
+                return {
+                    padStart: parseFloat(parent.paddingLeft) + parseFloat(parent.borderLeftWidth),
+                    padEnd: parseFloat(parent.paddingRight) + parseFloat(parent.borderRightWidth),
+                    ownPad: parseFloat(own.paddingLeft) + parseFloat(own.paddingRight),
+                };
+            });
+            // Not vacuous: the Container really is padded inline…
+            expect(ownPad, `${ds} padding-inline`).toBeGreaterThan(0);
+            // …and its border box still fits the column's content box.
+            expect(box.x, `${ds} start edge`).toBeGreaterThanOrEqual(column.x + padStart - 1);
+            expect(box.x + box.width, `${ds} end edge`)
+                .toBeLessThanOrEqual(column.x + column.width - padEnd + 1);
+            await fresh.close();
+        }
+    });
+
     test('`prose` tracks the type, not the page', async ({ page }) => {
         // In `ch`, so it is a typographic measure. Asserting it is narrower
         // than `md` is what proves the rung resolved at all rather than
@@ -252,6 +287,92 @@ test.describe('the layout tier resolves through the design system', () => {
         )).width;
         expect(await widthOfMeasure('prose')).toBeLessThan(1600);
         expect(await widthOfMeasure('xs')).toBeLessThan(await widthOfMeasure('md'));
+    });
+
+    test('a grow item gives way to its fixed sibling rather than squeezing it', async ({ page }) => {
+        // #454: `grow` once kept its content basis, so a truncated (nowrap)
+        // line started out as wide as the whole text, overflowed the row,
+        // and the shrink that followed pushed the date beside it down to
+        // its min-content — "Sep 12" wrapped. Growing from a zero basis, the
+        // line takes only what the date leaves. Measured at a phone width,
+        // where the line is far wider than the row.
+        await bootPage(page, 'layout', TIGHT);
+        await page.setViewportSize({ width: 420, height: 900 });
+        const row = rootLabelled(page, 'stack', 'Sep 12');
+        const rowBox = await settledBox(row, 'the truncating row');
+        const item = row.locator(':scope > [data-scope="stack"][data-part="item"][data-l-grow="1"]');
+        const date = row.locator(':scope > span').filter({ hasText: 'Sep 12' });
+        const itemBox = await settledBox(item, 'the grow item');
+        const dateBox = await settledBox(date, 'the date');
+        const { gap, oneLine, truncated } = await row.evaluate((el) => {
+            // The date laid out on its own, on one line: its intrinsic box.
+            const probe = el.querySelector(':scope > span')!.cloneNode(true) as HTMLElement;
+            probe.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap';
+            el.append(probe);
+            const { width, height } = probe.getBoundingClientRect();
+            probe.remove();
+            const grow = el.querySelector(':scope > [data-part="item"]')!;
+            return {
+                gap: parseFloat(getComputedStyle(el).columnGap),
+                oneLine: { width, height },
+                truncated: grow.scrollWidth > grow.clientWidth,
+            };
+        });
+
+        // Not vacuous: the line really is longer than the room it gets.
+        expect(truncated, 'the grow item overflows its own box').toBe(true);
+        // The date stays one line, at its full intrinsic width…
+        expect(dateBox.height, 'the date is one line high').toBeCloseTo(oneLine.height, 0);
+        expect(dateBox.width, 'the date keeps its full width').toBeCloseTo(oneLine.width, 0);
+        // …and the grow item is exactly the row less the date and the gap.
+        expect(Math.abs(itemBox.width - (rowBox.width - dateBox.width - gap))).toBeLessThanOrEqual(1);
+    });
+
+    test('a growing Row fills the height a bounded Col has left, without squashing its header', async ({ page }) => {
+        // #459: `grow` on a stack root. The Col is bounded by an inline
+        // height; its header Row keeps its content height, and the `Row
+        // grow` takes exactly the rest — from a zero basis, with the
+        // grow-keyed `min-block-size: 0` letting it shrink below its long
+        // content so the region inside scrolls instead. Both extreme skins,
+        // since the gap and padding rungs are each skin's own.
+        for (const ds of [TIGHT, COARSE]) {
+            const fresh = await page.context().newPage();
+            await bootPage(fresh, 'layout', ds);
+            await fresh.setViewportSize({ width: 1280, height: 900 });
+            const col = rootLabelled(fresh, 'stack', 'Inbox, fill demo')
+                .and(fresh.locator('[data-orientation="vertical"]'));
+            const rows = partsOf(col, 'stack')('root');
+            const header = rows.filter({ hasText: 'Inbox, fill demo' });
+            const grown = rows.and(fresh.locator('[data-l-grow="1"]'));
+
+            const colBox = await settledBox(col, `the bounded col under ${ds}`);
+            const headerBox = await settledBox(header, `the header row under ${ds}`);
+            const grownBox = await settledBox(grown, `the growing row under ${ds}`);
+            const { gap, padEnd, headerFits, regionScrolls } = await col.evaluate((el) => {
+                const cs = getComputedStyle(el);
+                const head = [...el.children].find((c) => !c.hasAttribute('data-l-grow'))!;
+                const region = el.querySelector('[role="region"]')!;
+                return {
+                    gap: parseFloat(cs.rowGap),
+                    padEnd: parseFloat(cs.paddingBottom) + parseFloat(cs.borderBottomWidth),
+                    headerFits: head.clientHeight >= head.scrollHeight,
+                    regionScrolls: region.scrollHeight > region.clientHeight,
+                };
+            });
+
+            // Not vacuous: the content really is taller than the room left.
+            expect(regionScrolls, `${ds}: the region inside scrolls`).toBe(true);
+            // The header keeps its content height…
+            expect(headerFits, `${ds}: the header is not squashed`).toBe(true);
+            // …the growing row starts right below it…
+            expect(Math.abs(grownBox.y - (headerBox.y + headerBox.height + gap)), `${ds}: top edge`)
+                .toBeLessThanOrEqual(1);
+            // …and ends at the Col's content edge, inside the Col.
+            expect(Math.abs((grownBox.y + grownBox.height) - (colBox.y + colBox.height - padEnd)), `${ds}: bottom edge`)
+                .toBeLessThanOrEqual(1);
+            expect(grownBox.y + grownBox.height).toBeLessThanOrEqual(colBox.y + colBox.height + 1);
+            await fresh.close();
+        }
     });
 
     test('Spacer flexes by default and is fixed when given a step', async ({ page }) => {

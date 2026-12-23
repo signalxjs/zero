@@ -229,7 +229,12 @@ function rewriteRefs(value: string, admits: Admits, counters: Counters): string 
         if (admits.names.has(name)) return whole;
         if (name.startsWith('--color-')) {
             const role = name.slice('--color-'.length);
-            const replacement = role.endsWith('-content')
+            // `-soft-content` is ink ON a soft surface, whose stand-in is
+            // base-200 — so it reads as base-content, not as the base-100
+            // a solid fill's `-content` becomes.
+            const replacement = role.endsWith('-soft-content')
+                ? 'base-content'
+                : role.endsWith('-content')
                 ? 'base-100'
                 : role.endsWith('-soft')
                     ? 'base-200'
@@ -237,6 +242,10 @@ function rewriteRefs(value: string, admits: Admits, counters: Counters): string 
             counters.roles += 1;
             return `var(--color-${replacement}`;
         }
+        // A runtime-published name never reaches either branch: zero's own
+        // are in `admits.names`, and a fragment-declared one sits under its
+        // scope's prefix and never under `--color-` or a category prefix
+        // (`mergeManifests` refuses one there, #456) — so it passes untouched.
         // A category step the design system never declared: collapse to the
         // resting step. Anything else — a component token the recipe itself
         // declares (`--btn-accent`), an app-supplied property read with a

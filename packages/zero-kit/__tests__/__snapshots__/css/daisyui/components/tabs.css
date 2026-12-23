@@ -53,6 +53,16 @@
         outline-offset: 2px;
     }
 
+    [data-scope="tabs"][data-part="indicator"] {
+        display: none;
+    }
+
+    [data-scope="tabs"][data-part="tab-label"] {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-xs);
+    }
+
     [data-scope="tabs"][data-part="panel"] {
         font-size: var(--text-md);
     }

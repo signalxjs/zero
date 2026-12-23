@@ -15,6 +15,13 @@
  * Tabs/ToggleGroup convention); click/Space/Enter select. A step BEFORE the
  * current one renders `data-state="complete"`, derived from registration
  * order, which is DOM order.
+ *
+ * An `optional` step renders the domain flag `data-x-optional=""` (#457), a
+ * fact of the stepper's own domain that a design system paints through the
+ * recipe key `x-optional`. A data attribute carries no accessibility
+ * meaning, so the native button also says it in text: a visually hidden
+ * ", optional" after its label. With `asChild` the app owns the element and
+ * its accessible name, so nothing is injected there; say it yourself.
  */
 import { component, compound, defineInjectable, defineProvide } from 'sigx';
 import type { Define } from 'sigx';
@@ -25,10 +32,13 @@ import {
     createPressFeedback,
     createRovingKeydown,
     dataAttr,
+    domainFlagAttrs,
+    htmlAttrs,
     isFocusVisible,
     renderAsChild,
     synthesizesClickFrom,
     variantAttrs,
+    VisuallyHidden,
 } from '@sigx/zero';
 import type {
     ControllableState,
@@ -38,6 +48,7 @@ import type {
     WithAsChild,
     WithClass,
     WithDisabled,
+    WithHtmlAttrs,
     WithVariantAxesOpen,
 } from '@sigx/zero';
 import { stepperAnatomy } from './anatomy.js';
@@ -76,15 +87,44 @@ export type StepperRootProps =
     & WithVariantAxesOpen<'ext-stepper'>
     & WithDisabled
     & WithClass
+    /** Not `role`: the root is always a `group`. */
+    & Omit<WithHtmlAttrs, 'role'>
     & Define.Slot<'default'>;
 
-const StepperRoot = component<StepperRootProps>(({ props, slots, emit }) => {
+const StepperRoot = component<StepperRootProps>(({ props, slots, emit, signal }) => {
     const state = createControllableState<string>(
         () => props.model,
         props.defaultStep ?? '',
         (v) => emit('stepChange', v),
     );
-    const list = createListController();
+    const inner = createListController();
+    // The item count, published on the root as `--ext-stepper-count` — the
+    // runtime property this scope declares in its anatomy (#456), which a
+    // recipe reads bare (the pack's web grid). Registration is not reactive,
+    // and it happens while the root itself renders its slot, where a write
+    // to the root's own state would be lost — so the tally is re-read once
+    // per microtask after any registration or removal settles.
+    const tally = signal({ items: 0 });
+    let queued = false;
+    const recount = (): void => {
+        if (queued) return;
+        queued = true;
+        queueMicrotask(() => {
+            queued = false;
+            tally.items = inner.items().length;
+        });
+    };
+    const list: ListController = {
+        ...inner,
+        register(item) {
+            const unregister = inner.register(item);
+            recount();
+            return () => {
+                unregister();
+                recount();
+            };
+        },
+    };
 
     const roving = createRovingKeydown({
         list,
@@ -103,28 +143,41 @@ const StepperRoot = component<StepperRootProps>(({ props, slots, emit }) => {
     };
     defineProvide(useStepperContext, () => ctx);
 
-    return () => (
-        <div
-            role="group"
-            aria-label={props.label}
-            data-scope={SCOPE}
-            data-part="root"
-            data-disabled={dataAttr(props.disabled)}
-            {...variantAttrs(props)}
-            class={props.class}
-        >
-            {slots.default?.()}
-        </div>
-    );
+    return () => {
+        const attrs = htmlAttrs(props);
+        return (
+            <div
+                {...attrs}
+                role="group"
+                // `label` is the part's own spelling; an app's `aria-label` fills in without it.
+                aria-label={props.label ?? attrs['aria-label']}
+                data-scope={SCOPE}
+                data-part="root"
+                data-disabled={dataAttr(props.disabled)}
+                style={{ '--ext-stepper-count': String(tally.items) }}
+                {...variantAttrs(props)}
+                class={props.class}
+            >
+                {slots.default?.()}
+            </div>
+        );
+    };
 }, { name: 'Stepper.Root' });
 
 // ── Item ──
 
 export type StepperItemProps =
     & Define.Prop<'value', string, true>
+    /**
+     * An optional step, `data-x-optional`; not required to advance. The
+     * native button appends a visually hidden ", optional" to its name; an
+     * `asChild` element names itself.
+     */
+    & Define.Prop<'optional', boolean, false>
     & WithDisabled
     & WithClass
     & WithAsChild
+    & WithHtmlAttrs
     & Define.Slot<'default', PartProps>;
 
 const StepperItem = component<StepperItemProps>(({ props, slots, onUnmounted, signal }) => {
@@ -181,17 +234,20 @@ const StepperItem = component<StepperItemProps>(({ props, slots, onUnmounted, si
     };
 
     const bag = (): PartProps => ({
+        // First, so the part's own attributes win on any name both set.
+        ...htmlAttrs(props),
         'data-scope': SCOPE,
         'data-part': 'item',
         'data-state': phase(),
         'data-disabled': dataAttr(disabled()),
         'data-focus-visible': dataAttr(focus.visible),
+        ...domainFlagAttrs({ optional: props.optional }),
         tabIndex: isTabbable() ? 0 : -1,
         'aria-current': phase() === 'active' ? 'step' : undefined,
         // asChild elements get the button contract supplied by hand: the
         // native <button> below carries these itself.
         'aria-disabled': props.asChild && disabled() ? 'true' : undefined,
-        role: props.asChild ? 'button' : undefined,
+        role: props.asChild ? 'button' : props.role,
         ref: (node: HTMLElement | null) => { el = node; },
         onClick: (e: MouseEvent) => {
             if (disabled()) {
@@ -232,6 +288,7 @@ const StepperItem = component<StepperItemProps>(({ props, slots, onUnmounted, si
         return (
             <button type="button" class={props.class} disabled={disabled()} {...b}>
                 {slots.default?.(b)}
+                {props.optional ? <VisuallyHidden>, optional</VisuallyHidden> : null}
             </button>
         );
     };

@@ -28,11 +28,19 @@ import {
     systemNodeAt,
     tokenProperty,
 } from '../../contract.js';
-import { DEFAULT_SOFT_MIX, PROPERTY_SYNTAX_PATTERN, assertTokenValue, badPropertySyntaxMessage, dependentInitialValue, resolveSystemTokens, softMixPercent, substitutionFunction } from '../shared.js';
+import { DEFAULT_SOFT_MIX, PROPERTY_SYNTAX_PATTERN, assertTokenValue, badPropertySyntaxMessage, dependentInitialValue, resolveSystemTokens, softMixPercent, substitutionFunction, systemCustomProps } from '../shared.js';
 import type { RolesDecl, SystemTokens, ThemeInput, TokensInput } from '../../tokens.js';
+import { structuralAliases } from '../../structural.js';
 
 const softVar = (role: string, mix: number): string =>
     `color-mix(in oklab, var(--color-${role}) ${softMixPercent(mix)}, var(--color-base-100))`;
+
+/**
+ * The soft tint's ink when a theme sets none (#421): the role colour, which
+ * is what every soft surface painted before the token existed. A reference
+ * rather than a copy, so an app that overrides `--color-<role>` moves it too.
+ */
+const softContentVar = (role: string): string => `var(--color-${role})`;
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- `R` appears in both
    variance positions, so internal plumbing erases it. */
@@ -88,6 +96,7 @@ function colorDecls(theme: AnyTheme, roles: RolesDecl): string[] {
         if (decl.soft === false) continue;
         const explicit = color(theme, `${name}-soft`);
         decls.push(`--color-${name}-soft: ${explicit ?? softVar(name, mix)};`);
+        decls.push(`--color-${name}-soft-content: ${color(theme, `${name}-soft-content`) ?? softContentVar(name)};`);
     }
     return decls;
 }
@@ -156,6 +165,9 @@ function rootDecls(
         const lv = color(light, `${name}-soft`) ?? softVar(name, light.softMix ?? DEFAULT_SOFT_MIX);
         const dv = color(dark, `${name}-soft`) ?? softVar(name, dark.softMix ?? DEFAULT_SOFT_MIX);
         decls.push(`--color-${name}-soft: ${lv === dv ? lv : `light-dark(${lv}, ${dv})`};`);
+        const lc = color(light, `${name}-soft-content`) ?? softContentVar(name);
+        const dc = color(dark, `${name}-soft-content`) ?? softContentVar(name);
+        decls.push(`--color-${name}-soft-content: ${lc === dc ? lc : `light-dark(${lc}, ${dc})`};`);
     }
     decls.push(...systemDecls(nonColorLight));
     return decls;
@@ -197,9 +209,12 @@ function propertyRegistrations(input: TokensInput<any>, roles: RolesDecl, light:
     }
     // Custom names may be spelled with or without the leading `--`; compare
     // through the normalized property name so spellings can't drift apart.
-    const customValues = Object.fromEntries(
-        Object.entries(light.custom ?? {}).map(([n, v]) => [customProp(n), v]),
-    );
+    // The light value is the design-system-level one (#424) unless the light
+    // theme overrides it.
+    const customValues: Record<string, string> = {
+        ...systemCustomProps(input.system),
+        ...Object.fromEntries(Object.entries(light.custom ?? {}).map(([n, v]) => [customProp(n), v])),
+    };
     for (const [name, decl] of Object.entries(input.custom ?? {})) {
         if (!decl.syntax) continue;
         const prop = customProp(name);
@@ -254,7 +269,8 @@ function withTextFixedAliases(props: Record<string, string>): Record<string, str
 
 /**
  * Every non-color custom property a theme resolves to: the token categories
- * after all three tiers, then the theme's own `custom` / `extra` /
+ * after all three tiers (with `system.custom`'s design-system-level values),
+ * then the theme's own `custom` / `extra` /
  * `components` values, then the derived `--text-fixed-*` aliases.
  *
  * One map, because scheme handling has to apply to all of them equally —
@@ -395,6 +411,13 @@ export function compileTokensCss<R extends RolesDecl, T extends SystemTokens>(
     // so an explicit theme wins regardless of source order, and a nested
     // `[data-theme]` element re-themes its subtree via inheritance. App CSS
     // is unlayered, so it still wins over everything here.
+    // Mapped key → the structural role properties that alias it (#422).
+    const aliasesOf = new Map<string, string[]>();
+    for (const [alias, target] of Object.entries(structuralAliases(input.system))) {
+        if (!(alias in nonColorLight)) continue;
+        aliasesOf.set(target, [...(aliasesOf.get(target) ?? []), alias]);
+    }
+
     const blocks: string[] = [block(':where(:root)', [
         ...rootDecls(light, dark, roles, nonColorLight),
         ...breakpointDecls(input.breakpoints),
@@ -434,14 +457,21 @@ export function compileTokensCss<R extends RolesDecl, T extends SystemTokens>(
         // alias already lives.)
         // Iterating the set while adding is safe: an added alias never passes
         // `isScalableText`, so nothing cascades.
+        // A mapped structural role (#422) is the same kind of alias — the
+        // recommended name declared as `var(--<mapped key>)` — so a theme
+        // that re-emits the mapped key restates the role too. Added before
+        // its own fixed alias is considered: iterating a Set visits what is
+        // added during the walk, so a text role's `--text-fixed-*` follows.
         for (const prop of emit) {
+            for (const alias of aliasesOf.get(prop) ?? []) emit.add(alias);
             if (isScalableText(prop)) emit.add(`${TEXT_FIXED_PREFIX}${prop.slice(TEXT_PREFIX.length)}`);
         }
         // A theme that doesn't define a scheme-divergent property still has to
         // state one, or under system dark it would inherit the media block's
         // value instead of the `:root` default it actually resolves to. Only
-        // `extra` and `components` can land here — declared `custom` tokens are
-        // required in every theme, and category values resolve from `system`.
+        // `extra` and `components` can land here — a declared `custom` token
+        // resolves from `system.custom` when the theme does not set it, and
+        // category values resolve from `system`.
         // Iterates the full emit set so a restated `--text-fixed-*` alias is
         // covered too when the theme itself never resolves that text key.
         const source: Record<string, string> = { ...nonColor };

@@ -22,14 +22,18 @@ export { createId, idToken, useIdGenerator, zeroPlugin } from './create-id.js';
 export type { ControllableState, ControllableOptions } from './controllable.js';
 export { createControllableState, createInertState, namedModel } from './controllable.js';
 export { derivedModel } from './derived-model.js';
+export { triState, toggleTriState } from './tri-state.js';
+export type { TriState } from './tri-state.js';
 export { mountScope } from './mount-scope.js';
 export { timingModifiers } from './model-modifiers.js';
+export { createAxisMirror, INERT_AXIS_MIRROR } from './axis-mirror.js';
+export type { AxisMirror, AxisAttrs } from './axis-mirror.js';
 
 export type { HighlightStep, ItemElement, ListController, ListItem } from './list-core.js';
 export { createListController, moveHighlight, sortByDomOrder } from './list-core.js';
 
-export { useFieldContext, provideFieldContext } from './field.js';
-export type { FieldContext } from './field.js';
+export { useFieldContext, provideFieldContext, useFieldsetContext, provideFieldsetContext } from './field.js';
+export type { FieldContext, FieldsetContext, FieldValidity, FieldValidityReport, ValidatableElement, ValidityKey } from './field.js';
 
 export { createFormControl } from './form-control.js';
 export type { FormControl, FormControlOptions, FormControlProps, FormControlFlags } from './form-control.js';

@@ -19,12 +19,18 @@ export interface RenderContext {
     /** How many recipes the baseline template's list holds (`baselineRecipeCount`). */
     baselineRecipeCount: number;
     versions: Versions;
+    /**
+     * A package inside a pnpm workspace that holds `@sigx/zero` itself (the
+     * zero monorepo): `workspace:^` ranges, private, no
+     * `files`. Off by default — the published scaffold's output never changes.
+     */
+    workspace: boolean;
 }
 
 const lynx = (ctx: RenderContext): boolean => ctx.targets.includes('lynx');
 
 export function renderPackageJson(ctx: RenderContext): string {
-    const range = `^${ctx.versions.version}`;
+    const range = ctx.workspace ? 'workspace:^' : `^${ctx.versions.version}`;
     const exports: Record<string, unknown> = {
         '.': { types: './dist/index.d.ts', import: './dist/index.js' },
         // The compiled input, so an app can run `sigx zero:extend` against
@@ -47,9 +53,9 @@ export function renderPackageJson(ctx: RenderContext): string {
         exports['./lynx/tokens.css'] = './dist/lynx/tokens.css';
         exports['./lynx/manifest.json'] = './dist/lynx/manifest.json';
     }
-    const pkg = {
+    const pkg: Record<string, unknown> = {
         name: ctx.packageName,
-        version: '0.1.0',
+        version: ctx.workspace ? '0.0.0' : '0.1.0',
         description: `A SignalX Zero design system — scaffolded from the "${ctx.brief}" brief by @sigx/create-zero-ds.`,
         type: 'module',
         main: './dist/index.js',
@@ -70,6 +76,12 @@ export function renderPackageJson(ctx: RenderContext): string {
             typescript: ctx.versions.typescript,
         },
     };
+    if (ctx.workspace) {
+        // Never published from inside the workspace: nothing to list in
+        // `files`, and `private` keeps a stray `pnpm publish -r` off it.
+        delete pkg.files;
+        pkg.private = true;
+    }
     return `${JSON.stringify(pkg, null, 4)}\n`;
 }
 
@@ -122,7 +134,7 @@ export function renderIndexTs(_ctx: RenderContext): string {
 export function renderDesignSystemTs(ctx: RenderContext): string {
     return [
         "import type { DesignSystemInput } from '@sigx/zero-kit';",
-        "import { layoutCss, layoutRecipes } from '@sigx/zero-kit/define';",
+        "import { documentCss, layoutCss, layoutRecipes } from '@sigx/zero-kit/define';",
         "import { roles, tokens } from './tokens.js';",
         "import { recipes } from './recipes.js';",
         '',
@@ -140,7 +152,8 @@ export function renderDesignSystemTs(ctx: RenderContext): string {
         `    name: '${ctx.dsName}',`,
         '    tokens,',
         '    recipes: [...layoutRecipes(tokens), ...recipes],',
-        '    css: [layoutCss(tokens)],',
+        "    // The page's margin, ground and type (#455) — drop it to leave the document alone.",
+        '    css: [layoutCss(tokens), documentCss(tokens)],',
         '};',
         '',
         'export default designSystem;',

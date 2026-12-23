@@ -9,10 +9,15 @@
  * It also proves SC 1.4.13 "hoverable" (#167): a real pointer crosses the
  * real offset gap between trigger and popup, which happy-dom has no layout
  * for.
+ *
+ * Opening is keyboard-focus only (#268): a CLICK focuses the trigger too, so
+ * the "click does not open" check needs a real engine's `:focus-visible`
+ * heuristic, which happy-dom does not model. And the delay group's instant
+ * sibling open is timed against a real pointer crossing real boxes.
  */
 import { test, expect, type Page } from '@playwright/test';
 import { bootPage } from './nav';
-import { settledBox } from './demo';
+import { arrowGeometry, settledBox } from './demo';
 
 test.beforeEach(async ({ page }) => {
     await bootPage(page, 'tooltip', 'basic');
@@ -29,8 +34,11 @@ const popup = (page: Page) =>
     page.locator('[data-scope="tooltip"][data-part="popup"]', { hasText: 'top layer' });
 const elsewhere = (page: Page) => page.getByRole('button', { name: 'Elsewhere', exact: true });
 
-test('focus opens immediately, describes the trigger, and blur closes', async ({ page }) => {
+test('keyboard focus opens immediately, describes the trigger, and blur closes', async ({ page }) => {
     const t = trigger(page);
+    // A script focus with no pointer interaction before it matches
+    // `:focus-visible` in every engine — the keyboard path. (Not a Tab:
+    // WebKit's default Tab order skips buttons.)
     await t.focus();
     await expect(popup(page)).toHaveAttribute('data-state', 'open');
     await expect(popup(page)).toBeVisible();
@@ -104,4 +112,160 @@ test('the pointer can cross the offset gap onto the popup without it closing (WC
     // Leaving the popup still closes it.
     await page.mouse.move(0, 0);
     await expect(popup(page)).toHaveAttribute('data-state', 'closed');
+});
+
+test('a click does not open it, and closes a hover-opened one until the pointer leaves', async ({ page }) => {
+    const t = trigger(page);
+    await t.hover();
+    await expect(popup(page)).toHaveAttribute('data-state', 'open');
+    // WebKit does not focus a button on click, so focus is not asserted —
+    // what matters is that the press closes it and nothing re-opens it: not
+    // the focus a click gives (Chromium/Firefox, not :focus-visible), not
+    // the pointer still resting on the trigger.
+    await t.click();
+    await expect(popup(page)).toHaveAttribute('data-state', 'closed');
+    await page.waitForTimeout(900);
+    await expect(popup(page)).toHaveAttribute('data-state', 'closed');
+
+    // Leave and come back: hover works again.
+    await page.mouse.move(0, 0);
+    await t.hover();
+    await expect(popup(page)).toHaveAttribute('data-state', 'open');
+});
+
+test('in a Tooltip.Group, moving to a sibling opens it well inside the intent delay and closes the first', async ({ page }) => {
+    const group = page.locator('[data-demo="tooltip-group"]');
+    const bold = group.getByRole('button', { name: 'Bold', exact: true });
+    const italic = group.getByRole('button', { name: 'Italic', exact: true });
+    const boldPopup = page.locator('[data-scope="tooltip"][data-part="popup"]', { hasText: 'Bold (Ctrl+B)' });
+    const italicPopup = page.locator('[data-scope="tooltip"][data-part="popup"]', { hasText: 'Italic (Ctrl+I)' });
+
+    await bold.hover();
+    await expect(boldPopup).toHaveAttribute('data-state', 'open');
+    await italic.hover();
+    // Lower-bound style: the group default openDelay is 600 ms; a 200 ms
+    // budget can only pass if the delay was skipped.
+    await expect(italicPopup).toHaveAttribute('data-state', 'open', { timeout: 200 });
+    await expect(italicPopup).toBeVisible();
+    await expect(boldPopup).toHaveAttribute('data-state', 'closed');
+});
+
+test('the arrow points at the trigger from the edge facing it (#279)', async ({ page }) => {
+    const t = page.getByRole('button', { name: 'With arrow', exact: true });
+    await t.hover();
+    const tip = page.locator('[data-scope="tooltip"][data-part="popup"]', { hasText: 'Points at what it describes' });
+    await expect(tip).toHaveAttribute('data-state', 'open');
+    const { placement, popup, arrow, target: trigger } = await arrowGeometry(tip, t, 'the tooltip');
+    expect(['top', 'bottom']).toContain(placement);
+    expect(Math.abs(arrow.x + arrow.width / 2 - (trigger.x + trigger.width / 2))).toBeLessThanOrEqual(2);
+    const edge = placement === 'top' ? popup.y + popup.height : popup.y;
+    expect(arrow.y).toBeLessThan(edge);
+    expect(arrow.y + arrow.height).toBeGreaterThan(edge);
+    // Decoration only: the trigger's description is the text alone.
+    await expect(t).toHaveAccessibleDescription('Points at what it describes');
+});
+
+/**
+ * An icon trigger that acts (#486): `Tooltip.Trigger onClick` with no asChild
+ * button beneath it. Tooltip renders no root element, so the demo is named
+ * the way the triggers above are — by the button's accessible name — and its
+ * popup by the text it shows.
+ */
+test('an acting icon trigger: hover shows its tooltip, a click runs the action', async ({ page }) => {
+    const archive = page.getByRole('button', { name: 'Archive', exact: true });
+    const label = page.locator('[data-scope="tooltip"][data-part="popup"]', { hasText: 'Archive the conversation' });
+    const count = page.getByRole('status', { name: 'Archive action count' });
+    await expect(count).toHaveText('Archived 0×');
+
+    const hoveredAt = Date.now();
+    await archive.hover();
+    await expect(label).toHaveAttribute('data-state', 'open');
+    await expect(label).toBeVisible();
+    // Lower bound only: the intent delay (600 ms) must have passed.
+    expect(Date.now() - hoveredAt).toBeGreaterThanOrEqual(600);
+    // The tooltip describes the trigger; the aria-label names it.
+    await expect(archive).toHaveAttribute('aria-describedby', (await label.getAttribute('id'))!);
+
+    await archive.click();
+    await expect(count).toHaveText('Archived 1×');
+    // The press dismissed the tooltip, as any press on a trigger does.
+    await expect(label).toHaveAttribute('data-state', 'closed');
+
+    await archive.click();
+    await expect(count).toHaveText('Archived 2×');
+});
+
+/**
+ * A tooltip lent to a Button (#494): `<Tooltip.Trigger asChild>{(p) =>
+ * <Button.Root lend={p}>…}`. One element, the Button's — it keeps
+ * `button.root`, while the absorbed tooltip trigger contributes the intent,
+ * the description and the anchor. Named by its accessible name like the
+ * triggers above; its popup by the text it shows.
+ */
+test.describe('a tooltip lent to a Button (#494)', () => {
+    const button = (page: Page) => page.getByRole('button', { name: 'Archive thread', exact: true });
+    const tip = (page: Page) =>
+        page.locator('[data-scope="tooltip"][data-part="popup"]', { hasText: 'Move the thread to the archive' });
+    const count = (page: Page) => page.getByRole('status', { name: 'Archived threads' });
+
+    test('the element is the Button: its anatomy, none of the trigger\'s', async ({ page }) => {
+        const b = button(page);
+        await expect(b).toHaveAttribute('data-scope', 'button');
+        await expect(b).toHaveAttribute('data-part', 'root');
+        await expect(b).not.toHaveAttribute('data-state', /.*/);
+    });
+
+    test('hover shows the tooltip after the intent delay, anchored to the Button', async ({ page }) => {
+        const b = button(page);
+        const hoveredAt = Date.now();
+        await b.hover();
+        // Mid-delay probe, as in the hover-delay test above: 250 ms into the
+        // 600 ms intent window the tooltip is still closed — a single read,
+        // since a polling "closed" would pass on its first sample.
+        await page.waitForTimeout(250);
+        expect(await tip(page).getAttribute('data-state')).toBe('closed');
+        await expect(tip(page)).toHaveAttribute('data-state', 'open');
+        await expect(tip(page)).toBeVisible();
+        // Lower bound only: the intent delay (600 ms) must have passed.
+        expect(Date.now() - hoveredAt).toBeGreaterThanOrEqual(600);
+        await expect(b).toHaveAccessibleDescription('Move the thread to the archive');
+        // Anchored to the Button: the popup sits beside it, overlapping it on
+        // the inline axis.
+        const at = await settledBox(b, 'the lent-to Button');
+        const box = await settledBox(tip(page), 'the lent tooltip');
+        expect(box.x).toBeLessThan(at.x + at.width);
+        expect(box.x + box.width).toBeGreaterThan(at.x);
+    });
+
+    test('a click acts once and keeps the tooltip shut until the pointer leaves and returns', async ({ page }) => {
+        const b = button(page);
+        await expect(count(page)).toHaveText('archived: 0');
+        await b.hover();
+        await expect(tip(page)).toHaveAttribute('data-state', 'open');
+
+        await b.click();
+        await expect(count(page)).toHaveText('archived: 1');
+        await expect(tip(page)).toHaveAttribute('data-state', 'closed');
+        // The pointer still rests on the Button: nothing re-opens it.
+        await page.waitForTimeout(900);
+        await expect(tip(page)).toHaveAttribute('data-state', 'closed');
+
+        await page.mouse.move(0, 0);
+        await b.hover();
+        await expect(tip(page)).toHaveAttribute('data-state', 'open');
+        await expect(count(page)).toHaveText('archived: 1');
+    });
+
+    test('Escape closes the tooltip first, and the Button keeps focus', async ({ page }) => {
+        const b = button(page);
+        // A script focus matches :focus-visible — the keyboard path.
+        await b.focus();
+        await expect(tip(page)).toHaveAttribute('data-state', 'open');
+        await page.keyboard.press('Escape');
+        await expect(tip(page)).toHaveAttribute('data-state', 'closed');
+        await expect(b).toBeFocused();
+        // And Enter still acts through the Button.
+        await page.keyboard.press('Enter');
+        await expect(count(page)).toHaveText('archived: 1');
+    });
 });

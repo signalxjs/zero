@@ -45,7 +45,13 @@
  * sets.
  */
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { demoLabelled, rootLabelled, settledBox, DESIGN_SYSTEMS } from './demo';
+import { controlledPopup, demoLabelled, rootLabelled, settledBox, DESIGN_SYSTEMS } from './demo';
+
+/**
+ * The skins whose tabs indicator is content-width (#530): it runs under the
+ * active tab's label, so that is the box it must land on.
+ */
+const CONTENT_WIDTH_TABS = new Set(['material']);
 
 /** The skins whose modal drawer sheet slides (#83); basic and brutalist keep the fade. */
 const SLIDES: ReadonlySet<string> = new Set(['daisyui', 'material', 'heroui', 'carbon']);
@@ -54,7 +60,7 @@ const SLIDES: ReadonlySet<string> = new Set(['daisyui', 'material', 'heroui', 'c
  * Boot with one design system pinned, then turn the document around.
  *
  * On the kitchen-sink route: this file measures switch, toast, tree-view,
- * progress and menu boxes in one visit, and `#/all` is the one document that
+ * progress, menu and divider boxes in one visit, and `#/all` is the one document that
  * renders them all — which is what keeps the documented one-page-load-per-DS
  * cost model true.
  */
@@ -276,6 +282,72 @@ for (const ds of DESIGN_SYSTEMS) {
         }
 
         /**
+         * The block edges do NOT mirror (#291): a bottom sheet under RTL is
+         * the same full-width sheet on the same block edge, and a sliding
+         * skin's travel stays on Y — the travel pair has no direction-flipped
+         * form for `top|bottom`, and this is the box that proves no rule
+         * gave it one. Seeked to 5% of the entry, as above; a fading skin
+         * has no translate transition, so its box is the resting one.
+         */
+        test('the bottom drawer sheet does not mirror: full width, rising on Y', async ({ page }) => {
+            const trigger = page.getByRole('button', { name: 'Open bottom sheet', exact: true });
+            const mid = await trigger.evaluate(async (btn: HTMLElement) => {
+                btn.click();
+                await new Promise((r) => setTimeout(r, 0));
+                const panel = document.getElementById(btn.getAttribute('aria-controls')!)!;
+                const running = panel.getAnimations();
+                const slide = running.find((a) => (a as CSSTransition).transitionProperty === 'translate');
+                if (slide) {
+                    for (const a of running) a.pause();
+                    slide.currentTime = (slide.effect!.getComputedTiming().duration as number) * 0.05;
+                }
+                const r = panel.getBoundingClientRect();
+                return {
+                    slid: !!slide,
+                    left: r.left,
+                    right: r.right,
+                    bottom: r.bottom,
+                    height: r.height,
+                    vw: document.documentElement.clientWidth,
+                    vh: window.innerHeight,
+                };
+            });
+            expect(mid.slid, `${ds}: slides iff the skin slides its sheets (#83)`).toBe(SLIDES.has(ds));
+            expect(Math.abs(mid.left), `${ds}: the sheet's inline start`).toBeLessThanOrEqual(1);
+            expect(Math.abs(mid.right - mid.vw), `${ds}: the sheet's inline end`).toBeLessThanOrEqual(1);
+            if (mid.slid) {
+                // Early in, it still hangs below the block end.
+                expect(mid.bottom).toBeGreaterThan(mid.vh + mid.height / 4);
+            } else {
+                expect(Math.abs(mid.bottom - mid.vh)).toBeLessThanOrEqual(1);
+            }
+        });
+
+        /**
+         * A `bottom-start` menu aligns its inline-start edge with its
+         * trigger's (#264) — the RIGHT edges under RTL, so the popup opens
+         * leftwards, towards the reading end. The positioner writes physical
+         * `top`/`left`, so no declaration can say this; only boxes can. And
+         * `data-placement` still reads the LOGICAL `bottom-start`.
+         */
+        test('a bottom-start menu popup aligns with its trigger\'s reading start', async ({ page }) => {
+            const trigger = page.getByRole('button', { name: 'Actions', exact: true });
+            await trigger.scrollIntoViewIfNeeded();
+            await trigger.click();
+            const popup = await controlledPopup(page, trigger, `${ds}: the Actions menu trigger`);
+            await expect(popup).toHaveAttribute('data-state', 'open');
+            await expect(popup).toHaveAttribute('data-placement', /^(bottom|top)-start$/);
+            const t = await settledBox(trigger, `${ds}: the Actions trigger`);
+            const p = await settledBox(popup, `${ds}: the Actions menu popup`);
+            expect(
+                Math.abs((p.x + p.width) - (t.x + t.width)),
+                `${ds}: the popup's inline start (its right edge under RTL) must meet the trigger's`,
+            ).toBeLessThan(1.5);
+            expect(p.width, `${ds}: a popup no wider than its trigger proves nothing about alignment`)
+                .toBeGreaterThan(t.width);
+        });
+
+        /**
          * The submenu chevron. Material declines to draw one at all — its
          * `pressable()` owns both pseudo-elements and a chevron is content the
          * app supplies — so there is nothing to mirror there.
@@ -295,6 +367,67 @@ for (const ds of DESIGN_SYSTEMS) {
                 content,
                 `${ds}: › points right in every writing direction, so RTL needs its mirror ‹`,
             ).toContain('‹');
+        });
+
+        /**
+         * A placed divider label (#298) is set at a LOGICAL edge: `start` is
+         * the reading start, the right edge here, and `end` the left. The
+         * skins get there with flex order and logical padding alone — a flush
+         * edge in four, a short lead of rule in two — so the claim is halves
+         * of the root, not exact offsets.
+         */
+        test('a start divider label sits at the reading edge, an end one opposite', async ({ page }) => {
+            for (const [text, placement] of [['Billing', 'start'], ['End of results', 'end']] as const) {
+                const parts = demoLabelled(page, 'divider', text);
+                const root = await settledBox(rootLabelled(page, 'divider', text), `${ds}: the "${text}" divider`);
+                const label = await settledBox(parts('label'), `${ds}: the "${text}" divider label`);
+                await expect(parts('label')).toHaveAttribute('data-placement', placement);
+                // Inside its own rule, either way round.
+                expect(label.x, `${ds}: the ${placement} label leaves its divider`).toBeGreaterThanOrEqual(root.x - 1);
+                expect(label.x + label.width, `${ds}: the ${placement} label leaves its divider`)
+                    .toBeLessThanOrEqual(root.x + root.width + 1);
+                if (placement === 'start') {
+                    expect(
+                        centre(label),
+                        `${ds}: a start label belongs at the reading start, the right half in RTL`,
+                    ).toBeGreaterThan(centre(root));
+                } else {
+                    expect(
+                        centre(label),
+                        `${ds}: an end label belongs at the reading end, the left half in RTL`,
+                    ).toBeLessThan(centre(root));
+                }
+            }
+        });
+
+        /**
+         * The tabs indicator (#283): its inline offset is measured from the
+         * list's inline-start edge, so `inset-inline-start` lands it on the
+         * active tab under RTL with no correction. A skin that keeps a
+         * static active style renders it `display: none`; there is nothing
+         * to measure. A content-width skin (#530) draws it under the active
+         * tab's label instead, which is measured the same way.
+         */
+        test('the tabs indicator lands on the active tab', async ({ page }) => {
+            const parts = demoLabelled(page, 'tabs', 'Overview');
+            const indicator = parts('indicator');
+            const display = await indicator.evaluate((el) => getComputedStyle(el).display);
+            test.skip(display === 'none', `${ds} keeps a static active tab style`);
+            const target = parts('tab').filter({ hasText: 'Details' });
+            await target.click();
+            await expect(target).toHaveAttribute('data-state', 'active');
+            const tab = CONTENT_WIDTH_TABS.has(ds) ? parts('tab-label').filter({ hasText: 'Details' }) : target;
+            const edges = async () => {
+                const [t, i] = await Promise.all([tab.boundingBox(), indicator.boundingBox()]);
+                if (!t || !i) return Infinity;
+                return Math.max(Math.abs(i.x - t.x), Math.abs(i.x + i.width - (t.x + t.width)));
+            };
+            await expect.poll(edges, { message: `${ds}: the indicator never reached the active tab under RTL` })
+                .toBeLessThanOrEqual(1);
+            const t = await settledBox(tab, `${ds}: Details tab`);
+            const i = await settledBox(indicator, `${ds}: tabs indicator`);
+            expect(Math.abs(i.x - t.x), `${ds}: indicator's left edge vs the tab's`).toBeLessThanOrEqual(1);
+            expect(Math.abs(i.x + i.width - (t.x + t.width)), `${ds}: indicator's right edge vs the tab's`).toBeLessThanOrEqual(1);
         });
     });
 }

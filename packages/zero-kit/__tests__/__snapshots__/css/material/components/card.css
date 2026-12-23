@@ -1,17 +1,44 @@
 @layer zero.recipes {
     [data-scope="card"][data-part="root"] {
-        --card-pad: var(--space-lg);
-        --card-accent: var(--color-primary);
+        --card-pad: var(--space-md);
     }
 
     [data-scope="card"][data-part="root"] {
         display: flex;
         flex-direction: column;
-        background: var(--color-surface-container);
-        color: var(--color-surface-container-content);
-        border-radius: var(--radius-box);
-        box-shadow: var(--shadow-level1);
+        box-sizing: border-box;
+        background: var(--card-fill, var(--color-surface-container-low));
+        color: var(--card-ink, var(--color-surface-container-low-content));
+        border: 1px solid var(--card-outline, transparent);
+        border-radius: var(--radius-medium);
+        box-shadow: var(--card-shadow, var(--shadow-level1));
         overflow: hidden;
+        --tf-surface: var(--card-fill, var(--color-surface-container-low));
+    }
+
+    [data-scope="card"][data-part="media"] {
+        display: block;
+        margin: 0;
+        inline-size: 100%;
+        object-fit: cover;
+        background: var(--color-base-200);
+    }
+
+    [data-scope="card"][data-part="media"] > :is(img, picture, video, svg, canvas) {
+        display: block;
+        inline-size: 100%;
+        block-size: 100%;
+        object-fit: cover;
+    }
+
+    [data-scope="card"][data-part="media"]:first-child {
+        border-start-start-radius: var(--radius-medium);
+        border-start-end-radius: var(--radius-medium);
+    }
+
+    [data-scope="card"][data-part="media"]:last-child {
+        border-end-start-radius: var(--radius-medium);
+        border-end-end-radius: var(--radius-medium);
     }
 
     [data-scope="card"][data-part="header"] {
@@ -23,24 +50,30 @@
 
     [data-scope="card"][data-part="title"] {
         margin: 0;
-        font-family: var(--font-sans);
-        font-size: var(--text-lg);
-        font-weight: var(--weight-medium);
-        letter-spacing: var(--tracking-wide);
-        line-height: var(--leading-tight);
+        font-family: var(--font-title-medium);
+        font-size: var(--text-title-medium);
+        line-height: var(--leading-title-medium);
+        font-weight: var(--weight-title-medium);
+        letter-spacing: var(--tracking-title-medium);
     }
 
     [data-scope="card"][data-part="description"] {
         margin: 0;
-        font-size: var(--text-sm);
-        color: var(--color-base-content);
-        opacity: 0.78;
+        font-family: var(--font-body-medium);
+        font-size: var(--text-body-medium);
+        line-height: var(--leading-body-medium);
+        font-weight: var(--weight-body-medium);
+        letter-spacing: var(--tracking-body-medium);
+        color: var(--card-subtle, var(--color-surface-variant-content));
     }
 
     [data-scope="card"][data-part="body"] {
         padding: var(--card-pad);
-        font-size: var(--text-md);
-        line-height: var(--leading-normal);
+        font-family: var(--font-body-medium);
+        font-size: var(--text-body-medium);
+        line-height: var(--leading-body-medium);
+        font-weight: var(--weight-body-medium);
+        letter-spacing: var(--tracking-body-medium);
     }
 
     [data-scope="card"][data-part="footer"] {
@@ -51,49 +84,65 @@
         padding: 0 var(--card-pad) var(--card-pad);
     }
 
+    [data-scope="card"][data-part="root"][data-variant="filled"] {
+        --card-fill: var(--color-surface-container-highest);
+        --card-ink: var(--color-surface-container-highest-content);
+        --card-shadow: var(--shadow-level0);
+    }
+
+    [data-scope="card"][data-part="root"][data-variant="outlined"] {
+        --card-fill: var(--color-surface);
+        --card-ink: var(--color-surface-content);
+        --card-outline: var(--color-outline-variant);
+        --card-shadow: var(--shadow-level0);
+    }
+
     [data-scope="card"][data-part="root"][data-color="primary"] {
-        --card-accent: var(--color-primary);
-        border-top: calc(var(--border) * 3) solid var(--card-accent);
+        --card-fill: var(--color-primary-soft);
+        --card-ink: var(--color-primary-soft-content);
+        --card-subtle: var(--color-primary-soft-content);
     }
 
     [data-scope="card"][data-part="root"][data-color="secondary"] {
-        --card-accent: var(--color-secondary);
-        border-top: calc(var(--border) * 3) solid var(--card-accent);
+        --card-fill: var(--color-secondary-soft);
+        --card-ink: var(--color-secondary-soft-content);
+        --card-subtle: var(--color-secondary-soft-content);
     }
 
     [data-scope="card"][data-part="root"][data-color="tertiary"] {
-        --card-accent: var(--color-tertiary);
-        border-top: calc(var(--border) * 3) solid var(--card-accent);
+        --card-fill: var(--color-tertiary-soft);
+        --card-ink: var(--color-tertiary-soft-content);
+        --card-subtle: var(--color-tertiary-soft-content);
     }
 
     [data-scope="card"][data-part="root"][data-color="error"] {
-        --card-accent: var(--color-error);
-        border-top: calc(var(--border) * 3) solid var(--card-accent);
+        --card-fill: var(--color-error-soft);
+        --card-ink: var(--color-error-soft-content);
+        --card-subtle: var(--color-error-soft-content);
     }
 
     [data-scope="card"][data-part="root"][data-color="neutral"] {
-        --card-accent: var(--color-neutral);
-        border-top: calc(var(--border) * 3) solid var(--card-accent);
+        --card-fill: var(--color-neutral-soft);
+        --card-ink: var(--color-neutral-soft-content);
+        --card-subtle: var(--color-neutral-soft-content);
     }
 
     [data-scope="card"][data-part="root"][data-color="info"] {
-        --card-accent: var(--color-info);
-        border-top: calc(var(--border) * 3) solid var(--card-accent);
+        --card-fill: var(--color-info-soft);
+        --card-ink: var(--color-info-soft-content);
+        --card-subtle: var(--color-info-soft-content);
     }
 
     [data-scope="card"][data-part="root"][data-color="success"] {
-        --card-accent: var(--color-success);
-        border-top: calc(var(--border) * 3) solid var(--card-accent);
+        --card-fill: var(--color-success-soft);
+        --card-ink: var(--color-success-soft-content);
+        --card-subtle: var(--color-success-soft-content);
     }
 
     [data-scope="card"][data-part="root"][data-color="warning"] {
-        --card-accent: var(--color-warning);
-        border-top: calc(var(--border) * 3) solid var(--card-accent);
-    }
-
-    [data-scope="card"][data-part="root"][data-color="accent"] {
-        --card-accent: var(--color-accent);
-        border-top: calc(var(--border) * 3) solid var(--card-accent);
+        --card-fill: var(--color-warning-soft);
+        --card-ink: var(--color-warning-soft-content);
+        --card-subtle: var(--color-warning-soft-content);
     }
 
     [data-scope="card"][data-part="root"][data-size="xs"] {

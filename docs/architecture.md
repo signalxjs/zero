@@ -81,7 +81,8 @@ the tree: `expectAnatomy` asserts the declared parent appears among the
 element's same-scope ancestors, the contrast audit derives its ancestor
 chains from it instead of hand-maintaining them, and the recipe compiler uses
 containment to bound descendant-anchored axis rules
-([§3.3](#33-compilation)) and to detect dead rules on rootless scopes.
+([§3.3](#33-compilation)), to find each part's axis anchor (the carrier, or
+a popup that mirrors it) and to detect dead rules on rootless scopes.
 
 **States are governed.** `STATE_VOCABULARY`
 (`packages/zero/src/contract/data-attrs.ts`) closes the `data-state` value
@@ -93,33 +94,198 @@ change there first. The vocabulary is grouped into families — presence
 (`loading|loaded|complete|error`), fill (`full|half|empty`), lifecycle
 (`running|paused|denied|cancelled`, #42 — work in flight: a job, tool call
 or deploy says `running` rather than borrowing `active`, and a refusal is
-`denied` rather than `closed`) — but the families are documentation, not a
+`denied` rather than `closed`), sort (`ascending|descending|none`, #286 —
+`aria-sort`'s own spellings, carried by a sortable table header cell and its
+trigger and indicator; `none` is a sortable column the table is not sorted
+by, where a column that cannot sort has no state at all) — but the families are documentation, not a
 per-part constraint: membership is checked against the union, so progress
 may legitimately mix `loading|complete` with `indeterminate`, and a job's
 full lifecycle is `loading` + lifecycle + `complete|error`. A companion
 `STATE_SYNONYMS` table maps the spellings the vocabulary deliberately does
 *not* contain (`expanded → open`, `mixed → indeterminate`, `busy → loading`,
-`suspended → paused`, …) to the member that means the same thing — purely
+`suspended → paused`, `asc → ascending`, …) to the member that means the same thing — purely
 diagnostic, so a governance failure is actionable rather than a scavenger
 hunt. The table is mirrored in zero-kit (parity-tested) so `mergeManifests`
 says the same thing to ecosystem fragments.
 
 **Flags are a closed shared vocabulary.** `FLAG_VOCABULARY`: `disabled`,
 `highlighted`, `selected`, `invalid`, `required`, `readonly`, `placeholder`,
-`focus-visible`, `pressed`, `press-animating`. Components never invent
-synonyms; a new flag is a contract change. The press pair is produced by
+`focus-visible`, `pressed`, `press-animating`, `swiping`, `clearable`,
+`scrolled`. Components never invent synonyms; a new flag is a contract
+change. `scrolled` (#530) is on `navbar.root` while the content the bar sits
+over is scrolled past its block-start edge — the document scroller, or the
+container its `scrollContainer` prop names — set after mount only, so
+server markup never carries it. It is the one scroll state a skin cannot
+derive: a scroll-driven animation reaches only the scroller's descendants,
+never a sibling header.
+`clearable` (#387) marks the parts that make room for a rendered
+clear-trigger — the select's trigger, value and indicator — exactly while it
+renders (one is mounted, something is selected, the control is editable), so
+a skin reserves the button's width off the part itself instead of reaching up
+with `:has()`, which lynx's class grammar cannot express. The press pair is produced by
 `createPressFeedback`: `pressed` while the pointer/key is physically down,
 `press-animating` from press-start until the design system's press animation
 *finishes* — not until release, so a one-shot ripple always plays out — with
-the press point published as `--press-x`/`--press-y`/`--press-r`.
+the press point published as `--press-x`/`--press-y`/`--press-r`. `swiping`
+(#293) is produced by `createSwipe`, the one headless gesture behind a toast
+swiped away and a drawer sheet swiped back to its edge: present while the
+part is dragged toward its dismiss edge past a 10px slop, with the drag
+offset published as `--swipe-x`/`--swipe-y` (physical px, clamped to the
+dismiss axis, resisted the other way). A release past the threshold (50px)
+or the flick velocity (0.11px/ms) dismisses and *keeps* the offset, so the
+exit leaves from where the part was let go; anything shorter clears both and
+the recipe's own transition springs it back. `start`/`end` resolve against
+the reading direction at the press. Like `press-animating` it is a gesture
+frame, not a resting style, so the contrast matrices do not cross it.
+
+**Domain flags are namespaced, not shared** (#457). An ecosystem component
+has facts of its own domain that zero has no word for — a mail row is
+unread, a stepper item is optional — and before this it could only borrow a
+design system's modifier, which moved a component fact into the skin. The
+shared vocabularies stay closed: `FLAG_VOCABULARY`, `STATE_VOCABULARY` and
+the synonym table are unchanged. Instead a part declares
+`domainFlags: ['unread']` and renders `data-x-unread=""`
+(`domainFlagAttrs({ unread })`, presence-only like every flag). The
+namespace is **fixed**, `DOMAIN_FLAG_PREFIX = 'data-x-'`, not derived from
+the scope's vendor prefix: the vendor prefix is a SHOULD the kit cannot
+check (`stepper` is a legal scope), a fixed prefix survives a fork renaming
+its scope, it follows `data-mod-` and `data-l-` in being reserved once and
+parity-tested, and two scopes declaring the same name never collide because
+every compiled selector is compounded with `[data-scope][data-part]`. After
+the anatomy the flag is keyed `x-<name>` (`domainFlagKey`): the
+`selectors` key, a recipe's `states` key, a contrast cell's flag and the
+lynx class (`zx-f-x-unread`) — so it can never collide with a state, a
+shared flag or an interaction state, and every `data-${flag}` code path
+works unchanged. Domain flags are **ecosystem-only** (no zero anatomy
+declares one; the anatomy suite holds that), never named like a shared
+flag, a state, a state synonym or an interaction state, and never on a
+pseudo or absorbable part. `data-x-*` is reserved everywhere else:
+`htmlAttrs` refuses it from an app, `lend` drops the lender's, and no axis
+may be named `x-…`. A domain flag is a styling and tooling fact the scope
+owns and carries **no accessibility meaning**: the component still exposes
+the fact as text or ARIA.
+
+**Runtime-published properties are declared.** Beside the attributes,
+the DOM runtime writes a few custom properties that recipes may read —
+`RUNTIME_PROPERTIES` in zero-kit's contract: the behavior-level ones
+(`BEHAVIOR_RUNTIME_PROPERTIES` — the press trio and the swipe pair above,
+and the position and arrow properties below), then the scoped ones,
+`--progress-percent`, `--slider-percent`, `--diff-percent`,
+`--countdown-value`, and the disclosure panel sizes
+`--accordion-panel-height`/`--accordion-panel-width` and
+`--collapsible-panel-height`/`--collapsible-panel-width` (#276: the panel's
+measured `scrollHeight`/`scrollWidth`, the one value a `<details>` close can
+animate from, since `auto` interpolates only in Chromium), and the tabs
+indicator's box `--tabs-indicator-inset-inline-start`/
+`--tabs-indicator-inset-block-start`/`--tabs-indicator-inline-size`/
+`--tabs-indicator-block-size` (#283: the active tab's box relative to the
+list's padding box, the inline offset from its inline-start edge so RTL
+needs no correction; the indicator stays `display: none` until measured, so
+no transition plays from nowhere) with the content pair
+`--tabs-indicator-content-inset-inline-start`/
+`--tabs-indicator-content-inline-size` beside it (#530: the inline extent
+of the active tab's optional `tab-label`, the tab's own without one, so a
+skin draws a content-width mark), the toast stack quartet
+`--toast-index`/`--toast-count`/`--toast-height`/`--toast-offset` (#292:
+each root's place in the stack and, measured, its own height and the summed
+heights of the newer toasts in front of it), the slider's handle geometry
+`--slider-fraction`/`--slider-start-fraction` (#468: unitless, the highest
+value's fraction and — only while several thumbs share the rail — the
+lowest's, so a recipe cuts a real gap in the track around each handle
+instead of painting the surface behind the slider over it),
+`--input-label-inline-size` on Input's optional `outline` (#468: the
+visible label's layout inline size before transforms, which the `notch`
+legend is sized from at the recipe's own float scale, so the fieldset's
+border is really cut behind a floated label), and Table's
+`--table-column-width` (on each `<col>`, applied by a `zero.structure` rule)
+and `--table-cell-align` (on the cells that name a column), and Textarea's
+autosize bounds `--textarea-min-rows`/`--textarea-max-rows` (#538). The
+scoped ones are declared
+where they are written: each of zero's anatomies lists its own as
+`runtimeProperties` (#537), which the manifest carries, and the kit's
+`RUNTIME_PROPERTIES` is a derived copy — the behavior list plus every
+declared name, parity-checked against the anatomies. Every declared name
+carries its scope's prefix, bar one reasoned exception (radial-progress
+shares `--progress-percent`, so one recipe idiom serves both), and a source
+scrape holds each declared name to a write in its scope's sources — and,
+the other way (#538), each custom property a
+component directory's sources write inline to a declaration by that
+directory's anatomy, so no inline write goes undeclared. They are
+web-only
+— the lynx target rejects them outside a `targets.web` section — and the
+vocabulary check accepts them without a declaration. An ecosystem component
+declares its own the same way (#456): `runtimeProperties` on
+`defineAnatomy` reaches its fragment's component as a list of names, each
+under the scope's own prefix (`--ext-stepper-count`), and
+`mergeManifests` refuses one outside that prefix, under the token grammar
+(`--color-*`, a scale category's prefix, a scalar category's name), among
+the kit's own runtime or medium properties, or already declared by the
+base manifest or an earlier fragment. Everything downstream reads the
+merged set, `runtimePropertiesOf(manifest)`: the recipe and token
+vocabulary, the lynx guard (`runtimePropertyMatcher`, built once per
+compile) and the contrast cascade (`ThemeEnv.runtime`), so a fragment's
+name is exactly as web-only, and exactly as bare-readable, as zero's own. The disclosure sizes
+pair with a runtime deferral: a close flips `data-state` to `closed` at once
+but keeps the `<details>` `open` until the panel's own animations have
+finished (`createAnimatedExit`, the machinery behind the top-layer exit
+without its `overlay` short-circuit).
 
 **Placements are declared, not exempted.** `PLACEMENT_VOCABULARY` closes
 `data-placement` (twelve side/alignment values), and a part that can carry
 the attribute declares which subset in its anatomy (`PartSpec.placements`) —
 the anchored-position behavior stamps open floats with where they *actually*
-are after flipping, and Toast stamps its viewport and roots. This replaced an
+are after flipping — the LOGICAL placement (`bottom-start` stays
+`bottom-start` under RTL, where it aligns the right edges; bare `start`/`end`
+stay themselves, whichever physical side they resolved to) — and Toast
+stamps its viewport and roots. This replaced an
 earlier blanket exemption: `expectAnatomy` now fails an undeclared
 `data-placement` exactly as it fails an undeclared state.
+
+**Popup geometry is published, not guessed.** Beside `data-placement` the
+built-in `fixedPositionStrategy` writes the five `POSITION_PROPERTIES` on
+every floating part it positions (#278): `--anchor-width`/`--anchor-height`
+(the anchor's client rect), `--available-width`/`--available-height` (the
+room between the anchor and the viewport edge on the side it resolved to,
+less the offset and `collisionPadding`, default 8; the cross axis is the
+viewport less the padding at both ends) and `--transform-origin` (the
+anchor-facing edge and the aligned point, as physical keywords). The same
+padding is the edge the flip tests against and the band the shift clamps
+into. They are listed once in the contract — zero's copy in
+`contract/position-properties.ts`, the kit's in `contract.ts`, parity-tested — and the
+kit's `RUNTIME_PROPERTIES` includes them, so a recipe may reference them
+and the lynx target rejects them outside `targets.web` like `--press-*`.
+Every skin sizes its Select and Combobox popup from them (`min-width:
+var(--anchor-width, …)`, `max-height: min(<cap>, var(--available-height,
+<cap>))`), and material, the one skin whose popups scale in, grows them
+from `--transform-origin`. Physical by design: they measure the glass, like
+the coordinates. They survive the close, so an exit transition keeps its
+box and origin; the next open rewrites them before it paints.
+
+**The arrow is placed by the strategy, drawn by the recipe** (#279).
+Popover, Tooltip and Menu declare an `arrow` part (`span`, parent `popup`,
+rendered only when the app renders it, `aria-hidden`). Each root hands its
+arrow to the position behavior (`getArrow`, `arrowPadding` default 8), and
+after the flip and the shift the strategy writes `ARROW_PROPERTIES` on it:
+`--arrow-x` for a `top*`/`bottom*` popup or `--arrow-y` for a side one — the
+anchor's centre projected onto the facing edge, from the popup's padding
+edge, clamped `arrowPadding` clear of both ends; the other is removed. The
+recipe picks the edge from the popup's `data-placement` — the one thing a
+stylesheet can know — and the kit's `popupArrow`/`popupArrowHost`
+(`/define`) spell that reading once for every skin: a rotated square of the
+popup's paint clipped to its outer half, `display: none` except under a root
+popup with a placement (so a menu sub-popup's arrow, which the strategy
+never positions, stays inert), and the popup `overflow: visible` while it
+holds one. The pair is listed in both contracts (parity-tested) and joins
+`RUNTIME_PROPERTIES`, so it is web-only like the geometry above.
+
+Toast writes the same kind of data on every root (#292): `--toast-index`
+and `--toast-count` (its place in the stack, oldest first) and, measured by
+a `ResizeObserver` in the root's mount scope, `--toast-height` and
+`--toast-offset` — the summed heights of the newer toasts in front of it.
+With the viewport's `open`/`closed` state (the stack expanded while hovered
+or holding focus) that is everything a recipe needs to deal a resting stack
+as cards and fan it into a column; whether it does is the recipe's call.
+The four join `RUNTIME_PROPERTIES`, web-only.
 
 **Layout attributes are a namespaced family.** `LAYOUT_VOCABULARY` closes a
 seventeen-attribute set (`gap`, `pad`, `align`, `justify`, `cols`, `span`, …)
@@ -173,7 +339,9 @@ one of them is geometry and `data-color` on geometry would paint nothing.
 `Box` is the exception that proves the split: it is the tier's one scope that
 PAINTS, so it wires `color` like any content component, and declares `size`
 out of existence because a Box's size IS its padding and `pad` already says
-that.
+that. A coloured Box is the role's soft tint under the tint's own ink,
+`--color-<role>-soft-content` (#421) — never the role itself, which only
+reads while the tint stays a light wash of it.
 
 `Container` is why the token contract gained a category. Bounding a page needs
 a page-scale length, and nothing in `TOKEN_CATEGORIES` reached one:
@@ -189,12 +357,33 @@ They are one scope per behaviour rather than one per spelling: `Row` and
 `Col` are the same `stack` with a different default `data-orientation`, so
 there is one recipe and one manifest entry for a skin to paint.
 
+`app-shell` is the tier's frame scope (#459): `AppShell.Root`/`Body`/`Main`/
+`Region`, the full-height frame an application sits in. It exists because
+the frame is elements plus geometry — a `<main>` landmark, a named `<section>`
+region that is the scroll box, a root that claims the viewport — and a layout
+attribute can express only the geometry. The root is `block-size: 100dvh`
+capped by `max-block-size: 100%` (the viewport in an app, a sized parent's
+height when embedded) and clips with `overflow: clip` rather than `hidden`,
+so it can never become a scroll container a deep `focus()` moves; the region
+is a `flow-root` block with `overflow: auto`, always `tabindex="0"` because
+WebKit does not make a scroller focusable. Like the rest of the tier it is
+geometry only — no axes, no layout attributes, no colour — so its recipe is
+generated by `layoutRecipes` rather than authored per skin, and a skin that
+wants paint on it patches the recipe. It complements the #133 composition
+(Navbar + responsive Drawer + NavList) rather than replacing it: those stay
+the banner, the sidebar and the navigation, and AppShell adds only the frame
+and the `main`/region landmarks.
+
 What makes the tier worth having in the contract rather than in an app is
 that its CSS is generated per design system by `@sigx/zero-kit`'s layout pack
 and emitted in two layers. A scope-agnostic **step table**
 (`[data-l-gap="md"] { --l-gap: var(--space-md) }`) is emitted once per design
 system through `DesignSystemInput.css`; each layout part declares its
 defaults as component tokens and consumes them (`column-gap: var(--l-gap-x)`).
+A growing stack part (root or item, `[data-l-grow="1"]`) also gets
+`flex-basis: 0` and `min-block-size: 0`, so a region inside it can scroll
+(#454, #459); the floor is keyed on `grow`, never unconditional, so a
+non-growing header Row keeps its content height.
 
 Both halves of that shape are load-bearing. Putting the table in the recipes
 instead would emit one design-system-wide fact once per layout scope and
@@ -232,8 +421,30 @@ and `mergeManifests` holds fragments to the same rules. It generalises:
 daisy's `step-primary` is per step, the same shape, and steps' `item` adopted
 it (#112) by declaring `carries` on the part and taking the prop there —
 `<Steps.Item color="error">` paints that step's disc, bridge and title while
-the root colours the rail. The compiler, the emitters and the audits read the
+the root colours the rail. Stats' `item` is the third (#161): `<Stats.Item
+color="warning">` paints one figure while the root colours the row. The compiler, the emitters and the audits read the
 declaration, not the scope.
+
+**A popup may mirror its trigger's axes (#514).** The fragment-rooted scopes
+— dialog, popover, tooltip, menu, hover-card, and drawer — carry the axis
+props on the Trigger, and their popup (drawer's `panel`) is a top-layer
+*sibling* of it, so no rule rooted on the trigger can ever reach the surface.
+`PartSpec.mirrorsAxes: true` on the popup says the runtime copies every axis
+attribute the carrier renders — `data-color`, `data-size`, `data-variant`,
+each custom `data-<axis>` and each `data-mod-*` — onto that part too, kept in
+step reactively (`createAxisMirror`: the Trigger publishes
+`variantAttrs(props)` from setup, the popup spreads it, server markup
+included). It is not a second prop surface: there is no prop on the popup,
+so the two copies can never disagree, and a popup rendered without a Trigger
+mirrors nothing. The mirroring part is an **axis anchor** of its own — the
+compiler roots every axis rule for it, and for each part inside it, there
+([§3.3](#33-compilation)) — so a design system can vary the SURFACE per use
+(zero-material's `full-screen` dialog and `rich` tooltip). Closed on purpose:
+never the carrier, never a part with a `parent` (a part inside the carrier is
+reached already), never a `pseudo` or `absorbable` part (each needs an
+element), and never with `carries` (it has every axis). `expectAnatomy`
+accepts the named-axis attributes on it, and `mergeManifests` holds fragments
+to the same rules.
 
 **`hiddenIn` is a styling fact.** A part the runtime hides with the `hidden`
 attribute in some state declares those states (`hiddenIn: ['error']` on
@@ -244,7 +455,11 @@ state-legibility guard reads it from the manifest instead of carrying a
 hardcoded exemption list. Every entry must be one of the part's own `states`,
 and a part the runtime never hides omits the key — the schema rejects an
 empty array, since a key claiming nothing reads as a fact where there is
-none.
+none. `hidden="until-found"` is not that `hidden`: the UA gives it
+`content-visibility: hidden` and keeps the box, so the part still paints
+and a recipe still collapses it — Collapsible's non-native panel (#453)
+declares no `hiddenIn`, `expectAnatomy` skips the value, and base.css's
+`[hidden]` guard exempts it.
 
 **`paint` is an audit fact (#31).** A part whose job is paint rather than
 text — checkbox's `indicator`, switch's `thumb`, the rating star, the
@@ -256,11 +471,70 @@ renders without children (`▾`, `✓`, `›`, `★`), the flag the part cannot
 exist without (`select.item-indicator` mounts only while `selected`), and
 the part the mark is measured on when `parent` names only the containing
 one (menu's `item-indicator` sits in a checkbox or radio row; `parent` is
-the popup, `host` the checkbox row). It replaced a hand table in the kit,
+the popup, `host` the checkbox row; collapsible's optional `indicator`,
+#437, names the root because its trigger is absorbable and so can never be
+a declared parent, and `host` puts it back on the trigger). A mark's chain is derived from the part tree, with
+every presence surface above it pinned `open`: a popup, or a part that
+declares `placements` (toast's `viewport` and `root`, whose `closed` is an
+enter/exit frame, never a resting look). A trigger's `open` is not pinned —
+the resting trigger is the one a reader sees. It replaced a hand table in the kit,
 so an ecosystem component declares its own mark. The part-name vocabulary
 (`indicator`, `<thing>-indicator`, `thumb`, `range`) survives as a guard:
 such a part with no `text` hint and no `paint` fails zero's anatomy suite
 and the audit's coverage check.
+
+**Composition: the element's own anatomy wins (#452).** When one zero
+part is merged into another — a `Tooltip.Trigger` rendered as a
+`Button.Root`, a `Menu.ContextTrigger` rendered as an ecosystem list — the
+element that renders keeps its own anatomy, and the merged ("lent") part
+contributes only behaviour and ARIA. Slots stay the transport: a raw element
+takes the lender's asChild bag by spreading (`<button {...p}>`); a zero
+component takes it through `lend={p}` (`WithLend`, #492), because sigx strips
+`ref` from component props and zero's own guard rejects anatomy attributes
+in a spread. The host merges the two bags with `mergePartProps(outer, own)`:
+
+| Key | Merge |
+|---|---|
+| runtime anatomy (`data-scope`/`part`/`state`/`placement`, every flag) | the lender's is dropped — the host's element keeps its own |
+| app paint on the lender (`data-color`/`size`/`variant`, `data-mod-*`, `data-l-*`), `hidden` | throws: set it on the host |
+| handlers, `ref` | chained, lender first; the lender's activation handlers skip while the host is inert |
+| IDREF lists (`aria-describedby`, `aria-controls`, …) | joined, lender tokens first |
+| `id`, `role`, single-value `aria-*` | host's, else lender's; two different values throw |
+| everything else | host wins, `class` concatenates |
+
+Hosts are opt-in: `Button.Root` (#494), `Box` and `Card.Root` (#450), and
+every absorbable part, so lenders chain — `Tooltip.Trigger` (#494),
+`Menu.ContextTrigger` (#450), `Menu.Trigger`, `Popover.Trigger`/`Close`,
+`Dialog.Trigger`/`Close`/`Cancel` and `HoverCard.Trigger` (#495), and
+`Collapsible.Trigger` in its non-native mode (#453).
+A tooltip lent to a `Menu.Trigger` lent to a `Button.Root` is one element. `__tests__/lend-hosts.test.tsx` finds every host by the `WithLend`
+in its props, fails when a host has no render fixture (or a fixture's
+component stopped being one), and renders each with a probe bag: the host
+keeps its scope and part, joins the lent `aria-describedby`, fires the lent
+handler and hands the lent ref its element.
+
+A part that may lend declares **`absorbable: true`** — presence-only, like
+`visuallyHidden`: `tooltip.trigger`, `menu.trigger`, `menu.context-trigger`,
+`popover.trigger`, `popover.close`, `dialog.trigger`, `dialog.close`,
+`dialog.cancel` and `hover-card.trigger` (#493), and `collapsible.trigger`
+(#453) — absorbable only in the Collapsible's non-native mode
+(`native={false}`: a `<div>` root, a `<button>` trigger, a
+`hidden="until-found"` panel), since a native `<summary>` must be its
+`<details>`' first child; the anatomy's `element` records the native
+default. Not the Drawer's trigger or
+close: the responsive trigger hides itself through its own layout attribute
+when docked. Absorbed, the part renders no `[data-scope][data-part]` element
+of its own, so its states and flags are never painted and **an absorbed
+part's recipe does not apply** — a skin's `menu.trigger` recipe styles a bare
+`Menu.Trigger`, never a Button it was lent to. That fixes the invariants,
+held by zero's anatomy suite and by `mergeManifests` on fragments: an
+absorbable part requires `asChild: true`, is never another part's `parent`,
+and declares no `hiddenIn`, `layout` or `pseudo` — each of those describes an
+element that is not there. **Press feedback belongs to the element's own
+part**: `createPressFeedback` takes an `owner` and does nothing on an element
+whose scope and part are someone else's, so one element never runs two press
+animations. The flag is a declaration for tooling, not an exemption:
+`expectAnatomy` never required every declared part to be present.
 
 **Pseudo parts.** A part that renders no element of its own (dialog's
 `backdrop`) declares `pseudo: { of, selector }`; selectors compose with the
@@ -270,7 +544,7 @@ would render it as an element.
 
 **The registry is typed closed.** `anatomies` in
 `packages/zero/src/anatomy.ts` is declared `as const satisfies
-Record<string, Anatomy>` — 58 components — so `ZeroScope` is a closed literal
+Record<string, Anatomy>` — 67 components — so `ZeroScope` is a closed literal
 union. That closure is load-bearing: the generated register artifact asserts
 its scope keys against it at compile time ([§3.5](#35-the-register-artifact)),
 which is what makes a typo'd or version-skewed scope a compile error instead
@@ -279,8 +553,8 @@ of a silent fall-through to the open unions.
 **Enforcement.** `expectAnatomy` (`@sigx/zero/testing`) is the assertion
 zero's own suite runs and ecosystem packages are told to run: declared parts
 only, states from the closed set, flags declared and presence-only,
-`data-placement` from the declared subset, `hidden` exactly where `hiddenIn`
-says, and the declared `parent` present among same-scope ancestors. Custom
+`data-placement` from the declared subset, `hidden` (other than
+`until-found`) exactly where `hiddenIn` says, and the declared `parent` present among same-scope ancestors. Custom
 axes must be passed in explicitly (`{ axes: ['emphasis'] }`) and are checked
 for grammar and non-collision with the contract. Runner-agnostic — it throws
 a plain `Error`.
@@ -365,6 +639,49 @@ Two mechanisms serve shapes the enumerated axes cannot:
 `defaultVariants` lives at **recipe** level: values applied when the axis
 attribute is absent, i.e. CSS-only defaults.
 
+### 3.1a Structural roles map onto a design system's own names
+
+Token categories are closed, their keys open — but zero itself reads a few
+keys by NAME: the anatomy's `radius-selector|field|box` token hints, the
+`radius` and `text` entries of `css/base.css`'s structural fallbacks
+(`STRUCTURAL_FALLBACKS`), and the kit's layout Box. Those recommended keys
+are **structural roles** (`STRUCTURAL_ROLES`), and a design system that
+names its scale its own way (zero-material's M3 corners, `extra-small …
+full`) maps each role onto one of its keys with `system.structural`
+(#422) rather than declaring aliases. `packages/zero-kit/src/structural.ts`
+resolves it; an unmapped role resolves to its own name.
+
+- **Emission:** `resolveSystemTokens` emits a mapped role as
+  `--radius-box: var(--radius-medium)` — on the web in `zero.tokens`, over
+  base.css's fallback, and restated by every theme block that re-emits the
+  key (a `var()` substitutes where it is declared); on lynx inlined to the
+  key's literal. A shared recipe, an ecosystem pack or app CSS reading the
+  recommended name keeps working.
+- **The layout Box** reads the resolved token directly.
+- **The manifest** records `tokens.structural`: every recommended token →
+  the one that plays it (`"radius-box": "radius-medium"`), identity entries
+  included. The anatomy manifest stays design-system-neutral — its hints
+  name roles — and this map is where a reader resolves one.
+- **Validation:** the mapped key must exist (a `typography.scale`'s
+  generated steps count); a role mapped away may not also be declared under
+  its own name (two values for one role); the map is declared once in
+  `tokens.system` — `systemDark` and theme tiers cannot remap a role.
+
+**Custom token values have a design-system tier too** (#424). A token the
+closed categories do not name is declared in `tokens.custom` (metadata:
+`description`, `syntax`), and its value is set either once in
+`system.custom` or per theme in `theme.custom` — or both, the theme's
+winning. `resolveSystemTokens` emits the base tier's `custom` like any
+category value, so on the web it lands once in `:where(:root)` and a theme
+block restates it only where the theme overrides it (or where the value
+reads a colour, the rule below). A theme may omit a token that has a
+`system.custom` value; one with neither is a validation error, as is a
+`system.custom` key `tokens.custom` never declared, and a `custom` inside
+`systemDark` or a theme's `system` — the override spelling is the theme's
+own `custom`. A typed token's `@property` `initial-value` is the resolved
+light value, whichever tier set it. zero-material's M3 state-layer
+opacities are the first user.
+
 ### 3.1b Spacing is a ramp, and the ramp is a mechanism
 
 `--space-2xs` … `--space-2xl` is not a convenience scale. Because a recipe
@@ -410,6 +727,40 @@ does not ship invisible parts: its own lynx build fails on the dangling-var
 check, which names the property. A pack that wants to survive that adopter
 too can still write `var(--space-md, 0.5rem)`.
 
+### 3.1c Type roles are a unit over the ramps
+
+A type scale like Material 3's names *roles* — `title-medium` is a size, a
+line height, a weight, a tracking and a family chosen together. The
+typography ramps (`sizes`, `leading`, `weights`, `tracking`, `fonts`) can
+hold those values under parallel keys, but nothing in that shape says they
+form one role, and nothing stops a recipe pairing `--text-title-medium` with
+`--leading-body-small` (#423). `system.typography.roles` states the unit:
+name → `{ size, leading, weight, tracking, font? }`.
+
+A role is a **declaration over the existing categories, not a category of
+its own**. `withTypeRoles` (`src/type-roles.ts`) folds each field into its
+ramp under the role's name before anything reads the ramps, so role
+`title-medium` emits exactly `--text-title-medium`, `--leading-title-medium`,
+`--weight-title-medium`, `--tracking-title-medium` (and `--font-title-medium`
+when it names a family) — the same properties, the same `--text-fixed-*`
+alias, and the same token-tier resolution as any ramp key. Emission (web and
+lynx), the token vocabulary, the register artifact's key unions, the
+contrast audit's environment and the override check all read the folded
+ramps, so none of them grew a role branch. Values answer to their
+category's grammar: a role's `leading` is unitless like every `--leading-*`.
+
+What the role adds is the unit, in three places. **Validation**: the base
+tier states all four required fields, a role name may not also be a key of a
+ramp it folds into (both would claim one property), and an override (a theme
+or `systemDark`) restates fields of *declared* roles only — or restates a
+role-emitted key through its ramp (`sizes['title-medium']`). **The DS
+manifest** records `tokens.typeRoles`: role → the custom property each field
+binds, so a generator styling "title-medium" sets all of them. **Recipe
+validation** warns when one declaration block reads two roles' tokens across
+`font-size` / `line-height` / `font-weight` / `letter-spacing` /
+`font-family`; a role beside a plain ramp step (`--text-md` over a role's
+weight) is a deliberate override and passes.
+
 ### 3.2 Build-time validation
 
 Two questions are asked at build time, by two different mechanisms.
@@ -441,6 +792,11 @@ the set down). The other rules worth knowing:
   (` — suggest primary-content: oklch(…)`) and as `ValidationIssue.suggest
   { token, value }` under `rule: 'contrast-floor'`, so an agent iterating
   on a generated theme pastes the value rather than guessing a lightness.
+  The pairs include every soft tint under its ink,
+  `<role>-soft`/`<role>-soft-content` (#421), measured as painted: a tint
+  the theme leaves out is the compiler's `softMix` derivation, and an unset
+  ink is the role colour it defaults to — so a role that only reads as a
+  light wash is told, and the fix names the token to set.
   `rule` and `suggest` are optional on every issue; a rule carries them
   only when it can vouch for a fix. A role pair is measured as painted,
   through the one reading the validator and the report share
@@ -517,9 +873,13 @@ the set down). The other rules worth knowing:
 
 `packages/zero-kit/src/targets/web/recipe-css.ts`. Axis rules are anchored
 on the **carrier part**: the part named `root`, else the first declared part
-(`carrierPart` in the kit's contract module). Four scopes have no `root` —
-dialog, menu, popover, tooltip render a fragment Root — so their carrier is
-the **trigger**, and their axis attributes live there.
+(`carrierPart` in the kit's contract module). Six scopes have no `root` —
+dialog, menu, popover, tooltip, hover-card and drawer render a fragment
+Root — so their carrier is the **trigger**, and their axis props live there.
+Precisely, a rule is anchored on the part's **axis anchor** (`axisAnchor`):
+the nearest part up its declared tree that is the carrier or MIRRORS it
+(`mirrorsAxes`, #514, [§2](#2-the-anatomy-contract)) — the popup of each of
+those six scopes, which renders the trigger's attributes itself.
 
 For the carrier itself the rule is flat: the attribute sits on the element,
 `[data-scope="s"][data-part="trigger"][data-variant="v"]`. For any other
@@ -536,12 +896,20 @@ The lower bound is any nested same-scope carrier — its subtree leaves the
 scope. Two CSS facts make this correct: scoping proximity outranks source
 order, so each part resolves to its *nearest* carrier; and an unscoped rule
 counts as infinitely distant, so the axis refinement still beats the flat
-base rules. Because the four rootless scopes render their popups as
-**top-layer siblings** of the trigger, the donut can never reach them — so
-the validator errors on any variant/modifier/compound rule for a part whose
-declared `parent` chain does not reach the carrier: those selectors would
-compile but never match ("dead rules"). Axis styling on those scopes styles
-the trigger, in each skin's button idiom.
+base rules. The rootless scopes render their popups as **top-layer
+siblings** of the trigger, which a donut rooted on the trigger can never
+reach — so the popup mirrors the trigger's attributes, and a rule for the
+popup or a part inside it is anchored there instead: flat on the popup,
+`[data-scope="dialog"][data-part="popup"][data-variant="full-screen"]`, and
+`@scope ([popup][attr]) to ([popup])` for a part inside it (a sub-popup
+included — it is a DOM descendant of the root popup). Same shape, same
+proximity semantics, the popup as the root and the bound. The validator
+errors on any variant/modifier/compound rule for a part whose declared
+`parent` chain reaches neither the carrier nor a mirroring part (popover's
+`anchor`, menu's `context-trigger`): those selectors would compile but never
+match ("dead rules"). Each shipped skin keeps colour and size on the trigger
+in its button idiom — a menu does not take its opener's role — and uses the
+mirror only where the vendor varies the surface itself.
 
 **A re-carried axis (#94) is the same mechanism one level down.** Every
 `variants.<axis>.<value>` rule that targets a part declaring `carries:
@@ -562,8 +930,8 @@ and a re-carrier always sits between the carrier and the part it styles, so
 source order agrees with proximity. The browser does not need that, but a
 reader that ranks equal-specificity scoped rules by order does (the static
 contrast matrix, [§9](#9-the-verification-architecture)). A re-carrier the
-carrier can never contain (a top-layer popup of a rootless scope) drops the
-dead carrier-anchored copy, and the dead-rule validator counts its rules as
+carrier can never contain (a top-layer popup of a rootless scope that does
+not mirror its trigger) drops the dead carrier-anchored copy, and the dead-rule validator counts its rules as
 alive. Nothing changes in the skins that key the part already: all four
 colour-bearing ones keyed `variants.color.<c>.marker` before the contract had
 a word for it. Steps (#112) had keyed its colour on the root, so adopting
@@ -571,9 +939,17 @@ a word for it. Steps (#112) had keyed its colour on the root, so adopting
 from `root` to `item`. The values are custom properties the disc, bridge and
 title inherit, so a root colour reaches every step through the carrier's
 donut exactly as it reached them by inheritance before, and a step's own
-value outranks it. Lynx needs nothing new either. Its runtime stamps axis classes
+value outranks it. Stats (#161) was the same move: `--stats-accent`, the
+value's ink, is keyed on `item` in the four colour-bearing skins, and only
+the value reads it, so nothing on the root lost a property. Lynx needs nothing new either. Its runtime stamps axis classes
 from the nearest provider ([§10](#10-known-limitations-and-open-directions)),
 and a re-carrier is one more provider.
+
+A domain flag (#457) needs no lynx grammar of its own: its key `x-unread`
+is a flag name, so the lynx target emits `.zx-<scope>__<part>.zx-f-x-unread`
+for `states: { 'x-unread': … }` and translates `&[data-x-unread]` the same
+way, both through `partFlagKeys`. `CLASS_GRAMMAR_VERSION` stays 2. The lynx
+runtime stamping those classes is follow-up work.
 
 Other compilation facts a reader needs:
 
@@ -663,6 +1039,14 @@ Other compilation facts a reader needs:
     part is an `@scope` inside that `@scope`, whose prelude starts at the
     outer `:scope`. `e2e/composes.spec.ts` holds all of it in Chromium,
     Firefox and WebKit.
+
+  `avatar-group` (#297) is the first shipped recipe that uses it: in all
+  six skins a conditioned borrow per size step makes the avatars inside a
+  `size`d group take the avatar's own step (daisyUI borrows `color` too,
+  for its ring), and in the five skins that overlap the faces a plain
+  `composes` entry seats them (the negative inline margin; basic, Material
+  and HeroUI add a page-coloured ring).
+  `e2e/avatar-group.spec.ts` measures the result per design system.
 
   Lynx drops every form, one report entry per occurrence (the class
   grammar has no cross-scope descendant). The nested component keeps its
@@ -823,8 +1207,8 @@ names out of `keyof`, so sigx's `Pick`-based JSX signature would drop them.
 "The part wins" would silently ignore an app value for a name the part
 always sets, so such a part `Omit`s it from the type instead — `role` on a
 Divider, the `id` a progress Label is pointed at by (#74). A name the part
-only defaults (Spinner's "Loading" `aria-label`) reads the app's value
-before its default, and a reference list the part wires (a progressbar's
+only defaults (Spinner's "Loading", now its hidden label's text) reads the
+app's value before its default, and a reference list the part wires (a progressbar's
 `aria-labelledby`) joins the app's rather than replacing it.
 
 All but the layout tier compose `WithVariantAxes<'<scope>'>` — the scope
@@ -832,9 +1216,10 @@ literal is constrained to `ZeroScope`, so a typo'd literal
 (`WithVariantAxes<'buton'>`) is a compile error rather than a silently
 *different* type taking the open fallback. Ecosystem components use
 `WithVariantAxesOpen<S extends string>`: the open constraint is the
-deliberate cost of an out-of-tree scope. For the four rootless scopes the
+deliberate cost of an out-of-tree scope. For the six rootless scopes the
 axis props sit on the **Trigger**, not the fragment Root, matching where the
-compiler anchors the rules ([§3.3](#33-compilation)). A part that re-carries
+compiler anchors the rules ([§3.3](#33-compilation)); the popup takes no
+axis prop — it mirrors the Trigger's (#514). A part that re-carries
 an axis takes that one prop from the same scope's vocabulary
 (`WithColor<'timeline'>` on `Timeline.Marker`, `WithColor<'steps'>` on
 `Steps.Item`) and renders the attribute itself; it composes nothing else of
@@ -881,14 +1266,18 @@ Two different artifacts share the filename `manifest.json`, and they share
 published as the `./manifest.json` subpath, governed by
 `packages/zero-kit/schemas/manifest.schema.json`. It carries `$schema`,
 `zeroVersion`, the `attributeSpec` (attribute names, flag form, the flag /
-state / placement vocabularies, the synonym table, the variant axes, and the
+state / placement vocabularies, the synonym table, the domain-flag namespace
+as `domainFlagPrefix` (`data-x-`), the variant axes, and the
 layout family as `layoutPrefix` plus a `layoutVocabulary` of attribute →
 permitted values and whether it varies per breakpoint), the
 token grammar (`colors`, `categories`, recommended ramps), and `components`
 — an **array** of `anatomy.toJSON()` snapshots, each part with its
-`parent`, `states`, `flags`, `placements`, `layout`, `carries`, `hiddenIn`, `paint`, `pseudo`, hints, and
+`parent`, `states`, `flags`, `domainFlags` (ecosystem parts only, #457), `placements`, `layout`, `carries`, `mirrorsAxes` (#514), `hiddenIn`, `paint`, `pseudo`, hints, and
 ready-made per-state selector fragments (what the recipe compiler
-consumes), and — for a component whose API carries state — `models`: one
+consumes; a domain flag `d` under the key `x-d` → `[data-x-d]`), with `absorbable: true` on a part that may lend its asChild bag
+to a host and then renders no element of its own (#452, [§2](#2-the-anatomy-contract)),
+`runtimeProperties` on a component whose runtime writes custom properties
+inline (#456, [§2](#2-the-anatomy-contract); absent when there are none), and — for a component whose API carries state — `models`: one
 entry per model with what it binds (`name`, absent for the unnamed `model`
 prop), its `concept`, its value `type`, the compound `member` that carries
 it when not Root, `multiple` / `formControl`, and the two companion names
@@ -905,7 +1294,9 @@ the package's `dist/manifest.json`, governed by
 `$schema`, `manifestVersion` (`const 1` — consumers hard-check the number
 rather than sniffing keys), `zeroVersion` (the kit's own version; lockstep
 makes them the same train), `name`, `themes`, `tokens` (roles, sizes,
-variants, axes, modifiers, scopes, custom, breakpoints, system/systemDark,
+variants, axes, modifiers, scopes, custom, breakpoints, `typeRoles` (each
+declared type role → the properties it binds, [§3.1c](#31c-type-roles-are-a-unit-over-the-ramps)),
+system/systemDark, the resolved `structural` role map ([§3.1a](#31a-structural-roles-map-onto-a-design-systems-own-names)),
 and `properties` — every custom property the compiled tokens.css actually
 emits, read back off the stylesheet so it cannot drift), and `components` —
 a **record**, scope → the harvested `CompiledComponentAxes`
@@ -935,7 +1326,14 @@ selector-breakout characters, and then the shared vocabularies on the
 ecosystem surface — flags against `FLAG_VOCABULARY`, states against
 `STATE_NAMES` with synonyms in the message, placements, `hiddenIn ⊆
 states`, `carries` (named axes only, non-empty and unrepeated, never on the
-carrier or a `pseudo` part), `parent` acyclicity, and `paint` (`true` or a
+carrier or a `pseudo` part), `mirrorsAxes` (presence-only, never the
+carrier, never with `parent`/`pseudo`/`absorbable`/`carries`), `absorbable` (presence-only, requires
+`asChild: true`, never a `parent`, never with `hiddenIn`/`layout`/`pseudo`),
+`domainFlags` (non-empty and unrepeated, kebab names, none a shared flag,
+state, state synonym or interaction state — each refusal with its hint —
+never on a `pseudo` or `absorbable` part, and
+`selectors['x-<name>'] === '[data-x-<name>]'` for each),
+`parent` acyclicity, and `paint` (`true` or a
 non-empty `{ glyph, only, host }`, never on a `pseudo` part, `only` one of
 the part's flags, `host` a rendered part inside the declared parent, which must exist). A scope collision is a hard error naming
 the existing owner; every merged component is stamped with its owning
@@ -1063,7 +1461,8 @@ layers in each compiled tokens.css — every declared colour role (typed
 `<color>`, so theme switches animate) plus declared customs carrying a
 `syntax`. They cannot live in zero's base.css, which does not know the
 declared role names; `-soft` is unregistered because its value can be
-`color-mix()`, invalid as an `initial-value`.
+`color-mix()`, invalid as an `initial-value`, and `-soft-content` because
+its default is `var(--color-<role>)`.
 
 **Reduced motion** collapses every *declared* duration key to `0.01ms` —
 not `0ms`, because a zero duration suppresses the `transitionend` /
@@ -1083,8 +1482,9 @@ physical properties that have logical twins (`left` → `inset-inline-start`,
 `margin-left` → `margin-inline-start`, physical corner radii → logical
 ones) — in part declarations, `@keyframes` bodies, and the raw `recipe.css`
 escape hatch alike. Exemptions are reasoned, not silenced: parts that are
-rotated/drawn, pure centring translations, and `--press-x` (a measured
-pixel offset from the element's own left edge). Its known blind spot is
+rotated/drawn, pure centring translations, and `--press-x` and
+`--arrow-x` (measured pixel offsets from the element's own, or its popup's,
+left edge). Its known blind spot is
 **`transform`**: `translateX(8px)` moves physically right under both
 directions and has no logical spelling — which is exactly why the RTL e2e
 measures rendered boxes; the lint reads declarations, the spec reads boxes,
@@ -1135,7 +1535,8 @@ Selection is three-valued: an explicit theme name, or `null` = follow the
 system. The system default needs **no JavaScript**: compiled CSS uses
 `light-dark()` with `color-scheme: light dark` on `:root` (colour tokens
 only, each derived `-soft` resolved per scheme from that theme's explicit
-value or its own `softMix` — a non-colour token that differs between the default themes goes into
+value or its own `softMix`, and each `-soft-content` from its explicit value
+or the role — a non-colour token that differs between the default themes goes into
 a `prefers-color-scheme: dark` block instead, because `light-dark()` is a
 `<color>` function). A design system with no distinct `defaultDark` has one
 scheme, and `:root` states its default theme's own — `color-scheme: dark` for
@@ -1219,7 +1620,7 @@ build.mjs path cannot drift. A rebuild into an existing `dist/` also clears
 what the kit owns (#186) — `css/components/`, `lynx/components/`, `lynx/`
 when it is not a target, and any optional artifact (`components.{js,d.ts}`,
 `report.json`, `audit.json`) the run does not produce — after every
-validation that can throw, and never `outDir` itself, where tsgo's JS lives.
+validation that can throw, and never `outDir` itself, where tsc's JS lives.
 
 **The audit is an artifact as well as a command.** After the compile,
 `runStandardBuild` runs `auditDesignSystem` on it (opt-out `audit: false`),
@@ -1245,7 +1646,7 @@ Node-only bin with no runtime dependencies, templates embedded at build time
 with the lockstep ranges — lockstep is what makes embedding and reading the
 installed packages content-identical, and neither source file is reachable
 through an `exports` map anyway). The generated package is the brief's tokens
-and worked Button over **zero-basic's 52 recipes as the baseline**, composed
+and worked Button over **zero-basic's 60 recipes as the baseline**, composed
 in `src/recipes.ts` through `fitRecipesToVocabulary` — the kit's one
 non-`define*` export on `/define`, a pure function that keeps exactly what
 the tokens declare (roles, the size ramp, the variant vocabulary, custom
@@ -1286,7 +1687,13 @@ deletes a custom property the base recipe uses that is neither a hook nor
 contract (the token grammar, runtime and medium properties), names or
 redefines a base keyframe that is not a hook, or styles a base-drawn pseudo
 on a part where it is not a hook. A warning, not an error: a private name is
-a stability risk across the base's releases, not a broken build. Two things
+a stability risk across the base's releases, not a broken build. A hook is
+also public to the design system's OTHER recipes (#551). A `var()` read with
+a fallback of a token another recipe declares in `tokens` and publishes as a
+hook is not an undeclared reference. That is how a group scope hands context
+to a separate item scope inside it: `chip-group` publishes its `color` as
+`--chip-group-*`, and each chip falls back to it, so a chip outside any
+group still renders. Two things
 are deliberately absent. Selector shapes have no hook grammar — the anatomy's
 parts and states are already the contract a patch should key on — and a hook
 carries no `since`, because lockstep versioning makes the kit version the
@@ -1297,9 +1704,11 @@ trigger's `::after` chevron).
 
 **Colour is derived before it is authored.** `derivePalette` /
 `deriveThemePair` (`packages/zero-kit/src/palette.ts`, on `./define`) turn
-seed hues into the exact token set `requiredColorTokens(roles)` names, with
+seed hues into the token set `requiredColorTokens(roles)` names, with
 every `<role>`/`<role>-content` pair solved to its floor (4.5:1; 7:1 for
-`base-100`/`base-content`) and every value clamped into sRGB *before* the
+`base-100`/`base-content`) — plus a `<role>-soft-content` solved to 4.5:1
+for each role that does not read on its own tint (#421) — and every value
+clamped into sRGB *before* the
 validator ever sees it — the guarantee is measured on the formatted
 `oklch()` string, so what the validator re-parses is what the solver
 measured. The module carries no dependency: the `./define` graph may only
@@ -1343,8 +1752,9 @@ with the counts it came from, weighted into a total and a letter grade.
 The score is the scalar a generating agent iterates against, and three
 properties are pinned rather than hoped: a declined axis costs nothing
 (`declaredOut` axes and fill roles — `isFillRole` in `contract.ts`, the one
-predicate the skins, the value-coverage guard and the score share, so #286
-is a one-function change — leave the denominator), `skipStates` earns half
+predicate the skins, the value-coverage guard and the score share: an
+explicit `RoleDecl.axis`, else inferred from a `content: false` /
+`soft: false` opt-out (#286, #425) — leave the denominator), `skipStates` earns half
 credit so the score cannot be raised by delegating everything, and the
 weakest theme is the one graded. Per-scope `variant` wiring is not scored:
 the `NO_VARIANT` ledger owns that decision. The six in-repo skins score
@@ -1376,6 +1786,18 @@ the architecture facts, briefly:
   component from the same public behaviors zero's own components use, types
   it with `WithVariantAxesOpen`, and holds itself to the contract with
   `expectAnatomy`.
+- It composes with zero's parts under the [§2](#2-the-anatomy-contract)
+  composition rule: a part that accepts a lent bag is a **host** (`WithLend`
+  on its props, and one `mergePartProps(props.lend, ownBag)` where it
+  builds its element's props), and a part that lends its own asChild bag
+  declares `absorbable` in its anatomy, which `mergeManifests` holds to the
+  same invariants as zero's own.
+- A fact of its own domain is a **domain flag** (#457): `domainFlags` on
+  the part, `data-x-<name>` on the element, `'x-<name>'` in a recipe. It is
+  the one flag family an ecosystem scope names itself — the shared
+  vocabularies stay closed — and it carries no accessibility meaning, so
+  the component still says the fact in text or ARIA
+  ([§2](#2-the-anatomy-contract)).
 - It reaches design systems as **data**: a fragment
   (`{ version, package, components }`) plus an optional recipe pack written
   against the recommended token grammar, from an entry whose module graph
@@ -1424,7 +1846,10 @@ the architecture facts, briefly:
   adopter's: a pack cannot narrow, only decline.
 - **The lynx target degrades for packs and fails for first parties.** The
   lynx emitter rejects references to `RUNTIME_PROPERTIES` (`var(--press-x)`
-  and the rest of the web press-feedback surface). A first-party recipe in
+  and the rest of the web press-feedback surface) and to every
+  `runtimeProperties` name the merged manifest's fragments declare (#456),
+  so a pack reading its own property outside `targets.web` degrades the
+  same way. A first-party recipe in
   that position fails the build, as it should; a discovered pack's loses only
   the lynx target, recorded in `report.json` under `lynx.webOnly` — the
   design system's author neither wrote that recipe nor can fix it, and a
@@ -1446,8 +1871,9 @@ the architecture facts, briefly:
   `FRAGMENT_VERSION`, the schema, the merge, `"files"` coverage of the
   declared path, recipes confined to declared parts and scopes, the
   `componentExportName` root export, and a hostile-vocabulary probe (fitted
-  to no colour roles and no size ramp, but the recommended non-colour
-  tokens defined, does the pack still compile — and still paint). It is why a fragment's `version` can come from zero's copy
+  to no colour roles, no size ramp and an empty breakpoint ramp, but the
+  recommended non-colour tokens defined, does the pack still compile — and
+  still paint). It is why a fragment's `version` can come from zero's copy
   of `FRAGMENT_VERSION` (`@sigx/zero/contract`, parity-tested against the
   kit's) or a hand-written literal, and why the kit is a devDependency of
   every component package.
@@ -1532,11 +1958,11 @@ checking a fraction of what it claimed.)
 | Type tests (7 isolated projects) | `packages/zero/type-tests/` — `open`, `augmented`, `generated`, `components`, `registered-components`, `ecosystem`, `portable` | Each proves one narrowing regime in its own program (augmentation leaks program-wide, so isolation is the point): the unaugmented open fallback; a hand-written augmentation (a `.ts`, so `skipLibCheck` cannot skip it); the real emitted material golden; the emitted `components.d.ts` goldens with the vocabulary untouched, two design systems coexisting; **every scope's real prop surface** under the emitted zero-basic golden; the ecosystem `Exclude`-gate round trip; and the portable surface (`behaviors/core`, `contract/core`, `theme/registry`, `anatomy`) compiled against `lib: ["ES2022"]` alone, so a DOM type leaking into what Lynx consumes fails here. |
 | Register compile gate | `zero-kit/__tests__/register-dts-compile.test.ts` | Every skin's emitted `register.d.ts` compiles with `skipLibCheck: false` against a generated stub of `@sigx/zero`, so the artifact's self-assertions actually execute ([§3.5](#35-the-register-artifact)). |
 | Typed-app capstone | `examples/typed-app` (CI, after build) | The consumer side: three isolated programs against **emitted `dist/`** through real package exports — register narrowing, the no-register components surface, and carbon's values remap. |
-| Interaction e2e (22 specs) | `examples/playground/e2e/` — press-feedback, dialog, drawer, popover, tooltip, menu-submenu, context-menu, combobox, select, toast-presence, tabs, tree-view, slider, number-input, rating-group, carousel, diff | Real-browser contracts (chromium/firefox/webkit, plus reduced-motion and forced-colors projects), under the **locator law** (`e2e/demo.ts`): a part is located through a named root, never page-wide selectors or cross-demo positional indexing. |
+| Interaction e2e (25 specs) | `examples/playground/e2e/` — press-feedback, accordion, dialog, drawer, popover, tooltip, hover-card, menu-submenu, context-menu, combobox, select, toast-presence, tabs, tree-view, slider, number-input, rating-group, carousel, diff, chat-log | Real-browser contracts (chromium/firefox/webkit, plus reduced-motion and forced-colors projects), under the **locator law** (`e2e/demo.ts`): a part is located through a named root, never page-wide selectors or cross-demo positional indexing. |
 | Static contrast matrix | `zero-kit/src/audit/contrast/` via the `contrast/*` audit rules; `contrast-static.test.ts` (the six skins at zero `contrast/*` errors and a named set of unmeasured reasons each; one red fixture per browser finding — #210, #116, #211, #207 — and one per `unmeasured` reason), `contrast-selector.test.ts`, `contrast-cascade.test.ts` | The browser contrast audit's two matrices computed from **compiled CSS**: the same cell product (ported; the marks are the anatomy's declared `paint` parts, #31, and their chains are derived from the part tree), a three-valued selector matcher for the emitted grammar, a computed-style model for what a reading depends on, the same compositing and floors. Every cell the reader cannot judge is `unmeasured` with a closed reason and reported as `info` — never a pass. Reachable by a design system built outside this repo. |
-| Contrast audit | `e2e/contrast-audit.spec.ts` | Two matrices over every state combination × skin × theme, over each skin's **merged** manifest — its inputs resolved through `resolveEcosystem`, the derivation `runStandardBuild` compiles from, so an adopted fragment scope (`ext-stepper` in basic and heroui) is measured exactly where it was merged and contributes no cells elsewhere (#245, guarded by `fragment scopes: measured exactly where merged`): text legibility for text-bearing parts and indicator paint for parts whose job is paint, measured in their real ancestor chains (derived from the part tree); each skin's wired axis surface rides the text matrix, and a mark on a part that re-carries a colour axis (#94, timeline's marker) is measured once per wired colour with the attribute on the part itself (`axisHost`: the nearest re-carrier in the chain, else the root) — as is text on or inside such a part (#112, steps' item: the active title, the disc's digit), even in a scope with no variant, where colour is otherwise left to the token validator; 3:1 hard floor, 2:1 for `disabled` measured pre-fade. The ground truth the static matrix answers to. |
+| Contrast audit | `e2e/contrast-audit.spec.ts` | Two matrices over every state combination × skin × theme, over each skin's **merged** manifest — its inputs resolved through `resolveEcosystem`, the derivation `runStandardBuild` compiles from, so an adopted fragment scope (`ext-stepper` in basic and heroui) is measured exactly where it was merged and contributes no cells elsewhere (#245, guarded by `fragment scopes: measured exactly where merged`): text legibility for text-bearing parts and indicator paint for parts whose job is paint, measured in their real ancestor chains (derived from the part tree); each skin's wired axis surface rides the text matrix, and a mark on a part that re-carries a colour axis (#94, timeline's marker) is measured once per wired colour with the attribute on the part itself (`axisHost`: the nearest re-carrier in the chain, else the root) — as is text on or inside such a part (#112, steps' item: the active title, the disc's digit; #161, stats' item: its title, value and desc), even in a scope with no variant, where colour is otherwise left to the token validator; a chain is rooted at the part's axis anchor, so an overlay popup that mirrors its trigger (#514) carries the axes itself and the text inside it is measured inside it; 3:1 hard floor, 2:1 for `disabled` measured pre-fade. The ground truth the static matrix answers to. |
 | Contrast parity gate | `e2e/contrast-audit.spec.ts`, the parity block in every `contrast:` / `indicator contrast:` test, plus `reference media` | The static matrix against the browser matrix on every cell the static side CLAIMS: one cell product (the spec imports `textCells`/`axisCellsFor`/`indicatorCellsFor`/`cellKey` from the kit — a reading the static side does not list, or a claim the browser has no reading for, is a disagreement), painted-at-all agrees, ratios agree to `max(0.15, 2%)` (8-bit premultiplied canvas compositing of a translucent wash over a dark surface), floor verdicts agree except within tolerance of the floor (annotated). The measured share is pinned per skin from BOTH ends (`STATIC_COVERAGE`, +5 points of headroom): the estimate can neither retreat into `unmeasured` unnoticed nor quietly claim more. `reference media` holds the chromium project to `REFERENCE_MEDIA`. Its first run found three misreads in the estimate — `calc()` border widths read as zero, the UA stylesheet's `buttontext` on real form controls, and `color-mix()` inventing a hue for an achromatic endpoint — all fixed in the kit, never by bending the browser side. The converse came later (#123): an achromatic colour WRITTEN in the mix's own space (`oklch(100% 0 0)` mixed `in oklch`) is never converted, so its hue is real and the browser interpolates toward it — the baker keeps the components an operand wrote in the mix space, and the theme environment hands `color-mix()` the tokens as written. |
-| DS smoke | `e2e/ds-smoke.spec.ts` | All six skins: `hidden` computes `display: none`, no undeclared axis/mod value renders, the runtime swap leaves one live stylesheet and re-seeds vocabulary + themes, boot logs no console error. |
+| DS smoke | `e2e/ds-smoke.spec.ts` | All six skins: `hidden` computes `display: none`, no undeclared axis/mod value or domain flag renders, the runtime swap leaves one live stylesheet and re-seeds vocabulary + themes, boot logs no console error. |
 | Reduced motion / RTL | `e2e/reduced-motion.spec.ts`, `e2e/rtl.spec.ts` | The two loops (Skeleton, Spinner) assert `animation-name` running under chromium **and** `none` under reduced-motion — both directions, or a never-animating recipe passes; RTL measures rendered boxes across all six skins, complementing the physical-direction lint's `transform` blind spot ([§5](#5-the-compiler-and-css-architecture)). |
 | Axe audit | `e2e/axe-audit.spec.ts` | axe-core over every playground page, hard-failing serious/critical WCAG A/AA, with an **empty allowlist** (`axe-allowlist.json` — stale entries fail; a real bug gets fixed in `packages/zero`, never allowlisted). |
 | Narrow viewport | `e2e/narrow-viewport.spec.ts` (the `narrow` project, 420px) | Every registry page × all six skins at phone width (#45): the document never scrolls sideways, and no visible `[data-scope][data-part]` escapes the content column (`main.shell-main`'s content box, not the viewport). Parts inside a horizontal scroller/clipper (the scroller itself is still measured), `position: fixed` parts, and 1px visually-hidden boxes are out of scope. Deliberate exceptions are `{ ds, scope, part, reason }` rows in `narrow-allowlist.json` (the slider's final mark label); stale rows fail. The project owns every `narrow-*.spec.ts` — the sweep plus the per-component dialog (#101), pagination (#44) and stats (#43) geometric specs; every other project `testIgnore`s them, and it runs nothing else. The playground bundles every face a skin names (`src/fonts.ts`), and `bootPage` waits for `document.fonts.ready`, so local runs and CI measure the same glyphs. |
@@ -1560,8 +1986,8 @@ Honesty section. These are the edges the tree knows about today:
   spots are a closed list rather than a silent default: interaction
   pseudo-classes are not measured (the resting render, as in the browser
   matrix), a gradient's extent and a `filter`'s effect are not modelled, a
-  selector outside the emitted grammar (`:has()` on a node with children,
-  `:nth-*()`, sibling combinators) is not evaluated, a condition outside
+  selector outside the emitted grammar (`:nth-*()`, sibling combinators) is
+  not evaluated, a condition outside
   `@media` (`@supports`, `@container`) is not decided, and nested same-scope
   instances are not built. Each surfaces as `unmeasured` with its reason;
   `@media` itself is decided against the fixed reference page the browser
@@ -1572,14 +1998,19 @@ Honesty section. These are the edges the tree knows about today:
   skin. What the browser draws and the static reader models are the same
   page, `REFERENCE_MEDIA` included; the UA stylesheet is modelled for the
   elements whose defaults paint (button, the form controls, `a`, `dialog`),
-  and nothing else.
+  and nothing else. `:has()` is answered against the probe chain as a
+  closed world (#469): below a node there is exactly the declared chain,
+  which is all the browser probe renders too, so a relative selector no
+  chain node satisfies is `no` rather than `unknown` — the probe's
+  coverage, not the app's, and the parity gate holds it.
 - **The dual-controller theme desync** ([§6](#6-the-theme-model)) is known
   and deliberately unfixed; consumers that swap design systems at runtime
   carry the playground's capture/re-apply pattern.
-- **The component surface is finite.** Fifty-eight components, skewed to
+- **The component surface is finite.** Sixty-three components, skewed to
   primitives plus the content, navigation, layout and behavior tiers; there
-  is no DatePicker and no data grid (Table ships the semantic anatomy, not
-  sorting or virtualization). The ecosystem path
+  is no DatePicker and no data grid (Table ships the semantic anatomy and the
+  sort contract — `model:sort`, `aria-sort`, a trigger — but never re-orders
+  rows, and has no virtualization). The ecosystem path
   ([§8](#8-ecosystem-components)) exists precisely so those need not enter
   zero's own inventory to be first-class.
 - **Multi-target shipped its second target: lynx.** The multi-target RFC's

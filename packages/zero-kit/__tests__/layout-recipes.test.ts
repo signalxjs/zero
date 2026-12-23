@@ -8,8 +8,10 @@
  * differs — the ramp a skin declares, and the breakpoints it names.
  */
 import { describe, expect, it } from 'vitest';
-import { LAYOUT_SCOPES, axisRoles, layoutCss, layoutRecipes, layoutScopes, resolveRoles } from '@sigx/zero-kit';
-import type { TokensInput } from '@sigx/zero-kit';
+import { LAYOUT_SCOPES, axisRoles, compileDesignSystem, layoutCss, layoutRecipes, layoutScopes, resolveRoles } from '@sigx/zero-kit';
+import type { ManifestComponent, TokensInput } from '@sigx/zero-kit';
+import { anatomies } from '@sigx/zero/anatomy';
+import { compileDesignSystemLynx } from '../src/targets/lynx/index.js';
 import { designSystem as basicDS } from '@sigx/zero-basic';
 import { designSystem as daisyDS } from '@sigx/zero-daisyui';
 import { designSystem as materialDS } from '@sigx/zero-material';
@@ -160,16 +162,17 @@ describe('the box recipe', () => {
     const box = (ds: (typeof SKINS)[number][1]) =>
         layoutRecipes(ds.tokens as TokensInput).find((r) => r.component === 'box')!;
 
-    it('tints with the SOFT role, and inks with the role itself', () => {
+    it('tints with the SOFT role, and inks with the soft tint\'s own ink', () => {
         // A panel is a large area of colour, and a large area of
         // `--color-error` is a warning label rather than a container. `-soft`
         // is the tint the token contract derives against base-100 for exactly
-        // this; its readable ink is then the role, not `-content`, which is
-        // the ink for the solid fill.
+        // this; its readable ink is `-soft-content` (#421) — not `-content`,
+        // which is the ink for the solid fill, and not the role itself, which
+        // only reads while the tint stays a light wash of it.
         const colors = box(basicDS).variants!['color']!;
         expect(colors['error']!['root']!.base).toEqual({
             '--box-surface': 'var(--color-error-soft)',
-            '--box-ink': 'var(--color-error)',
+            '--box-ink': 'var(--color-error-soft-content)',
         });
     });
 
@@ -202,6 +205,98 @@ describe('the box recipe', () => {
         // reason nobody could read; omitting it is the honest shape.
         expect(box(herouiDS).variants).toBeUndefined();
         expect(box(carbonDS).variants).toBeUndefined();
+    });
+});
+
+describe('Stack.Item grow', () => {
+    const manifest = { components: Object.values(anatomies).map((a) => a.toJSON()) as ManifestComponent[] };
+
+    it('grows from a zero basis, and only a growing item does (#454)', () => {
+        // Left at `auto`, a grow item holding long truncated text started from
+        // the whole text's width and the shrink squeezed its fixed siblings.
+        const css = compileDesignSystem(basicDS, manifest).componentCss['stack']!;
+        expect(css).toMatch(/\[data-scope="stack"\]\[data-part="item"\]\[data-l-grow="1"\] \{\s*flex-basis: 0;\s*min-block-size: 0;\s*\}/);
+        const base = /\[data-scope="stack"\]\[data-part="item"\] \{([^}]*)\}/.exec(css)![1]!;
+        expect(base).not.toContain('flex-basis');
+        expect(base).not.toContain('min-block-size');
+    });
+
+    it('reaches lynx as the longhand, untouched', () => {
+        // The lynx target mis-parses the `flex` shorthand, so the recipe
+        // never writes it — the longhand has to pass straight through.
+        const css = compileDesignSystemLynx(basicDS as never, manifest).componentCss['stack']!;
+        expect(css).toMatch(/\.zx-stack__item\.zx-l-grow-1 \{\s*flex-basis: 0;\s*min-height: 0;\s*\}/);
+        expect(css).not.toMatch(/(^|[\s;{])flex:/);
+    });
+});
+
+describe('Stack root grow (#459)', () => {
+    const manifest = { components: Object.values(anatomies).map((a) => a.toJSON()) as ManifestComponent[] };
+
+    it('consumes --l-grow, and floors its block size only while growing', () => {
+        // The floor lets a growing Row or Col shrink so a region inside it
+        // can scroll. Unconditional, it would squash a non-growing header Row
+        // below its content — so it rides on grow alone.
+        const css = compileDesignSystem(basicDS, manifest).componentCss['stack']!;
+        const base = /\[data-scope="stack"\]\[data-part="root"\] \{([^}]*)\}/g;
+        const blocks = [...css.matchAll(base)].map((m) => m[1]!).join('\n');
+        expect(blocks).toContain('flex-grow: var(--l-grow)');
+        expect(blocks).toContain('--l-grow: 0');
+        expect(blocks).not.toContain('min-block-size');
+        expect(blocks).not.toContain('flex-basis');
+        expect(css).toMatch(/\[data-scope="stack"\]\[data-part="root"\]\[data-l-grow="1"\] \{\s*flex-basis: 0;\s*min-block-size: 0;\s*\}/);
+    });
+});
+
+describe('the app-shell recipe (#459)', () => {
+    const recipe = () => layoutRecipes(basicDS.tokens as TokensInput).find((r) => r.component === 'app-shell')!;
+    const base = (part: string) =>
+        (recipe().parts as Record<string, { base?: Record<string, unknown> }>)[part]!.base!;
+
+    it('is geometry only: no colour read, no axis wired', () => {
+        expect(JSON.stringify(recipe())).not.toContain('--color-');
+        expect(recipe().variants).toBeUndefined();
+        expect(recipe().compoundVariants).toBeUndefined();
+        expect(Object.keys(recipe().parts).sort()).toEqual(['body', 'main', 'region', 'root']);
+    });
+
+    it('scrolls in the region and nowhere else', () => {
+        // The root clips (it never scrolls — `hidden` would make it a scroll
+        // container a deep `focus()` could move); body and main only shrink.
+        for (const part of ['root', 'body', 'main']) {
+            expect(Object.keys(base(part)).filter((k) => k.startsWith('overflow') && k !== 'overflow'), part).toEqual([]);
+        }
+        expect(base('root')['overflow']).toBe('clip');
+        expect(base('body')).not.toHaveProperty('overflow');
+        expect(base('main')).not.toHaveProperty('overflow');
+        expect(base('region')['overflow']).toBe('auto');
+        expect(base('region')['overscrollBehavior']).toBe('contain');
+        // A block scroll box, so a growing child keeps its natural height.
+        expect(base('region')['display']).toBe('flow-root');
+    });
+
+    it('claims the viewport, capped by a sized parent', () => {
+        expect(base('root')['blockSize']).toBe('100dvh');
+        expect(base('root')['maxBlockSize']).toBe('100%');
+    });
+
+    it('lets the frame shrink so the pressure lands on the region', () => {
+        for (const part of ['body', 'main', 'region']) {
+            expect(base(part), part).toMatchObject({
+                flexGrow: '1', flexShrink: '1', flexBasis: 'auto', minBlockSize: '0', minInlineSize: '0',
+            });
+        }
+    });
+});
+
+describe('Container', () => {
+    it('is border-box, so its padding stays inside the column it is given', () => {
+        // zero ships no reset: in the content box, `inline-size: 100%` plus
+        // `pad` overflowed a column narrower than the measure by twice the
+        // padding (zero#445). It also makes `measure` the outer width.
+        const container = layoutRecipes(basicDS.tokens as TokensInput).find((r) => r.component === 'container')!;
+        expect((container.parts as Record<string, { base?: Record<string, unknown> }>)['root']!.base!['boxSizing'])
+            .toBe('border-box');
     });
 });
 

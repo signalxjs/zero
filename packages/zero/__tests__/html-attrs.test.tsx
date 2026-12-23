@@ -13,9 +13,10 @@ import { render } from '@sigx/runtime-dom';
 import { component, signal } from 'sigx';
 import { anatomies } from '@sigx/zero/anatomy';
 import {
-    Accordion, Alert, Avatar, Badge, Box, Breadcrumbs, Button, Card, Carousel, Center, Chat, Checkbox,
-    Collapsible, Combobox, Container, Countdown, Dialog, Diff, Divider, Drawer, EmptyState, Field, FileUpload, Grid,
-    Indicator, Input, Join, Kbd, Menu, Navbar, NavList, NumberInput, Pagination, Popover, Progress,
+    Accordion, Alert, AppShell, Avatar, AvatarGroup, Badge, Box, Breadcrumbs, Button, Card, Carousel, Center, Chat, ChatLog, Checkbox, CheckboxGroup,
+    Chip, ChipGroup,
+    Collapsible, Combobox, Container, Countdown, Dialog, Diff, Divider, Drawer, EmptyState, Field, Fieldset, FileUpload, Grid,
+    HoverCard, Indicator, Input, Join, Kbd, Menu, Menubar, Navbar, NavList, NumberInput, Pagination, Popover, Progress,
     RadialProgress, RadioGroup, RatingGroup, Select, Skeleton, Slider, Spacer, Spinner, Stack, Stats,
     Status, Steps, Swap, Switch, Table, Tabs, Textarea, Timeline, Toast, Toggle, ToggleGroup, Tooltip,
     TreeView, createToaster,
@@ -54,6 +55,8 @@ describe('htmlAttrs', () => {
         'data-scope', 'data-part', 'data-state', 'data-orientation', 'data-placement',
         'data-color', 'data-size', 'data-variant', 'data-disabled', 'data-focus-visible',
         'data-mod-block', 'data-l-gap', 'data-l-md-gap', 'data-autosize',
+        // A domain flag is the component's own fact (#457), never the app's.
+        'data-x-unread',
     ])('throws on the contract-owned %s', (name) => {
         expect(() => htmlAttrs({ [name]: 'x' })).toThrow(/anatomy contract/);
     });
@@ -148,7 +151,7 @@ describe('forwarding parts', () => {
         expect(() => render(<Button.Root {...attrs}>x</Button.Root>, container)).toThrow(/anatomy contract/);
     });
 
-    it('Table: rows and cells forward, cells span, aria names the <table>', () => {
+    it('Table: rows and cells forward, cells span, aria names the <table>', async () => {
         render(
             <Table.Root aria-label="History" role="grid" data-testid="history" id="t">
                 <Table.Head>
@@ -162,13 +165,16 @@ describe('forwarding parts', () => {
             </Table.Root>,
             container,
         );
+        // Settle the caption-presence reference (optimistic until mounted).
+        await new Promise((r) => setTimeout(r, 0));
         const root = q('table', 'root');
         expect(root.id).toBe('t');
         expect(root.getAttribute('data-testid')).toBe('history');
-        // aria-label on the scroll wrapper would name a generic div; the
-        // table is what AT reads.
-        expect(root.hasAttribute('aria-label')).toBe(false);
-        expect(root.hasAttribute('role')).toBe(false);
+        // The app's role and name describe the <table> — what AT reads as
+        // the table. With no caption, the name also labels the root's
+        // keyboard-reachable scroll region (#270); the role never moves.
+        expect(root.getAttribute('role')).toBe('region');
+        expect(root.getAttribute('aria-label')).toBe('History');
         expect(q('table', 'table').getAttribute('aria-label')).toBe('History');
         expect(q('table', 'table').getAttribute('role')).toBe('grid');
         expect(q('table', 'body').getAttribute('data-section')).toBe('days');
@@ -233,6 +239,15 @@ describe('the pass-through reaches every part', () => {
                 <Alert.Close {...p('close')} />
             </Alert.Root>
         ),
+        'app-shell': () => (
+            <AppShell.Root {...p('root')}>
+                <AppShell.Body {...p('body')}>
+                    <AppShell.Main {...p('main')}>
+                        <AppShell.Region {...p('region')} label="R">x</AppShell.Region>
+                    </AppShell.Main>
+                </AppShell.Body>
+            </AppShell.Root>
+        ),
         'empty-state': () => (
             <EmptyState.Root {...p('root')}>
                 <EmptyState.Icon {...p('icon')}>∅</EmptyState.Icon>
@@ -247,6 +262,11 @@ describe('the pass-through reaches every part', () => {
                 <Avatar.Fallback {...p('fallback')}>A</Avatar.Fallback>
             </Avatar.Root>
         ),
+        'avatar-group': () => (
+            <AvatarGroup.Root {...p('root')}>
+                <AvatarGroup.Overflow {...p('overflow')} count={2} />
+            </AvatarGroup.Root>
+        ),
         badge: () => <Badge {...p('root')}><Badge.Dot {...p('dot')} />1</Badge>,
         box: () => <Box {...p('root')}>x</Box>,
         breadcrumbs: () => (
@@ -256,12 +276,16 @@ describe('the pass-through reaches every part', () => {
                         <Breadcrumbs.Link {...p('link')} href="/">Home</Breadcrumbs.Link>
                     </Breadcrumbs.Item>
                     <Breadcrumbs.Separator {...p('separator')} />
+                    <Breadcrumbs.Ellipsis {...p('ellipsis')}>
+                        <Breadcrumbs.EllipsisTrigger {...p('ellipsis-trigger')} />
+                    </Breadcrumbs.Ellipsis>
                 </Breadcrumbs.List>
             </Breadcrumbs.Root>
         ),
         button: () => <Button.Root {...p('root')} loading>Save</Button.Root>,
         card: () => (
             <Card.Root {...p('root')}>
+                <Card.Media {...p('media')}>M</Card.Media>
                 <Card.Header {...p('header')}>
                     <Card.Title {...p('title')}>T</Card.Title>
                     <Card.Description {...p('description')}>D</Card.Description>
@@ -279,13 +303,23 @@ describe('the pass-through reaches every part', () => {
                 <Chat.Footer {...p('footer')}>F</Chat.Footer>
             </Chat.Root>
         ),
+        'chat-log': () => (
+            <ChatLog.Root {...p('root')} defaultFollowing={false}>
+                <ChatLog.Content {...p('content')}>rows</ChatLog.Content>
+                <ChatLog.JumpTrigger {...p('jump-trigger')} />
+            </ChatLog.Root>
+        ),
         container: () => <Container {...p('root')}>x</Container>,
         countdown: () => (
             <Countdown.Root {...p('root')}>
                 <Countdown.Value {...p('value')} value={7} />
             </Countdown.Root>
         ),
-        divider: () => <Divider {...p('root')} />,
+        divider: () => (
+            <Divider.Root {...p('root')}>
+                <Divider.Label {...p('label')}>or</Divider.Label>
+            </Divider.Root>
+        ),
         grid: () => (
             <Grid.Root {...p('root')}>
                 <Grid.Cell {...p('cell')}>x</Grid.Cell>
@@ -364,14 +398,17 @@ describe('the pass-through reaches every part', () => {
                 <Timeline.Item {...p('item')}>
                     <Timeline.Marker {...p('marker')} />
                     <Timeline.Connector {...p('connector')} />
-                    <Timeline.Content {...p('content')}>C</Timeline.Content>
+                    <Timeline.Content {...p('content')}>
+                        <Timeline.Title {...p('title')}>T</Timeline.Title>
+                        <Timeline.Description {...p('description')}>D</Timeline.Description>
+                    </Timeline.Content>
                 </Timeline.Item>
             </Timeline.Root>
         ),
         accordion: () => (
             <Accordion.Root {...p('root')}>
                 <Accordion.Item {...p('item')} value="a">
-                    <Accordion.Trigger {...p('trigger')}>A</Accordion.Trigger>
+                    <Accordion.Trigger {...p('trigger')}>A<Accordion.Indicator {...p('indicator')} /></Accordion.Trigger>
                     <Accordion.Panel {...p('panel')}>Body</Accordion.Panel>
                 </Accordion.Item>
             </Accordion.Root>
@@ -389,9 +426,14 @@ describe('the pass-through reaches every part', () => {
             </Carousel.Root>
         ),
         checkbox: () => <Checkbox.Root {...p('root')}>Accept</Checkbox.Root>,
+        'checkbox-group': () => (
+            <CheckboxGroup.Root {...p('root')}>
+                <CheckboxGroup.Label {...p('label')}>Letters</CheckboxGroup.Label>
+            </CheckboxGroup.Root>
+        ),
         collapsible: () => (
             <Collapsible.Root {...p('root')}>
-                <Collapsible.Trigger {...p('trigger')}>More</Collapsible.Trigger>
+                <Collapsible.Trigger {...p('trigger')}>More<Collapsible.Indicator {...p('indicator')} /></Collapsible.Trigger>
                 <Collapsible.Panel {...p('panel')}>Body</Collapsible.Panel>
             </Collapsible.Root>
         ),
@@ -409,11 +451,17 @@ describe('the pass-through reaches every part', () => {
                 <Field.Error {...p('error')}>Required</Field.Error>
             </Field.Root>
         ),
+        fieldset: () => (
+            <Fieldset.Root {...p('root')} disabled>
+                <Fieldset.Legend {...p('legend')}>Address</Fieldset.Legend>
+            </Fieldset.Root>
+        ),
         'file-upload': () => (
             <FileUpload.Root {...p('root')} defaultFiles={[new File(['x'], 'a.txt')]}>
                 <FileUpload.Label {...p('label')}>Files</FileUpload.Label>
                 <FileUpload.Dropzone {...p('dropzone')}>Drop</FileUpload.Dropzone>
                 <FileUpload.Trigger {...p('trigger')}>Browse</FileUpload.Trigger>
+                <FileUpload.ClearTrigger {...p('clear-trigger')}>Clear</FileUpload.ClearTrigger>
                 <FileUpload.ItemGroup {...p('item-group')}>
                     {(files: File[]) => files.map((f) => (
                         <FileUpload.Item {...p('item')} file={f}>
@@ -426,9 +474,16 @@ describe('the pass-through reaches every part', () => {
             </FileUpload.Root>
         ),
         input: () => (
-            <Input.Root {...p('root')}>
+            <Input.Root {...p('root')} type="password" defaultValue="x">
                 <Input.Label {...p('label')}>Name</Input.Label>
-                <Input.Control {...p('control')}><Input.Input {...p('input')} /></Input.Control>
+                <Input.Control {...p('control')}>
+                    <Input.Adornment {...p('adornment')} placement="start">@</Input.Adornment>
+                    <Input.Affix {...p('affix')} placement="end">kg</Input.Affix>
+                    <Input.Input {...p('input')} />
+                    <Input.ClearTrigger {...p('clear-trigger')} />
+                    <Input.VisibilityTrigger {...p('visibility-trigger')} />
+                    <Input.Outline {...p('outline')} />
+                </Input.Control>
             </Input.Root>
         ),
         'number-input': () => (
@@ -461,7 +516,7 @@ describe('the pass-through reaches every part', () => {
                     <Slider.Label {...p('label')}>Volume</Slider.Label>
                     <Slider.Track {...p('track')}>
                         <Slider.Range {...p('range')} />
-                        <Slider.Thumb {...p('thumb')} />
+                        <Slider.Thumb {...p('thumb')}><Slider.ThumbValue {...p('thumb-value')} /></Slider.Thumb>
                     </Slider.Track>
                     <Slider.ValueText {...p('value-text')} />
                 </Slider.Root>
@@ -476,6 +531,9 @@ describe('the pass-through reaches every part', () => {
                     <Steps.Description {...p('description')}>D</Steps.Description>
                     <Steps.Separator {...p('separator')} />
                 </Steps.Item>
+                <Steps.Content {...p('content')} value="a">Body</Steps.Content>
+                <Steps.PrevTrigger {...p('prev-trigger')}>Back</Steps.PrevTrigger>
+                <Steps.NextTrigger {...p('next-trigger')}>Next</Steps.NextTrigger>
             </Steps.Root>
         ),
         swap: () => (
@@ -487,7 +545,10 @@ describe('the pass-through reaches every part', () => {
         switch: () => <Switch.Root {...p('root')}>Wi-Fi</Switch.Root>,
         tabs: () => (
             <Tabs.Root {...p('root')} defaultValue="a">
-                <Tabs.List {...p('list')}><Tabs.Tab {...p('tab')} value="a">A</Tabs.Tab></Tabs.List>
+                <Tabs.List {...p('list')}>
+                    <Tabs.Tab {...p('tab')} value="a"><Tabs.TabLabel {...p('tab-label')}>A</Tabs.TabLabel></Tabs.Tab>
+                    <Tabs.Indicator {...p('indicator')} />
+                </Tabs.List>
                 <Tabs.Panel {...p('panel')} value="a">Body</Tabs.Panel>
             </Tabs.Root>
         ),
@@ -497,14 +558,25 @@ describe('the pass-through reaches every part', () => {
                 <Textarea.Textarea {...p('textarea')} />
             </Textarea.Root>
         ),
+        chip: () => (
+            <Chip.Root {...p('root')} removable>
+                <Chip.Action {...p('action')}><Chip.Icon {...p('icon')}>*</Chip.Icon><Chip.Label {...p('label')}>Ada</Chip.Label></Chip.Action>
+                <Chip.Remove {...p('remove')} />
+            </Chip.Root>
+        ),
+        'chip-group': () => (
+            <ChipGroup.Root {...p('root')} label="Filters">
+                <Chip.Root value="a"><Chip.Action>A</Chip.Action></Chip.Root>
+            </ChipGroup.Root>
+        ),
         toggle: () => <Toggle {...p('root')} label="Bold">B</Toggle>,
         'toggle-group': () => (
             <ToggleGroup.Root {...p('root')} label="Align">
-                <ToggleGroup.Item {...p('item')} value="left">L</ToggleGroup.Item>
+                <ToggleGroup.Item {...p('item')} value="left"><ToggleGroup.ItemIndicator {...p('item-indicator')} />L</ToggleGroup.Item>
             </ToggleGroup.Root>
         ),
         'tree-view': () => (
-            <TreeView.Root {...p('root')} defaultExpandedValues={['src']}>
+            <TreeView.Root {...p('root')} defaultExpandedValues={['src']} checkable>
                 <TreeView.Label {...p('label')}>Files</TreeView.Label>
                 <TreeView.Tree {...p('tree')}>
                     <TreeView.Branch {...p('branch')} value="src">
@@ -512,7 +584,7 @@ describe('the pass-through reaches every part', () => {
                             <TreeView.BranchIndicator {...p('branch-indicator')} />src
                         </TreeView.BranchTrigger>
                         <TreeView.BranchContent {...p('branch-content')}>
-                            <TreeView.Item {...p('item')} value="src/a.ts">a.ts</TreeView.Item>
+                            <TreeView.Item {...p('item')} value="src/a.ts"><TreeView.NodeCheckbox {...p('node-checkbox')} />a.ts</TreeView.Item>
                         </TreeView.BranchContent>
                     </TreeView.Branch>
                 </TreeView.Tree>
@@ -528,6 +600,7 @@ describe('the pass-through reaches every part', () => {
                             <Combobox.TagRemove {...p('tag-remove')} />
                         </Combobox.Tag>
                         <Combobox.Input {...p('input')} />
+                        <Combobox.ClearTrigger {...p('clear-trigger')} />
                         <Combobox.Trigger {...p('trigger')} />
                     </Combobox.Control>
                     <Combobox.Popup {...p('popup')}>
@@ -535,11 +608,16 @@ describe('the pass-through reaches every part', () => {
                             <Combobox.GroupLabel {...p('group-label')}>Fruit</Combobox.GroupLabel>
                             <Combobox.Item {...p('item')} value="apple">Apple</Combobox.Item>
                         </Combobox.Group>
+                        <Combobox.Separator {...p('separator')} />
                     </Combobox.Popup>
                 </Combobox.Root>
                 <Combobox.Root defaultOpen>
                     <Combobox.Control><Combobox.Input /></Combobox.Control>
                     <Combobox.Popup><Combobox.Empty {...p('empty')}>None</Combobox.Empty></Combobox.Popup>
+                </Combobox.Root>
+                <Combobox.Root defaultOpen loading>
+                    <Combobox.Control><Combobox.Input /></Combobox.Control>
+                    <Combobox.Popup><Combobox.Loading {...p('loading')}>Loading…</Combobox.Loading></Combobox.Popup>
                 </Combobox.Root>
             </div>
         ),
@@ -571,9 +649,10 @@ describe('the pass-through reaches every part', () => {
                 <Menu.Root defaultOpen>
                     <Menu.Trigger {...p('trigger')}>Actions</Menu.Trigger>
                     <Menu.Popup {...p('popup')}>
+                        <Menu.Arrow {...p('arrow')} />
                         <Menu.Group {...p('group')}>
                             <Menu.GroupLabel {...p('group-label')}>File</Menu.GroupLabel>
-                            <Menu.Item {...p('item')} value="rename">Rename</Menu.Item>
+                            <Menu.Item {...p('item')} value="rename">Rename <Menu.Shortcut {...p('shortcut')}>F2</Menu.Shortcut></Menu.Item>
                         </Menu.Group>
                         <Menu.Separator {...p('separator')} />
                         <Menu.CheckboxItem {...p('checkbox-item')} value="wrap">Wrap</Menu.CheckboxItem>
@@ -592,26 +671,39 @@ describe('the pass-through reaches every part', () => {
                 </Menu.Root>
             </div>
         ),
+        menubar: () => (
+            <Menubar.Root {...p('root')}>
+                <Menu.Root value="file">
+                    <Menu.Trigger>File</Menu.Trigger>
+                    <Menu.Popup><Menu.Item value="new">New</Menu.Item></Menu.Popup>
+                </Menu.Root>
+            </Menubar.Root>
+        ),
         popover: () => (
             <Popover.Root defaultOpen>
+                <Popover.Anchor {...p('anchor')}>Field</Popover.Anchor>
                 <Popover.Trigger {...p('trigger')}>Open</Popover.Trigger>
                 <Popover.Popup {...p('popup')}>
+                    <Popover.Arrow {...p('arrow')} />
                     <Popover.Title {...p('title')}>T</Popover.Title>
+                    <Popover.Description {...p('description')}>D</Popover.Description>
                     <Popover.Close {...p('close')}>Close</Popover.Close>
                 </Popover.Popup>
             </Popover.Root>
         ),
         select: () => (
-            <Select.Root {...p('root')} defaultOpen>
+            <Select.Root {...p('root')} defaultOpen defaultValue="apple">
                 <Select.Trigger {...p('trigger')}>
                     <Select.Value {...p('value')} />
                     <Select.Indicator {...p('indicator')} />
                 </Select.Trigger>
+                <Select.ClearTrigger {...p('clear-trigger')} />
                 <Select.Popup {...p('popup')}>
                     <Select.Group {...p('group')}>
                         <Select.GroupLabel {...p('group-label')}>Fruit</Select.GroupLabel>
                         <Select.Item {...p('item')} value="apple">Apple</Select.Item>
                     </Select.Group>
+                    <Select.Separator {...p('separator')} />
                 </Select.Popup>
             </Select.Root>
         ),
@@ -621,6 +713,7 @@ describe('the pass-through reaches every part', () => {
                     // `key` before the spread: after one, the automatic JSX
                     // runtime falls back to `createElement`, which sigx has not.
                     <Toast.Root key={td.id} {...p('root')} toast={td}>
+                        <Toast.Indicator {...p('indicator')} />
                         <Toast.Title {...p('title')}>{td.title}</Toast.Title>
                         <Toast.Description {...p('description')}>D</Toast.Description>
                         <Toast.Action {...p('action')}>Undo</Toast.Action>
@@ -629,10 +722,16 @@ describe('the pass-through reaches every part', () => {
                 )}
             </Toast.Viewport>
         ),
+        'hover-card': () => (
+            <HoverCard.Root defaultOpen>
+                <HoverCard.Trigger {...p('trigger')} href="/users/ada">@ada</HoverCard.Trigger>
+                <HoverCard.Popup {...p('popup')}><HoverCard.Arrow {...p('arrow')} />Ada Lovelace</HoverCard.Popup>
+            </HoverCard.Root>
+        ),
         tooltip: () => (
             <Tooltip.Root defaultOpen>
                 <Tooltip.Trigger {...p('trigger')}>Save</Tooltip.Trigger>
-                <Tooltip.Popup {...p('popup')}>Save the document</Tooltip.Popup>
+                <Tooltip.Popup {...p('popup')}>Save the document<Tooltip.Arrow {...p('arrow')} /></Tooltip.Popup>
             </Tooltip.Root>
         ),
     };
@@ -643,6 +742,7 @@ describe('the pass-through reaches every part', () => {
      */
     const RENDERED_BY_ZERO: Record<string, readonly string[]> = {
         button: ['spinner'],
+        spinner: ['label'],
         checkbox: ['control', 'indicator', 'label', 'hidden-input'],
         combobox: ['item-indicator', 'hidden-input', 'spacer', 'group-heading'],
         dialog: ['backdrop'],
@@ -651,13 +751,15 @@ describe('the pass-through reaches every part', () => {
         select: ['item-indicator', 'hidden-input', 'spacer', 'group-heading'],
         countdown: ['digits'],
         'file-upload': ['input'],
+        input: ['notch'],
         'number-input': ['hidden-input'],
-        pagination: ['item', 'ellipsis', 'prev-trigger', 'next-trigger'],
+        pagination: ['item', 'ellipsis', 'first-trigger', 'prev-trigger', 'next-trigger', 'last-trigger'],
         'radio-group': ['item-control', 'item-indicator', 'item-label', 'hidden-input'],
         'rating-group': ['hidden-input'],
         slider: ['mark', 'hidden-input'],
         switch: ['control', 'thumb', 'label', 'hidden-input'],
         'toggle-group': ['hidden-input'],
+        'chip-group': ['hidden-input'],
     };
 
     /**
@@ -676,7 +778,8 @@ describe('the pass-through reaches every part', () => {
         document.body.appendChild(container);
         render(SWEEP[scope]!() as never, container);
         if (scope === 'toast') {
-            sweepToaster.create({ title: 'Saved' });
+            // With a status, so the indicator renders too.
+            sweepToaster.create({ title: 'Saved', status: 'loading' });
             // A toast mounts a frame after it is queued.
             await new Promise<void>((resolve) =>
                 requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0))));
@@ -732,7 +835,10 @@ describe('the per-part rules', () => {
             </div>,
             container,
         );
-        expect(q('spinner', 'root').getAttribute('aria-label')).toBe('Saving');
+        // A spinner's name is its hidden label's TEXT (#274): the app's
+        // aria-label moves there rather than sitting on the live region.
+        expect(q('spinner', 'label').textContent).toBe('Saving');
+        expect(q('spinner', 'root').hasAttribute('aria-label')).toBe(false);
         expect(q('breadcrumbs', 'root').getAttribute('aria-label')).toBe('You are here');
         expect(q('alert', 'close').getAttribute('aria-label')).toBe('Dismiss');
         // A name is what turns these two on: the timer role, and the dot
@@ -743,7 +849,7 @@ describe('the per-part rules', () => {
 
         container.innerHTML = '';
         render(<Spinner label="Uploading" aria-label="Saving" />, container);
-        expect(q('spinner', 'root').getAttribute('aria-label')).toBe('Uploading');
+        expect(q('spinner', 'label').textContent).toBe('Uploading');
     });
 
     it("an app aria-labelledby joins the progressbar's own", async () => {

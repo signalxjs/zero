@@ -41,7 +41,8 @@ import { STRUCTURAL_FALLBACKS, assertTokenValue, resolveSystemTokens } from '../
  */
 export { STRUCTURAL_FALLBACKS };
 import type { LynxCapabilityReport } from './capabilities.js';
-import { bakeColor, bakeColorValue, bakeSoft, hasComparisonFunction, hasUnsupportedColorFunction, LynxRuntimePropertyError, runtimePropertyIn } from './capabilities.js';
+import type { RuntimePropertyMatcher } from './capabilities.js';
+import { bakeColor, bakeColorValue, bakeSoft, hasComparisonFunction, hasSvgDataUri, hasUnsupportedColorFunction, LYNX_REM_PX, LynxRuntimePropertyError, remToPx, runtimePropertyIn, SVG_DATA_URI_DETAIL } from './capabilities.js';
 import { HOST_CLASS, themeClass } from './class-names.js';
 import type { LynxThemeColors } from './recipe-css.js';
 
@@ -59,7 +60,7 @@ const isScalableText = (prop: string): boolean =>
     prop.startsWith(TEXT_PREFIX) && !prop.startsWith(TEXT_FIXED_PREFIX);
 
 /** `var(--anything)` with an optional fallback, for the substitution pass. */
-const VAR_REF = /var\(\s*(--[A-Za-z0-9_-]+)\s*(?:,\s*([^()]*))?\)/;
+const VAR_REF = /var\(\s*(--[A-Za-z0-9_-]+)\s*(?:,\s*([^()]*))?\)/i;
 
 /**
  * Substitute non-color `var()` references with the literal values the same
@@ -126,6 +127,9 @@ function bakedColors(
     for (const token of BASE_SURFACE_TOKEN_LIST) push(token);
     for (const [name, decl] of Object.entries(roles)) {
         if (decl.soft === false) continue;
+        // The soft tint's ink (#421): explicit, else the role colour baked.
+        const ink = color(theme, `${name}-soft-content`) ?? color(theme, name);
+        if (ink) out[`${name}-soft-content`] = bakeColor(ink, where);
         const explicit = color(theme, `${name}-soft`);
         if (explicit) {
             out[`${name}-soft`] = bakeColor(explicit, where);
@@ -152,13 +156,8 @@ function bakedColors(
  * color functions in values baked, `--text-fixed-*` materialized as the
  * ramp's literals.
  */
-function bakedNonColor(
-    input: TokensInput<any, any>,
-    theme: AnyTheme,
-    themeColors: Record<string, string>,
-    where: string,
-    report: LynxCapabilityReport,
-): Record<string, string> {
+/** One theme's non-color properties, before any lynx capability pass. */
+function resolvedNonColor(input: TokensInput<any, any>, theme: AnyTheme): Record<string, string> {
     const resolved: Record<string, string> = {
         ...resolveSystemTokens(
             input.system,
@@ -168,18 +167,39 @@ function bakedNonColor(
     };
     for (const [name, value] of Object.entries(theme.custom ?? {})) resolved[customProp(name)] = value;
     for (const [name, value] of Object.entries(theme.extra ?? {})) resolved[customProp(name)] = value;
+    return resolved;
+}
+
+function bakedNonColor(
+    input: TokensInput<any, any>,
+    theme: AnyTheme,
+    themeColors: Record<string, string>,
+    where: string,
+    report: LynxCapabilityReport,
+    runtime: RuntimePropertyMatcher | undefined,
+): Record<string, string> {
+    const resolved = resolvedNonColor(input, theme);
     // Written into `--prop: value;` verbatim, like a recipe value (#183).
     for (const [prop, value] of Object.entries(resolved)) assertTokenValue(where, prop, String(value));
 
     const inlined = inlineNonColorVars(resolved, where, report);
 
     for (const [prop, value] of Object.entries(inlined)) {
-        const runtime = runtimePropertyIn(`${prop} ${value}`);
-        if (runtime) {
+        const found = runtimePropertyIn(`${prop} ${value}`, runtime);
+        if (found) {
             throw new LynxRuntimePropertyError(
-                `[zero-kit] ${where}: "${prop}" references ${runtime}, a web-runtime-published property with no lynx equivalent — move it into a web-only section`,
-                runtime,
+                `[zero-kit] ${where}: "${prop}" references ${found}, a web-runtime-published property with no lynx equivalent — move it into a web-only section`,
+                found,
             );
+        }
+        if (hasSvgDataUri(value)) {
+            // iOS cannot decode an SVG data-URI image (signalxjs/lynx#1215):
+            // any declaration painting this token would raise an image
+            // failure. The recipe emitter refuses every read of it too, so
+            // `assertNoDanglingVars` stays satisfied.
+            report.dropped.push({ where, what: `${prop}: ${value}`, detail: SVG_DATA_URI_DETAIL });
+            delete inlined[prop];
+            continue;
         }
         if (hasComparisonFunction(value)) {
             // Same verdict as the recipe emitter: lynx does not implement
@@ -255,10 +275,32 @@ export function lynxThemeColors<R extends RolesDecl, T extends SystemTokens>(
     }));
 }
 
+/**
+ * The token names the lynx tokens emitter refuses because their value — in
+ * any theme, after var() chains are inlined — carries an SVG data-URI image
+ * (signalxjs/lynx#1215). The recipe emitter drops every declaration reading
+ * one of them, so the image never reaches the engine by indirection either.
+ */
+export function lynxRefusedImageTokens<R extends RolesDecl, T extends SystemTokens>(
+    input: TokensInput<R, T>,
+): Set<string> {
+    const refused = new Set<string>();
+    const throwaway: LynxCapabilityReport = { translated: [], dropped: [] };
+    for (const [name, theme] of Object.entries(input.themes)) {
+        const inlined = inlineNonColorVars(resolvedNonColor(input, theme as AnyTheme), `lynx tokens, theme "${name}"`, throwaway);
+        for (const [prop, value] of Object.entries(inlined)) {
+            if (hasSvgDataUri(value)) refused.add(prop);
+        }
+    }
+    return refused;
+}
+
 /** Compile a `TokensInput` to the design system's lynx `tokens.css`. */
 export function compileLynxTokensCss<R extends RolesDecl, T extends SystemTokens>(
     input: TokensInput<R, T>,
     report: LynxCapabilityReport,
+    /** Built from `runtimePropertiesOf(manifest)`; defaults to zero's own list. */
+    runtime?: RuntimePropertyMatcher,
 ): string {
     const roles = resolveRoles(input.roles);
     const light = input.themes[input.defaultLight];
@@ -267,7 +309,7 @@ export function compileLynxTokensCss<R extends RolesDecl, T extends SystemTokens
     const themeDecls = (name: string, theme: AnyTheme): string[] => {
         const where = `lynx tokens, theme "${name}"`;
         const colors = bakedColors(theme, roles, where, report);
-        const nonColor = bakedNonColor(input, theme, colors, where, report);
+        const nonColor = bakedNonColor(input, theme, colors, where, report, runtime);
         return [
             ...Object.entries(colors).map(([token, value]) => `--color-${token}: ${value};`),
             ...Object.entries(nonColor).map(([prop, value]) => `${prop}: ${value};`),
@@ -314,5 +356,17 @@ export function compileLynxTokensCss<R extends RolesDecl, T extends SystemTokens
         });
     }
 
-    return `${blocks.join('\n\n')}\n`;
+    // Last, over the finished text, so every token value is covered — lynx
+    // resolves 1rem = 14px (signalxjs/lynx#1183); the skin was authored at 16.
+    // The `--text-fixed-*` literals are rewritten with the ramp they copy, so
+    // the two never disagree about a size.
+    const { css, count } = remToPx(`${blocks.join('\n\n')}\n`);
+    if (count > 0) {
+        report.translated.push({
+            where: 'lynx tokens',
+            what: `rem lengths (${count})`,
+            detail: `rewritten to px at ${LYNX_REM_PX}px/rem — lynx resolves rem against its 14px default page font size (measured, signalxjs/lynx#1183), which would draw every rem-based size 12.5% small`,
+        });
+    }
+    return css;
 }

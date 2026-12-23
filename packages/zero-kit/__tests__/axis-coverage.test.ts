@@ -131,30 +131,33 @@ const NO_VARIANT: Record<string, string> = {
     checkbox: 'Radix Themes Checkbox varies as classic | surface | soft.',
     switch: 'Radix Themes Switch varies as classic | surface | soft.',
     'radio-group': 'Radix Themes RadioGroup varies as classic | surface | soft.',
+    'checkbox-group': 'Radix Themes CheckboxGroup varies as classic | surface | soft '
+        + '— the checkbox\'s vocabulary, handed down to its boxes (#282).',
     slider: 'Radix Themes Slider varies as classic | surface | soft.',
     progress: 'Radix Themes Progress varies as classic | surface | soft — so '
         + 'the issue\'s guess that a varied progress bar is meaningless is wrong; '
         + 'what is meaningless is a GHOST one.',
-    'number-input': 'Radix Themes TextField varies as classic | surface | soft.',
-    // The two the entry above was already describing: `number-input`'s cited
-    // source IS Radix's text field, so the plain one and its multi-line
-    // sibling inherit the same answer rather than a new one.
-    input: 'Radix Themes TextField varies as classic | surface | soft.',
-    textarea: 'Radix Themes TextArea varies as classic | surface | soft.',
+    // number-input, input, textarea and combobox left this ledger in #416:
+    // zero-material wires `variant` as M3's filled | outlined text field, with
+    // each scope's own `tokens.scopes` vocabulary.
     // The custom Select wires a variant (zero-basic's outline | soft | ghost,
     // #297); its native sibling deliberately does not: the surveyed vendors
     // ── The rest of bucket A: a variant exists, spelled differently again. ──
     avatar: 'Radix Themes Avatar varies as solid | soft.',
+    'avatar-group': 'no surveyed system varies an avatar group — Mantine '
+        + 'Avatar.Group, Chakra AvatarGroup and HeroUI AvatarGroup style the '
+        + 'avatars, and the group only spaces them (#297).',
     'toggle-group': 'Radix Themes SegmentedControl varies as surface | classic.',
-    combobox: 'Ant Design v6 AutoComplete varies as outlined | borderless | '
-        + 'filled | underlined.',
+    'chip-group': 'no surveyed system varies a chip set — M3 chip sets, '
+        + 'Mantine Chip.Group and Carbon tag groups style the chips, and the '
+        + 'group only lays them out (#544). chip itself wires M3 outlined | elevated.',
     // tabs left this ledger in #377: zero-daisyui wires `variant` as daisy's
     // border | lift | box flavors, with its own `tokens.scopes.tabs`
     // vocabulary. (The survey rows that justified the deferral: HeroUI v3
     // varies as primary | secondary, Carbon as line vs contained.)
-    toggle: 'Material 3 makes the toggle a MODE of the icon button rather than '
-        + 'a component — all four (standard, filled, filled-tonal, outlined) '
-        + 'take `toggle`, so the variant is the button\'s and follows it.',
+    // toggle left this ledger in #415: zero-material wires `variant` as M3
+    // Expressive's toggle buttons (filled | tonal | elevated | outlined), with
+    // its own `tokens.scopes.toggle` vocabulary.
 
     // ── The animated pair (#314). Both DO have a style axis somewhere, and
     //    neither is a fill/chrome one — the survey's point twice over. ──
@@ -179,7 +182,8 @@ const NO_VARIANT: Record<string, string> = {
     // Card — which is the entry above, and why zero ships both.
     box: 'Radix Themes Box is an unvaried layout primitive; the varied surface in every '
         + 'surveyed system is its Card, recorded separately above.',
-    card: 'Radix Themes Card varies as surface | classic | ghost.',
+    // card left this ledger in #418: zero-material wires `variant` as M3's
+    // elevated | filled | outlined card, with its own `tokens.scopes.card`.
     alert: 'Radix Themes Callout varies as soft | surface | outline.',
     divider: 'Ant Design Divider varies as solid | dashed | dotted — a stroke '
         + 'style rather than a fill, which is the axis in a different sense '
@@ -198,20 +202,26 @@ const NO_VARIANT: Record<string, string> = {
         + 'splitted; no shipped skin declares a vocabulary for it yet (#321).',
     collapsible: 'no surveyed system varies a bare disclosure — the chrome '
         + 'belongs to the accordion it usually composes into.',
-    dialog: 'no surveyed system varies a dialog\'s chrome — Radix, HeroUI and '
-        + 'Material all size it and leave the surface singular.',
     field: 'no surveyed system varies a form-field wrapper — the variant '
         + 'lives on the control inside it (Radix TextField\'s '
         + 'classic | surface | soft).',
+    fieldset: 'Mantine\'s Fieldset varies as default | filled | unstyled; '
+        + 'Base UI and Ark leave the group unvaried, and no shipped skin '
+        + 'declares a vocabulary for it yet (#285).',
     menu: 'no surveyed system varies a menu — Radix DropdownMenu and HeroUI '
         + 'Dropdown style through the item, not a style axis.',
+    menubar: 'no surveyed system varies a menubar — Radix Menubar and '
+        + 'React Aria style the bar through its triggers, like the menu (#289).',
     popover: 'no surveyed system varies a popover surface.',
+    'chat-log': 'no surveyed system varies a transcript container — '
+        + 'assistant-ui\'s Thread and Stream Chat\'s MessageList style the '
+        + 'rows, not the scroll box; colour (the jump trigger\'s ink) IS wired.',
+    'hover-card': 'no surveyed system varies a hover card — Radix HoverCard, '
+        + 'Ark HoverCard, Base UI PreviewCard and Mantine HoverCard style the '
+        + 'surface singular; the trigger is a link, coloured by the color axis.',
     toast: 'Chakra\'s toast varies as solid | subtle | left-accent | '
         + 'top-accent; no shipped skin declares a vocabulary for it yet '
         + '(#321) — colour, its actual axis here, IS wired (toast.color).',
-    tooltip: 'Ant Design Tooltip varies by `color`, not a chrome variant; '
-        + 'HeroUI colours it through its fused variant, undeclared for '
-        + 'tooltip in the shipped skins.',
 
     // ── The content-tier sweep (#334). ──
     kbd: 'no surveyed system varies a keycap — daisyUI\'s kbd carries only a '
@@ -259,13 +269,10 @@ const NO_VARIANT: Record<string, string> = {
         + 'controls.',
 
     // ── The navigation tier (#339). ──
-    'nav-list': 'no surveyed system varies a sidebar list\'s chrome — daisyUI\'s '
-        + 'menu has size and the shared colour utilities (the color axis, '
-        + 'wired here on the active link), and HeroUI ships no such list (#132).',
-    navbar: 'no surveyed system varies a header bar — daisyUI\'s navbar is '
-        + 'one padded surface recoloured by the shared background utilities '
-        + '(the color axis, wired here), and HeroUI\'s Navbar styles through '
-        + 'isBlurred/isBordered booleans, not a chrome vocabulary.',
+    // nav-list and navbar left this ledger in #419: zero-material wires
+    // `variant` as M3's navigation drawer | rail | bar and its top app bar
+    // small | center-aligned | medium | large | bottom, each with its own
+    // `tokens.scopes` vocabulary.
     breadcrumbs: 'no surveyed system varies a breadcrumb trail — Ant Design\'s '
         + 'Breadcrumb has separator and menu props only, HeroUI\'s underline '
         + 'prop is a hover-decoration mode, and Carbon\'s noTrailingSlash is a '
@@ -279,7 +286,7 @@ const NO_VARIANT: Record<string, string> = {
         + 'Ant Design\'s Steps `type` (default | navigation | inline) changes '
         + 'the LAYOUT of the rail rather than its chrome, and daisyUI\'s steps '
         + 'vary by colour only, wired here as the color axis.',
-    drawer: 'no surveyed system varies a drawer\'s chrome — like dialog: '
+    drawer: 'no surveyed system varies a drawer\'s chrome — '
         + 'HeroUI\'s Drawer varies by placement/size/backdrop (all structural '
         + 'or metric), Material\'s standard-vs-modal split is zero\'s modal '
         + 'prop, and daisyUI\'s drawer has layout modifiers only.',

@@ -19,6 +19,8 @@ import {
 } from '../contract.js';
 import type { RolesDecl, ScopeVocabulary, TokensInput } from '../tokens.js';
 import { systemNodeAt } from '../contract.js';
+import { typeRoleProperties, typeRolesOf, withTypeRoles } from '../type-roles.js';
+import type { TypeRoleField } from '../type-roles.js';
 import { nearestOf } from './nearest.js';
 
 /**
@@ -101,6 +103,12 @@ export interface TokenVocabulary {
      * as it did before this existed.
      */
     forScope(scope: string): ScopeView;
+    /**
+     * The declared composite type roles (#423): role → the custom property
+     * each of its fields binds. Recipes are checked against it so one
+     * declaration block does not pair two roles' tokens.
+     */
+    typeRoles: Readonly<Record<string, Partial<Record<TypeRoleField, string>>>>;
     /** Closest known name, for a "did you mean" hint. */
     nearest(name: string): string | undefined;
 }
@@ -111,7 +119,12 @@ const normProp = (name: string): string => (name.startsWith('--') ? name : `--${
 const EMPTY_RESTRICTED: ReadonlySet<string> = new Set();
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- variance-erased plumbing */
-export function tokenVocabulary(tokens: TokensInput<any, any>): TokenVocabulary {
+/**
+ * `runtime` is the runtime-published names a recipe may read bare — zero's
+ * `RUNTIME_PROPERTIES` by default; a build passes `runtimePropertiesOf(manifest)`
+ * so the names an ecosystem fragment declares resolve too (#456).
+ */
+export function tokenVocabulary(tokens: TokensInput<any, any>, runtime: Iterable<string> = RUNTIME_PROPERTIES): TokenVocabulary {
     const names = new Set<string>();
 
     // ── colors, per the declared role vocabulary ──
@@ -119,18 +132,20 @@ export function tokenVocabulary(tokens: TokensInput<any, any>): TokenVocabulary 
     for (const [role, decl] of Object.entries(roles)) {
         names.add(`--color-${role}`);
         if (decl.content !== false) names.add(`--color-${role}-content`);
-        if (decl.soft !== false) names.add(`--color-${role}-soft`);
+        if (decl.soft !== false) names.add(`--color-${role}-soft`).add(`--color-${role}-soft-content`);
     }
     for (const surface of BASE_SURFACE_TOKEN_LIST) names.add(`--color-${surface}`);
 
     // ── categories: what this design system declared, plus the recommended
     // keys `@sigx/zero/css` ships fallbacks for (those always resolve, so a
     // recipe may reference them even if the design system never set them) ──
+    // Type roles fold into the ramps first (#423), so `--text-<role>` and
+    // its siblings are declared names like any ramp key.
     const tiers = [
         tokens.system,
         tokens.systemDark,
         ...Object.values(tokens.themes ?? {}).map((t) => (t as { system?: unknown }).system),
-    ];
+    ].map((tier) => withTypeRoles(tier));
     for (const category of TOKEN_CATEGORIES) {
         if (category.shape === 'scalar') {
             names.add(tokenProperty(category));
@@ -155,10 +170,11 @@ export function tokenVocabulary(tokens: TokensInput<any, any>): TokenVocabulary 
         }
     }
 
-    // ── runtime-published properties: the zero runtime writes these on
-    // elements (press point, progress/slider percent), so a recipe may
-    // reference them even though no design system declares them ──
-    for (const name of RUNTIME_PROPERTIES) names.add(name);
+    // ── runtime-published properties: the zero runtime (or an ecosystem
+    // component, through its fragment) writes these on elements (press
+    // point, progress/slider percent), so a recipe may reference them even
+    // though no design system declares them ──
+    for (const name of runtime) names.add(name);
 
     // ── medium properties: `@sigx/zero/css` declares these, so a recipe may
     // reference one whether or not this design system overrides it ──
@@ -179,9 +195,13 @@ export function tokenVocabulary(tokens: TokensInput<any, any>): TokenVocabulary 
     const sizes = resolveSizes(tokens.sizes);
     const roleNames = new Set(Object.keys(roles));
     const scopes = tokens.scopes ?? {};
+    const typeRoles = Object.fromEntries(
+        Object.entries(typeRolesOf(tokens.system)).map(([name, role]) => [name, typeRoleProperties(name, role)]),
+    );
 
     return {
         names,
+        typeRoles,
         sizes,
         sizesDeclared: tokens.sizes !== undefined,
         roles: roleNames,

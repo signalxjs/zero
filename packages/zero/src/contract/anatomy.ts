@@ -10,7 +10,15 @@
  * selector without reading component code.
  */
 
-/** Which contract token groups apply to a part — a styling hint for tooling. */
+/**
+ * Which contract token groups apply to a part — a styling hint for tooling.
+ *
+ * The `radius-*` hints name a structural ROLE by its recommended token, not
+ * a token every design system declares: a design system may map the role
+ * onto a key of its own scale (`system.structural` in `@sigx/zero-kit`,
+ * #422), and its compiled manifest records the token that plays it
+ * (`tokens.structural['radius-box']` → `'radius-medium'`).
+ */
 export type TokenHint =
     | 'color'
     | 'radius-selector'
@@ -114,6 +122,23 @@ export interface PartSpec {
     /** Boolean `data-*` flags this part can carry (from the flag vocabulary). */
     flags?: readonly string[];
     /**
+     * Presence-only DOMAIN facts this part can carry (#457), rendered as
+     * `data-x-<name>=""` — a mail row's `unread`, a stepper item's
+     * `optional`. ECOSYSTEM scopes only: zero's own anatomies never declare
+     * one (the anatomy suite holds that), because the shared `flags`
+     * vocabulary is closed and a fact zero's own components need belongs
+     * there. A name is kebab-case and never a shared flag, a state, a state
+     * synonym or an interaction state (`mergeManifests` refuses each, with a
+     * hint); after the anatomy it is keyed `x-<name>` — in `selectors`, a
+     * recipe's `states` and the contrast matrix.
+     *
+     * A styling and tooling fact the scope owns, with NO accessibility
+     * meaning: the component must still expose the fact as text or ARIA. A
+     * part that carries none OMITS the key rather than declaring `[]`, on
+     * the `hiddenIn` reasoning.
+     */
+    domainFlags?: readonly string[];
+    /**
      * States in which the runtime hides this part outright: it sets the
      * `hidden` attribute, so while the part is in one of these states it
      * paints nothing and is absent from the accessibility tree.
@@ -182,6 +207,27 @@ export interface PartSpec {
      */
     carries?: readonly CarriedAxis[];
     /**
+     * Present when the part MIRRORS the carrier's whole axis surface (#514):
+     * the runtime copies every axis attribute the carrier renders —
+     * `data-color`, `data-size`, `data-variant`, each custom `data-<axis>`
+     * and each `data-mod-*` — onto this part as well, and keeps the copy in
+     * step. It is how the fragment-rooted scopes (dialog, popover, tooltip,
+     * menu, hover-card, drawer), whose axes ride the trigger, reach a popup
+     * that is a top-layer SIBLING of that trigger: a variant can style the
+     * surface, not only the button that opens it.
+     *
+     * No prop of its own — the carrier's props are the only way in, so the
+     * two can never disagree. The recipe compiler anchors every axis rule
+     * for this part, and for each part inside it, on this part's own
+     * attributes (the `@scope` donut rooted here instead of on the carrier).
+     * Presence-only, like `absorbable`; a part that mirrors nothing OMITS
+     * the key. Invariants (zero's anatomy suite; `mergeManifests` for
+     * ecosystem fragments): never the carrier, never inside it (a part under
+     * the carrier is reached by its attributes already), no `parent`, no
+     * `pseudo`, not `absorbable`, and no `carries` (it has every axis).
+     */
+    mirrorsAxes?: true;
+    /**
      * True (or the mark's facts, `PartPaint`) when the part's job is PAINT
      * rather than text — a check, a thumb, a range, a dot, a spinner, a
      * star. A reader who cannot see it cannot use the control, so it answers
@@ -198,6 +244,21 @@ export interface PartSpec {
     tokens?: readonly TokenHint[];
     /** True when the part supports `asChild`. */
     asChild?: boolean;
+    /**
+     * Present when the part may LEND its asChild bag to another part — a
+     * zero host that takes it through `lend` (#452's composition rule: the
+     * element that renders keeps its own anatomy). A lent part then renders
+     * no `[data-scope][data-part]` element of its own: the host's scope and
+     * part win, so the lent part's states and flags are never painted and
+     * its recipe does not apply — it contributes behaviour and ARIA only.
+     * Presence-only, like `visuallyHidden`; a part that never lends OMITS
+     * the key. Invariants (zero's anatomy suite for zero's own parts,
+     * `mergeManifests` for ecosystem fragments): it requires
+     * `asChild: true`, it is never another part's `parent` (an absorbed
+     * part has no element to contain anything), and it declares no
+     * `hiddenIn`, `layout` or `pseudo` (each needs an element of its own).
+     */
+    absorbable?: true;
     /**
      * True when the consumer can hide the part from sight while it keeps
      * naming something — a label beside a compact control, a drawer title
@@ -294,7 +355,8 @@ export interface PartJSON extends PartSpec {
     /**
      * Ready-made CSS selector fragments per state/flag — what the recipe
      * compiler and raw-CSS validators consume. `states` values map to
-     * `[data-state="x"]`, flags to `[data-x]`.
+     * `[data-state="s"]`, flags to `[data-f]`, and a domain flag `d` to the
+     * key `x-d` → `[data-x-d]`.
      */
     selectors: Record<string, string>;
 }
@@ -305,6 +367,11 @@ export interface AnatomyJSON {
     parts: PartJSON[];
     /** The models the API carries, companions derived — absent when there are none. */
     models?: ModelJSON[];
+    /**
+     * CSS custom properties the runtime writes inline on this scope's parts —
+     * absent when there are none.
+     */
+    runtimeProperties?: string[];
 }
 
 export interface Anatomy<S extends string = string, P extends string = string> {
@@ -313,15 +380,17 @@ export interface Anatomy<S extends string = string, P extends string = string> {
     orientation?: boolean;
     /** The models the API carries, as declared (see `ModelSpec`). */
     models?: readonly ModelSpec[];
+    /** The custom properties the runtime writes inline, as declared. */
+    runtimeProperties?: readonly string[];
     /** All part names, in declaration order. */
     partNames(): P[];
     /**
      * CSS selector builder:
      * `dialogAnatomy.selector('trigger')` →
      * `[data-scope="dialog"][data-part="trigger"]`, optionally narrowed by a
-     * state and/or flags.
+     * state, flags and/or domain flags (`[data-x-<name>]`).
      */
-    selector(part: P, opts?: { state?: string; flags?: readonly string[] }): string;
+    selector(part: P, opts?: { state?: string; flags?: readonly string[]; domainFlags?: readonly string[] }): string;
     /** JSON-safe snapshot for tooling/AI — includes per-state selectors. */
     toJSON(): AnatomyJSON;
 }
@@ -329,16 +398,30 @@ export interface Anatomy<S extends string = string, P extends string = string> {
 export function defineAnatomy<S extends string, P extends string>(
     scope: S,
     parts: Record<P, PartSpec>,
-    opts?: { orientation?: boolean; models?: readonly ModelSpec[] },
+    opts?: {
+        orientation?: boolean;
+        models?: readonly ModelSpec[];
+        /**
+         * CSS custom properties the component's runtime writes inline, which a
+         * recipe may read without declaring them. Web-only: the lynx target
+         * refuses them outside `targets.web`. An ecosystem scope prefixes each
+         * with its own scope (`--ext-stepper-count`), which the kit's
+         * `mergeManifests` enforces.
+         */
+        runtimeProperties?: readonly `--${string}`[];
+    },
 ): Anatomy<S, P> {
     // No runtime guard that `pseudo.of` names a real part — defineAnatomy is
     // on every component's size budget, and zero's own anatomies (the only
     // web callers) are checked by the anatomy test suite instead.
-    const selector = (part: P, o?: { state?: string; flags?: readonly string[] }): string => {
+    const selector = (part: P, o?: { state?: string; flags?: readonly string[]; domainFlags?: readonly string[] }): string => {
         const pseudo = parts[part].pseudo;
         let sel = `[data-scope="${scope}"][data-part="${pseudo?.of ?? part}"]`;
         if (o?.state) sel += `[data-state="${o.state}"]`;
         for (const flag of o?.flags ?? []) sel += `[data-${flag}]`;
+        // `data-x-<name>` spelled out rather than through DOMAIN_FLAG_PREFIX:
+        // this module stays import-free (it is on every component's budget).
+        for (const flag of o?.domainFlags ?? []) sel += `[data-x-${flag}]`;
         return pseudo ? sel + pseudo.selector : sel;
     };
 
@@ -347,6 +430,7 @@ export function defineAnatomy<S extends string, P extends string>(
         parts,
         orientation: opts?.orientation,
         models: opts?.models,
+        runtimeProperties: opts?.runtimeProperties,
         partNames: () => Object.keys(parts) as P[],
         selector,
         toJSON: (): AnatomyJSON => ({
@@ -361,11 +445,15 @@ export function defineAnatomy<S extends string, P extends string>(
                 for (const flag of spec.flags ?? []) {
                     selectors[flag] = `[data-${flag}]`;
                 }
+                for (const flag of spec.domainFlags ?? []) {
+                    selectors[`x-${flag}`] = `[data-x-${flag}]`;
+                }
                 return { name, ...spec, selectors };
             }),
             ...(opts?.models?.length
                 ? { models: opts.models.map((m) => ({ ...m, default: defaultPropOf(m.concept), change: changeEventOf(m.concept) })) }
                 : {}),
+            ...(opts?.runtimeProperties?.length ? { runtimeProperties: [...opts.runtimeProperties] } : {}),
         }),
     };
 }

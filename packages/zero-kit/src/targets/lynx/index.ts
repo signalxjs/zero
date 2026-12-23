@@ -16,7 +16,7 @@ export {
     placementClass,
     themeClass,
 } from './class-names.js';
-export type { LynxCapabilityReport, LynxFinding } from './capabilities.js';
+export type { LynxCapabilityReport, LynxFinding, RuntimePropertyMatcher } from './capabilities.js';
 export {
     INTERACTION_STATE_CLASSES,
     bakeColor,
@@ -25,11 +25,17 @@ export {
     emptyReport,
     foldConstantCalc,
     hasComparisonFunction,
+    hasSvgDataUri,
     hasUnsupportedColorFunction,
+    LOGICAL_SIZE_PROPERTIES,
+    logicalSizeToPhysical,
+    LYNX_REM_PX,
     LynxRuntimePropertyError,
+    remToPx,
     runtimePropertyIn,
+    runtimePropertyMatcher,
 } from './capabilities.js';
-export { STRUCTURAL_FALLBACKS, compileLynxTokensCss, lynxThemeColors } from './tokens-css.js';
+export { STRUCTURAL_FALLBACKS, compileLynxTokensCss, lynxRefusedImageTokens, lynxThemeColors } from './tokens-css.js';
 export type { LynxThemeColors } from './recipe-css.js';
 export { compileLynxRecipeCss } from './recipe-css.js';
 export type { ChainVocabulary } from './calc-chains.js';

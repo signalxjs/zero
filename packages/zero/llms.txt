@@ -13,7 +13,31 @@
   checked|unchecked, active|inactive).
 - Boolean flags are presence-only: `data-disabled=""`, never ="false".
   Vocabulary: disabled, highlighted, selected, invalid, required, readonly,
-  placeholder, focus-visible, pressed, press-animating.
+  placeholder, focus-visible, pressed, press-animating, swiping, clearable,
+  scrolled.
+- Domain flags (#457; ECOSYSTEM parts only, never zero's own): a fragment
+  part declares `domainFlags: ['unread']` and renders `data-x-unread=""`
+  (`domainFlagAttrs({ unread })`, presence-only). The shared vocabulary above
+  stays closed: a domain flag is never a shared flag, state, state synonym
+  or interaction state. Recipes key it `'x-unread'` (lynx: `zx-f-x-unread`).
+  It carries NO accessibility meaning — expose the fact as text or ARIA too.
+- `data-clearable` (#387; select trigger, value, indicator): present exactly
+  while the Select.ClearTrigger renders — a skin reserves the button's width
+  off it (no `:has()`; lynx stamps it as `zx-f-clearable`).
+- `data-scrolled` (#530; navbar root): present while the content under the
+  bar is scrolled past its top — the document scroller, or the element the
+  root's `scrollContainer` names (element, `{ current }` ref or getter).
+  Set after mount only (never in SSR markup). A skin fills a scrolled-under
+  app bar off it.
+- Swipe to dismiss (#293; toast root, drawer sheet panel — `createSwipe`):
+  `data-swiping` while the part is dragged toward its dismiss edge (past a
+  10px slop), the offset as `--swipe-x`/`--swipe-y` (px, physical, clamped
+  to the dismiss axis; resisted the other way). Released past 50px or
+  faster than 0.11px/ms it dismisses and KEEPS the offset (the exit leaves
+  from there); shorter, both clear and the part springs back. Recipes:
+  compose `translate(var(--swipe-x, 0px), var(--swipe-y, 0px))` first into
+  the part's transform, drop the transition while `[data-swiping]`, and set
+  touch-action so a touch drag reaches the gesture. Web-only properties.
 - Press feedback (parts declaring the `pressed` flag): the runtime sets
   `data-pressed` while the pointer/key is down, and `data-press-animating`
   from press-start until the part's CSS animation ends (one-shot effects
@@ -32,7 +56,7 @@
   switch/checkbox control and radio-group item-control (press anywhere in
   the label row lands on the control; Space via the hidden input);
   slider control (`data-pressed` only — a drag has no one-shot);
-  pagination item and prev/next triggers; steps item.
+  pagination item and prev/next triggers; steps item and prev/next triggers.
 - Variant axes pass through as data-color / data-size / data-variant
   (values: color = any DS-declared role — recommended vocabulary
   primary|secondary|accent|neutral|info|success|warning|error,
@@ -40,7 +64,11 @@
   CARRIER part (root, else the first part). A part that declares `carries`
   in its anatomy (timeline's marker, steps' item: ['color']) re-carries
   that axis: it takes the prop and renders the attribute itself, and the
-  nearest carrier wins.
+  nearest carrier wins. A part that declares `mirrorsAxes` (the overlay
+  popups, #514) takes NO prop: the runtime copies every axis attribute the
+  carrier (the Trigger) renders onto it, and the compiler anchors axis
+  rules for it and the parts inside it there — so `<Dialog.Trigger
+  variant="full-screen">` styles the dialog itself.
 - Layout attributes render under the data-l- prefix from a CLOSED
   vocabulary zero owns (gap, gap-x, gap-y, pad, pad-x, pad-y, align,
   justify, wrap, cols, span, track, grow, axis, space). A part declares
@@ -128,7 +156,7 @@ sigx's array mode; a RadioGroup.Item is a real radio bound to the group's
 model. Transforms apply once at the component boundary, timing on the
 element.
 
-58 components ship today. Every part each renders is listed below, in
+67 components ship today. Every part each renders is listed below, in
 anatomy order; the authoritative machine-readable list (parts × states × flags
 × token hints) is `@sigx/zero/manifest.json` — generate design systems against
 that, not this summary.
@@ -147,10 +175,35 @@ A design system writes nothing for it and cannot undo it. `VisuallyHidden`
 AUTOSIZE (#88) is the same kind of presentation request: `data-autosize` on
 a part whose anatomy declares `autosize: true` (textarea's `textarea`),
 sized by base.css in `@layer zero.structure`.
+ABSORBABLE (#452): a part whose anatomy declares `absorbable: true`
+(tooltip/menu/popover/dialog/hover-card `trigger`, menu `context-trigger`,
+popover/dialog `close`, dialog `cancel`, and collapsible `trigger` in its
+non-native mode, #453) may be lent to another zero part
+through `lend`; the rendered element keeps the host's own anatomy, so the
+lendable part's recipe is advisory — it styles the part only when it
+renders on its own, never the host it was lent to. Style the host.
+LEND HOSTS (#494, #450, #495, #453): `Button.Root`, `Box`, `Card.Root` and
+every absorbable part (`Tooltip.Trigger`, `Menu.Trigger`,
+`Menu.ContextTrigger`, `Popover.Trigger`/`Close`,
+`Dialog.Trigger`/`Close`/`Cancel`, `HoverCard.Trigger`, and
+`Collapsible.Trigger` in non-native mode only, #453) take `lend={p}`, so
+lenders chain: tooltip → menu →
+button is `<Tooltip.Trigger asChild>{(t) => <Menu.Trigger asChild lend={t}>
+{(m) => <Button.Root lend={m} aria-label="More">…</Button.Root>}
+</Menu.Trigger>}</Tooltip.Trigger>`. A closer lent to a Button closes
+before the Button's onClick: veto on the closer's onClick.
+One rule: a raw element spreads the bag (`<button {...p}>`), a zero
+component gets `lend={p}` — spreading onto a component is a type error.
+`<Tooltip.Trigger asChild>{(p) => <Button.Root lend={p} aria-label="Archive"
+onClick={archive}>…</Button.Root>}</Tooltip.Trigger>` is an icon button that
+acts and has a tooltip. Disable the HOST: an inert Button skips the lent
+click/keydown; a `loading` or `disabled focusableWhenDisabled` Button still
+shows the tooltip.
 
 THE FORM CONTRACT (#441): every posting control takes `name`, `form`,
 `disabled`, `invalid`, `required` (and `readonly` where the platform has
-it), each the prop OR its Field's. It posts only while it has a `name`; a
+it), each the prop OR its Field's — and `disabled`/`readonly`/`invalid` OR
+any enclosing Fieldset's (#285). It posts only while it has a `name`; a
 disabled control never posts; `form="id"` associates it from outside the
 form; the form's `reset()` restores the component default into model and
 DOM. Select and Combobox post through a real visually-hidden `<select>`
@@ -159,8 +212,8 @@ the invalid focus lands on the trigger/input.
 
 Every component has a `Root` COMPONENT — it takes the `model` and the
 configuration props, and always wraps the others. For Dialog, Popover,
-Tooltip and Menu the root renders no DOM element of its own (it only provides
-context), so those four have no `root` PART and nothing to select with
+Tooltip, HoverCard and Menu the root renders no DOM element of its own (it only
+provides context), so those five have no `root` PART and nothing to select with
 `[data-part="root"]`. Below, the slash-separated names are the parts a
 component renders; the root is called out separately where it carries props.
 
@@ -169,12 +222,42 @@ component renders; the root is called out separately where it carries props.
   for: it is where a design system puts its fill styles. Publishes press
   feedback (data-pressed / data-press-animating / --press-*), as do all
   interactive parts — see the press-feedback bullet above.
-- Tabs: Root(model=value)/List/Tab(value,asChild)/Panel(value). APG tabs,
-  roving arrows, automatic|manual activation, orientation.
-- Collapsible: Root(model=open)/Trigger/Panel on native <details>.
+- Tabs: Root(model=value, lazyMount, unmountOnExit)/List/Tab(value,asChild)/
+  TabLabel/Indicator/Panel(value). APG tabs, roving arrows, automatic|manual
+  activation, orientation. Indicator is an optional aria-hidden span inside
+  the list publishing the active tab's box as
+  --tabs-indicator-inset-inline-start/-inset-block-start/-inline-size/
+  -block-size (px, relative to the list's padding box, inline offset from
+  its inline-start edge; web-only); display:none until measured and while no
+  tab is active. TabLabel (#530) is an optional span around a tab's text;
+  the indicator then also publishes that label's inline extent as
+  --tabs-indicator-content-inset-inline-start/-content-inline-size (the
+  tab's own extent without a label), for a content-width mark (M3's
+  primary tabs). lazyMount renders a panel's content once it has been
+  active; unmountOnExit only while active; the panel element always renders.
+- Collapsible: Root(model=open, native)/Trigger/Panel on native <details>. The
+  panel is labelled by the trigger (no role) and publishes
+  --collapsible-panel-height/--collapsible-panel-width (measured px); a
+  close flips data-state to closed at once and keeps <details open> until
+  the panel's own animations finish, so recipes animate the panel's closed
+  state from var(--collapsible-panel-height) to 0 (web-only property).
+  `native={false}` (#453): root is a <div>, Trigger a <button
+  aria-expanded aria-controls> placeable anywhere inside it (asChild, lend;
+  both throw in native mode), Panel `hidden="until-found"` while closed and
+  not exiting — `beforematch` opens it. A recipe collapses the closed panel
+  itself (`&[data-state="closed"][hidden]`: block-size 0, no padding/border;
+  until-found keeps the box) and grows it on the panel's `open` state
+  (there is no ::details-content); `element` in the anatomy is the native
+  default.
 - Accordion: Root(model=string[])/Item/Trigger/Panel on native <details>;
-  `multiple` and `collapsible`.
-- Dialog: Root(model=open, modal, dismissible, role — renders no element)
+  `multiple`, `collapsible`, `orientation` (vertical default; data-orientation
+  on root and trigger), `loop`, `regions`. APG keyboard: arrows move focus
+  between enabled triggers, Home/End; no roving tabindex. Panels are
+  role=region labelled by their trigger (`regions={false}` drops the role).
+  Same size properties and deferred close as Collapsible, named
+  --accordion-panel-height/--accordion-panel-width.
+- Dialog: Root(model=open, modal, dismissible, role, initialFocus,
+  finalFocus, preventScroll — renders no element)
   then Trigger/Popup/Title/Description/Footer/Close/Cancel on native <dialog>
   + top layer (no Portal). The backdrop is a `backdrop` part that renders no
   element on the web — recipes style `parts.backdrop` and the compiler
@@ -186,14 +269,41 @@ component renders; the root is called out separately where it carries props.
   least-destructive action — mark it with Dialog.Cancel, which closes like
   Close and carries `autofocus` in alertdialog mode so `showModal()`'s
   focusing steps land on it.
-- Popover: Root(model=open, placement, offset, positionStrategy — renders no
+  Focus, scroll, dismissal (#277; Dialog, Drawer, and Popover's focus pair):
+  `initialFocus()` names the element focused on open (over autofocus);
+  `finalFocus()` the one focused after close — default: the element focused
+  before opening, else the trigger of the closed popup it sat in (found by
+  aria-controls: a Menu.Item that opened the dialog hands back to the menu
+  trigger), else the Trigger. `preventScroll` (default true, modal only)
+  ref-counts overflow:hidden on <html> with the scrollbar width padded back
+  (skipped under scrollbar-gutter: stable). `escapeKeyDown(KeyboardEvent)`
+  and `interactOutside(PointerEvent|MouseEvent|FocusEvent)` events fire
+  before a dismissal (Dialog/Drawer/Popover/Menu Root); `preventDefault()`
+  keeps it open. A prevented Escape never becomes a close request; a
+  prevented popover light dismiss is re-shown from `toggle`, model untouched.
+- Popover: Root(model=open, placement, offset, positionStrategy,
+  initialFocus, finalFocus; escapeKeyDown/interactOutside — renders no
   element) then Trigger/Popup/Title/Close, on the popover attribute + anchor
   positioning.
 - Tooltip: Root(model=open, defaultOpen, openDelay, closeDelay, placement — renders no
   element) then Trigger/Popup.
-- Menu: Root(model=open, defaultOpen, closeOnSelect, placement — renders no element) then
+- HoverCard: Root(model=open, defaultOpen, openDelay 700, closeDelay 300,
+  openOnFocus, placement bottom, offset — renders no element) then
+  Trigger(href, asChild — an <a>)/Popup/Arrow, on popover="manual" + anchor
+  positioning. A hover-intent preview whose content may be interactive: no
+  role="tooltip", no aria-describedby, no aria-expanded on the trigger. Opens
+  on mouse/pen hover after openDelay and on keyboard focus (focus-visible) at
+  once; closes closeDelay after the pointer leaves trigger and card (a trip
+  inside the safe triangle toward the card keeps pushing the close back);
+  focus inside the card keeps it open; Escape closes and returns focus to the
+  trigger when it was inside the card.
+- Menu: Root(model=open, defaultOpen, closeOnSelect, placement, value;
+  escapeKeyDown/interactOutside, the latter also for focus leaving — renders no element) then
   Trigger/Popup/Item(asChild)/CheckboxItem/RadioGroup/RadioItem/Group/
-  GroupLabel/Separator; `select` event.
+  GroupLabel/Separator/Shortcut; `select` event. Shortcut is a decorative
+  (aria-hidden) `shortcut` part for the visible hint (`Ctrl+S`); the item's
+  `keyshortcuts` prop (Item/CheckboxItem/RadioItem) renders
+  aria-keyshortcuts — zero binds no keys.
   Stateful items (APG menuitemcheckbox/menuitemradio): CheckboxItem(value,
   model=checked, closeOnSelect default FALSE — unlike plain items, toggling
   keeps the menu open) and RadioGroup(model=value — renders the same labelled
@@ -227,6 +337,18 @@ component renders; the root is called out separately where it carries props.
   to the popup's near edge; each move inside restarts closeDelay, so a
   pointer that stops lets the submenu close and the item under it take
   hover. Touch gets no triangle. No prop — it is always on.
+- Menubar: Root(model=value: string — the open menu's `value`, '' when none;
+  orientation, loop default true, disabled) renders the `root` part
+  (role=menubar, aria-orientation, data-orientation). Children are plain
+  Menu.Roots with a `value` each: inside a bar a menu's open state follows
+  the bar's value, and its Menu.Trigger renders role=menuitem with a roving
+  tabindex (one tab stop — the last-focused trigger). Keyboard (APG):
+  ArrowLeft/Right rove triggers (RTL-flipped; Up/Down when vertical),
+  Home/End; ArrowDown/Enter/Space open on the first item, ArrowUp on the
+  last; inside an open menu ArrowRight from an item that opens no submenu,
+  and ArrowLeft from a top-level item, open the adjacent menu. Hovering
+  another trigger while a menu is open switches. Escape returns to the
+  trigger; Tab closes and moves on.
 - Select: Root(model=value | value[], model:open, items, itemKey, itemLabel,
   itemValue, itemDisabled, itemGroup, multiple, virtual, estimateItemSize,
   name, form, required, placeholder)/Trigger/Value/Indicator/Popup/Group/
@@ -280,23 +402,36 @@ component renders; the root is called out separately where it carries props.
 - Checkbox: Root(model=checked | string[])/Control/Indicator/Label/HiddenInput;
   supports `indeterminate`. A `string[]` model is sigx's array mode: boxes
   sharing it toggle their own `value`'s membership; `checkedChange` reports
-  THIS box's boolean.
+  THIS box's boolean. Inside a CheckboxGroup, a box needs `value`; `parent`
+  makes it the derived tri-state "select all" box.
+- CheckboxGroup: Root(model=value: string[], allValues, name, orientation)/
+  Label (#282) — a role="group" of Checkbox.Roots sharing one string[]
+  model. A child Checkbox.Root(value) is checked while the model includes
+  its value; toggling writes the group model; every child posts under the
+  group's `name`; disabled/invalid/readonly (prop OR Field) reach every box.
+  `required` = at least one (native required only while none is checked).
+  Checkbox.Root(parent) derives checked (all of allValues — default: every
+  child's value) / unchecked (none) / indeterminate (some); toggling selects
+  all or none; aria-controls lists the child inputs. In a Field the ROOT is
+  labelled and described by it; the boxes keep ids of their own.
 - RadioGroup: Root(model=value, items, itemKey, itemLabel, itemDisabled, slot
   item)/Label/Item/ItemControl/ItemIndicator/ItemLabel/HiddenInput;
   orientation. `items` renders one radio per item (explicit children win
   entirely); the model stays the STRING a native radio group posts, so
   itemKey IS the posted value (defaults: value / id / the primitive).
-- Slider: Root(model=number|number[], min, max, step, name, invalid, marks,
-  getValueText)/Label/Control/Track/Range/Thumb/Mark/ValueText/HiddenInput.
+- Slider: Root(model=number|number[], min, max, step, largeStep,
+  minStepsBetweenThumbs, name, invalid, marks, getValueText, onValueCommit)/Label/Control/Track/Range/Thumb/Mark/ValueText/HiddenInput.
   Two projections over one anatomy. Scalar model: render Slider.Control — a
   native <input type=range> bound with model= to the first value (a derived
   Model whose write quantizes and clamps), single thumb, platform
   keyboard/forms/a11y.
   Range model (number[]): compose the real parts — Slider.Track wrapping
   Slider.Range and one Slider.Thumb(label, index?) per value, in order.
-  Each thumb is an APG role=slider tab stop: arrows/PageUp/PageDown step
-  (RTL-aware), Home/End go to its ALLOWED bounds — thumbs cannot cross, so
-  each clamps at its neighbor and announces the clamp as aria-valuemin/max;
+  Each thumb is an APG role=slider tab stop: arrows step (RTL-aware),
+  PageUp/PageDown and Shift+Arrow move by largeStep (default 10*step; the
+  native control takes these large steps too), Home/End go to its ALLOWED
+  bounds — thumbs cannot cross, so each clamps at its neighbor plus
+  minStepsBetweenThumbs*step and announces the clamp as aria-valuemin/max;
   aria-valuetext comes from getValueText(value, index). Track presses move
   the nearest thumb and start a drag; range spans lowest→highest (min→value
   when single); `marks` renders positioned `mark` tick parts (with label
@@ -305,9 +440,18 @@ component renders; the root is called out separately where it carries props.
   inset-inline-start percents — RTL mirrors for free) and paints nothing:
   recipes center the thumb with a negative margin-inline-start of half its
   width and own every color. --slider-percent still tracks the (highest)
-  value's fraction.
+  value's fraction; --slider-fraction is the same as a unitless 0-1, and
+  --slider-start-fraction the lowest thumb's while a range model has several
+  (#468) — the handle geometry a recipe cuts the track's gap around.
+  valueCommit (an event, NOT a model — no <n>Change pair)
+  fires with the model's shape once per drag end, per keyboard step and on
+  the native control's change, each only when the value moved.
 - Progress: Root/Label/Track/Range/ValueText; `value: number | null`
-  (null = indeterminate).
+  (null = indeterminate). Root renders aria-valuetext and the default
+  ValueText paints the SAME string (#274): getValueText(value, {min, max,
+  percent}) if given, else Intl.NumberFormat(locale, formatOptions), formatOptions
+  merged over {style:'percent'} (percent/100) (another style formats the value).
+  Indeterminate: no valuetext. Pass `locale` under SSR.
 - RadialProgress: Root/Label/ValueText — circular progress as its OWN scope
   (a radial has no track/range geometry: the ring is one painted layer on
   the root, so reusing progress's anatomy would ship dead parts, and a
@@ -317,26 +461,69 @@ component renders; the root is called out separately where it carries props.
   loading|complete|indeterminate, and the SAME runtime-published
   --progress-percent — recipes paint the arc from it via conic-gradient
   masks over a background-color ink, and stop the indeterminate loop under
-  reduced motion. ValueText defaults to the rounded percent.
+  reduced motion. Value text (aria-valuetext + default ValueText) is
+  Progress's: getValueText / locale / formatOptions, default a percent.
 - Field: Root/Label/Description/Error — wires ids and disabled/invalid/
   required down to the control it wraps, and its `size` when the control
   sets none (#57): a sized Field is a sized control.
-- Input: Root(model=string)/Label/Control/Input, a single-line text field.
+  Validation (#284): the control reports its native element; Root takes
+  `validate(value, validity) => string | string[] | null` (pushed through
+  setCustomValidity, so native submit blocks on it) and `validateOn`
+  (submit|blur|change; after a failed submit every change revalidates).
+  Error takes `match` (a ValidityState key | 'custom' | true) and, with no
+  children, renders the current message. A Field rendering an Error cancels
+  the `invalid` bubble and focuses the form's first invalid control.
+- Fieldset: Root/Legend (#285) — a native `<fieldset>` (+ `<legend>` as
+  its first child, which names the group; no aria-labelledby). Root takes
+  `disabled`/`readonly`/`invalid`: native `disabled` disables native
+  controls, and a context ORs all three into every zero control and Field
+  inside (a Slider thumb, a RadioGroup item, a Select trigger get
+  data-disabled/aria-disabled and refuse input). Nested fieldsets chain;
+  controls inside the Legend answer to the fieldsets OUTSIDE (the
+  platform's legend exemption). Flags: root disabled/readonly/invalid,
+  legend disabled/invalid.
+- Input: Root(model=string, model:visible)/Label/Control/Input/Adornment/Affix/ClearTrigger/
+  VisibilityTrigger/Outline, a single-line text field.
   `type` is text|email|password|search|tel|url only (number is NumberInput;
   the selection and date/time types are not text fields). The model writes
   through on every keystroke — no draft/commit split; `modelModifiers`
   (`lazy`, `debounce`, `trim`) defer or shape it exactly as on a bare
   <input>. `control` is the field chrome (border/ring/invalid tint), the
   <input> inside it is transparent. NO hidden input: the visible <input> IS
-  the form control and carries `name`.
-- Card: Root/Header/Title/Description/Body/Footer. No state, no context, no
-  ids — a styling container. Title renders <h3> so a page of cards is
-  navigable from a heading list. Every part below Root is optional.
+  the form control and carries `name`. AFFORDANCES live in the control:
+  Adornment(placement: start|end → data-placement; an ICON, a press on
+  non-interactive content focuses the input), Affix(the same placement and
+  press, for prefix/suffix TEXT — a separate part so a skin lays text and
+  icons out apart, #467), ClearTrigger(label,
+  default "Clear"; tabindex=-1, aria-controls the input, rendered only while
+  the value is non-empty, disabled while disabled or readonly; empties the
+  value like typing — model write, valueChange, an input event — and
+  focuses the input) and VisibilityTrigger(label, default "Show password";
+  states on|off, aria-pressed; toggles Root's model:visible /
+  defaultVisible / visibleChange, and while visible a type=password input
+  renders type=text; slot gets { visible }). In a type=search field Escape
+  clears a non-empty value and is preventDefault-ed so dismiss layers
+  yield; an empty field lets it through. Outline (optional, #468) renders an
+  aria-hidden <fieldset> part `outline` with an empty <legend> part `notch`
+  and publishes --input-label-inline-size on it: the input's visible label's
+  (Input.Label or an adopted Field.Label) layout inline size in px, before
+  transforms, 0px without one — a skin sizes the notch from it so a floated
+  label sits in a real cut in the border.
+- Card: Root/Media/Header/Title/Description/Body/Footer. No state, no
+  context, no ids — a styling container. Title renders <h3> so a page of
+  cards is navigable from a heading list. Every part below Root is optional.
+  Media (#302) is the full-bleed band directly under Root (div; asChild for
+  a <figure> or the <img> itself): skins draw it edge to edge — the other
+  bands pad, media does not — and round the corners it shares with the card.
 - Alert: Root(model=open, default TRUE)/Icon/Title/Description/Close.
   role=alert on Root; a live region announces CHANGES, so a server-rendered
   alert is silent at load and one inserted later is announced. Close sets the
   model false and the runtime sets `hidden` (anatomy: hiddenIn: ['closed']),
-  so design systems never paint `closed`. Icon is aria-hidden.
+  so design systems never paint `closed`. Icon is aria-hidden. Root is
+  aria-labelledby Title / aria-describedby Description (presence-tracked);
+  live="polite" renders role=status instead (#274). Closing while focus is
+  inside moves it to finalFocus(), else the nearest focusable sibling
+  before the root, else leaves it.
 - EmptyState: Root/Icon/Title/Description/Actions (#131) — what stands where
   the content would be: nothing yet, nothing found, nothing reachable. No
   state and no behaviour (presence is the consumer's `if`); no role of its
@@ -374,29 +561,52 @@ component renders; the root is called out separately where it carries props.
   styling container for figures with labels, no state, no ids, no ARIA.
   BOTH root and item carry data-orientation (the between-item divider is
   directional CSS on the item, and a sibling selector cannot see the root —
-  the toggle-group precedent). Every band below Item is optional.
+  the toggle-group precedent). Every band below Item is optional. Item
+  RE-CARRIES the colour axis (anatomy `carries: ['color']`, #161):
+  Item(color) renders data-color on the item and outranks the root's, so
+  one figure paints its own tone and its bands follow; an item without one
+  follows the root. The bands (Title/Value/Desc/Figure) take no colour.
+  Key the colour values on `item` in the recipe.
 - Timeline: Root(orientation, default VERTICAL — a feed grows downward)/
-  Item/Marker/Connector/Content(placement start|end). A real <ul>/<li> list
-  so AT announces and walks it. Marker (the dot/icon on the axis — a paint
-  part, graded by the contrast audit's indicator matrix) and Connector (the
-  line toward the next item) are aria-hidden decoration; Content declares
-  which SIDE of the axis it sits on as data-placement from the logical
-  start|end pair, so alternating layouts are per-item markup and RTL
-  mirrors free. Content and connector also carry data-orientation — a
-  recipe composes side × axis on the element that has both. A timeline
-  with no start-placed content should reserve no start track: the shipped
-  skins collapse it with a `:has()` rule on the root (#57), no prop.
+  Item/Marker/Connector/Content(placement start|end)/Title/Description. A
+  real <ul>/<li> list so AT announces and walks it. Marker (the dot/icon
+  on the axis — a paint part, graded by the contrast audit's indicator
+  matrix) and Connector (the line toward the next item) are aria-hidden
+  decoration; Content declares which SIDE of the axis it sits on as
+  data-placement from the logical start|end pair, so alternating layouts
+  are per-item markup and RTL mirrors free. Content and connector also
+  carry data-orientation — a recipe composes side × axis on the element
+  that has both. A timeline with no start-placed content should reserve no
+  start track: the shipped skins collapse it with a `:has()` rule on the
+  root (#57), no prop.
   Marker RE-CARRIES the colour axis (anatomy `carries: ['color']`, #94):
   Marker(color) renders data-color on the marker and outranks the root's,
   so each entry paints its own tone; a marker without one follows the
   root. Key the colour values on `marker` in the recipe.
+  Title/Description (#302) are the text bands inside Content, both optional
+  divs — an event is not a heading by default; Title takes asChild for the
+  heading level the outline wants.
 - Chat: Root(placement start|end, default START — the reading edge is the
   other party in every messenger; your own rows opt into end)/Avatar/Header/
   Bubble/Footer. One message row, pure content: no state, no ids, no ARIA —
-  a transcript needing log semantics is a role="log" container the consumer
-  writes around the rows. Avatar is a SLOT (zero's Avatar, an <img>,
-  initials). The colour axis rides the row and recipes wire it to the
-  BUBBLE's fill; placement is logical, so RTL mirrors free.
+  a transcript needing log semantics puts the rows in a ChatLog. Avatar is
+  a SLOT (zero's Avatar, an <img>, initials). The colour axis rides the row
+  and recipes wire it to the BUBBLE's fill; placement is logical, so RTL
+  mirrors free.
+- ChatLog: Root(label, threshold 24, model:following / defaultFollowing
+  TRUE / followingChange)/Content/JumpTrigger(label "Jump to latest",
+  asChild). The transcript container (#299), opt-in around Chat rows. Root
+  is a role="log" scroll box: aria-live="polite", aria-relevant="additions",
+  tabIndex=0 (flag focus-visible), named by `label`. Rows render into
+  Content. It follows its tail (createStickToBottom): an appended row or a
+  growing last row keeps the end in view; scrolling up — or the wheel/touch
+  gesture about to — lets go; reaching the end (within threshold) or the
+  JumpTrigger follows again; while not following, rows prepended above
+  leave the row being read in place. JumpTrigger is open while NOT
+  following and closed + `hidden` while following (hiddenIn closed);
+  activating it moves focus to the log. Writing following=true jumps to
+  the end. Recipes: root is the scroll box (overflow-y), the trigger floats
+  over the rows with position: sticky; colour is wired to the trigger.
 - Join: Root(orientation)/Item(asChild) — visual grouping that collapses
   the radii of adjacent children (segmented search field, button strip).
   Pure CSS composition: two attribute carriers, no state, no ARIA (a join
@@ -406,7 +616,7 @@ component renders; the root is called out separately where it carries props.
   the radius of the control inside it, so put the item attributes ON the
   control.
 - Stack: Root(orientation, gap/gapX/gapY, pad/padX/padY, align, justify,
-  wrap)/Item(asChild, grow) — the flex row or column an application layout
+  wrap, grow)/Item(asChild, grow) — the flex row or column an application layout
   is made of. Row and Col are the SAME scope with a different default
   orientation, exported as presets: two scopes would mean two recipes and
   two chances for a skin to paint them differently. Prefer them over
@@ -416,7 +626,10 @@ component renders; the root is called out separately where it carries props.
   --space-* ramp (or a breakpoint record), never a length. Item exists only
   so a child can opt into growing, and supports asChild for Join's reason:
   flex-grow applies to the flex ITEM, so a wrapper cannot grow the control
-  inside it. No role — a stack is visual grouping.
+  inside it. Root takes grow too, so a nested Row/Col fills what its parent
+  stack has left (a growing Item wrapper cannot pass its height on); a
+  growing root or item also gets min-block-size: 0, keyed on grow only, so
+  a region inside it can scroll. No role — a stack is visual grouping.
 - Container: Root only(measure, pad/padX/padY) — bounds the page width and
   keeps content off the edges. `measure` is xs|sm|md|lg|xl|prose|full from
   the design system's own --measure-* ramp, a token category of its own
@@ -427,6 +640,21 @@ component renders; the root is called out separately where it carries props.
   size at all. `full` is `none`, not 100% — a container told not to bound
   itself should have no maximum. Unbounded by default. No colour: a container
   is a constraint, not a surface — wrap it around a Box.
+- AppShell: Root/Body/Main/Region(label REQUIRED) — the application frame
+  (scope app-shell). Root claims the viewport (block-size: 100dvh, capped by
+  max-block-size: 100% so a sized parent bounds it when embedded) and clips
+  with overflow: clip, never scrolling itself. Body is the row under the app
+  bar (a docked sidebar beside Main); Main renders <main>; Region renders a
+  <section aria-label={label} tabindex="0"> — a named region landmark and
+  THE scroll box (overflow: auto, overscroll-behavior: contain, display:
+  flow-root so its children keep their natural height). Body, Main and
+  Region grow and may shrink below their content (min-*-size: 0), so the
+  pressure lands on the region. Always focusable, because WebKit does not
+  make a scroller focusable and axe's scrollable-region-focusable fails
+  without it. Geometry only: no layout attributes, no axes, no asChild; the
+  kit's layoutRecipes generates its recipe for every skin. It complements
+  the Navbar + Drawer + NavList composition rather than replacing it:
+  Navbar stays the banner, Drawer.Panel the sidebar, NavList the <nav>.
 - Box: Root only(color, pad/padX/padY) — the layout tier's one scope that
   PAINTS: a padded surface tinted by meaning. Card is the structured sibling
   (header/body/footer); Box is the unstructured one — a callout, a well, a
@@ -474,20 +702,25 @@ component renders; the root is called out separately where it carries props.
   roving tabindex), the active one carrying aria-current. item and
   indicator ride data-state active|inactive; the indicator is a paint part
   graded by the contrast audit's indicator matrix. Horizontal only.
-- Diff: Root(model=percent 0-100, default 50)/Before/After/Handle — a
+- Diff: Root(model=percent 0-100, default 50, disabled)/Before/After/
+  Handle(label, getValueText, step=1, largeStep=10) — a
   before/after reveal whose divider HANDLE IS AN APG SLIDER: role=slider,
-  aria-valuenow 0-100, arrows/PageUp/PageDown/Home/End (RTL-aware — Arrow
-  Right increases in LTR, decreases in RTL, so the handle always moves the
-  way the key points), pointer drag with window listeners that survive
+  aria-valuenow 0-100, aria-valuetext getValueText(v) (default "50%"),
+  arrows ±step, PageUp/PageDown and Shift+Arrow ±largeStep, Home/End
+  (RTL-aware — ArrowRight increases in LTR, decreases in RTL, so the handle
+  always moves the way the key points), pointer drag with window listeners that survive
   leaving the box. The panes are CONTENT and stay inert. The runtime
   publishes --diff-percent on the root and positions the handle at the
   logical inset-inline-start; recipes clip the after pane with a LOGICAL
   inline-size (never a physical clip-path), so RTL mirrors free — the
   physical result is measured in e2e/diff.spec.ts. Size pane content to
   the ROOT, not the pane: the after pane clips by width. The handle is a
-  paint part graded by the contrast audit's indicator matrix.
-- FileUpload: Root(model=File[], defaultFiles)/Label/Trigger/Input/Dropzone/ItemGroup/
-  Item(file)/ItemName/ItemSize/ItemRemove. The INPUT IS THE CONTROL — a
+  paint part graded by the contrast audit's indicator matrix. Root disabled
+  → data-disabled on root and handle, aria-disabled, no tab stop, no keys,
+  no drag; recipes treat the handle, never the content panes.
+- FileUpload: Root(model=File[], defaultFiles, maxFiles, minFileSize, maxFileSize,
+  validate, directory, capture, onFilesReject)/Label/Trigger/ClearTrigger/Input/
+  Dropzone/ItemGroup/Item(file, invalid)/ItemName/ItemSize/ItemRemove. The INPUT IS THE CONTROL — a
   real <input type=file> holding name/accept/multiple/required and posting
   its FileList natively — visually hidden and out of the tab order; the
   TRIGGER (a real <button>) is the one keyboard path to the picker. The
@@ -500,7 +733,19 @@ component renders; the root is called out separately where it carries props.
   DataTransfer best-effort. Field-context aware exactly like Input (the
   trigger owns the field's control id). ItemName/ItemSize default to the
   file's name and human-readable size; ItemRemove is labelled
-  "Remove <name>".
+  "Remove <name>" and hands focus to the next file's remove button (else
+  the previous one, else the trigger). CONSTRAINTS run over both paths:
+  each candidate is checked for accept ('invalid-type'), maxFileSize
+  ('too-large'), minFileSize ('too-small') and the app's validate (any
+  string codes); otherwise-valid files past maxFiles (or past the one slot
+  in single mode) get 'too-many'. Accepted files join the model; the rest
+  are reported through the filesReject EVENT as { file, errors }[] — never
+  a model — and the input's FileList is re-synced so a refused file never
+  posts. Render a refused file through Item invalid for data-invalid.
+  ClearTrigger (default aria-label "Clear files") empties the model, renders
+  nothing while it is empty, and focuses the trigger. A required upload
+  left empty cancels the platform's bubble (it would anchor to the 1px
+  input), focuses the trigger and reads invalid until the files change.
 - Countdown: Root(label -> role=timer)/Value(value, digits)/digits —
   display-only numbers; the APP OWNS TIME. No internal timer, deliberately:
   a timer is app logic (which clock, paused when, what at zero) and an SSR
@@ -521,8 +766,10 @@ component renders; the root is called out separately where it carries props.
   them; `hidden` computes display:none and would kill it) and the inactive
   one is aria-hidden. All three parts ride data-state on|off. DISPLAY by
   default (a span, no semantics — a theme icon following external state);
-  `interactive` renders a real <button aria-pressed> that toggles on click
-  (platform Enter/Space), labelled via `label`. No indeterminate face —
+  `interactive` renders a real <button> that toggles on click (platform
+  Enter/Space): with `label` (or aria-label/labelledby) aria-pressed carries
+  the state and both faces are aria-hidden; unlabelled, the active face is
+  the name, no aria-pressed, and it console-warns (#274). No indeterminate face —
   the model is a boolean, and rotate/flip looks are recipe styling, not
   contract.
 - Table: Root/Table/Caption/Head/Body/Foot/Row/HeaderCell/Cell — semantic
@@ -530,20 +777,35 @@ component renders; the root is called out separately where it carries props.
   td; the elements are the semantics, so no asChild anywhere). Root is the
   SCROLL CONTAINER — a <table> cannot be its own overflow box, so the
   wrapper div is anatomy, carries the axes, and recipes give it
-  overflow-x auto. No states; a row can carry the shared data-selected
-  flag (`selected` prop). Zebra striping and hover-highlight are design-
-  system mods (data-mod-* on the root) in the skins that offer them, never
-  anatomy. Sorting is deliberately out: header-cell renders the <th> that
-  will carry aria-sort later. Write a Caption — it is the table's
-  accessible name.
-- Divider: Root only, role=separator, orientation. Non-focusable;
-  aria-orientation emitted only for `vertical`.
-- Navbar: Root/Start/Center/End — the landmark header bar, pure
-  composition (no states, no behavior). Root is a <header> (the banner
-  landmark at document scope), NOT a <nav>: the bar holds non-navigation
-  content too, so the consumer wraps the actual link set in its own
-  labelled <nav> inside a section. start/end are the logical pair, so RTL
-  mirrors free.
+  overflow-x auto. A row can carry the shared data-selected flag
+  (`selected` prop). Zebra striping and hover-highlight are design-system
+  mods (data-mod-* on the root) in the skins that offer them, never
+  anatomy. Sorting (#286): Root's named model `model:sort`
+  ({ column, direction } | null, defaultSort/sortChange, sortCycle
+  'two'|'three'); a `sortable` HeaderCell (sorting under its string
+  `column`, or the spec column's `key`; a spec column `sortable: true` does
+  it for <Table.Head />) carries aria-sort + data-state
+  ascending|descending|none and wraps its content in the `sort-trigger`
+  <button>, with the aria-hidden `sort-indicator` (▲) inside it. The
+  runtime never re-orders rows — the app sorts its data from the model.
+  Root `columns` (label/width/align/key): Head renders the widths as a
+  colgroup whose <col>s carry `--table-column-width`, and a cell naming its
+  column carries `--table-cell-align` — both declared `runtimeProperties`
+  (#538), web-only, so a lynx-building skin reads them in `targets.web`.
+  Write a Caption — it is the table's accessible name.
+- Divider: Root/Label (#298), role=separator, orientation. Non-focusable;
+  aria-orientation emitted only for `vertical`. Label (span, id) is the
+  root's NAME — a separator's children are presentational — so while it
+  renders the root carries aria-labelledby → label id (joined with an app
+  reference). Label `placement` 'start'|'end' → data-placement (logical
+  edge; absent = centred). `decorative` renders role=none with no
+  aria-orientation and no aria-labelledby.
+- Navbar: Root(scrollContainer)/Start/Center/End — the landmark header bar,
+  composition plus one flag: `data-scrolled` on the root (#530, above).
+  Root is a <header> (the banner landmark at document scope), NOT a <nav>:
+  the bar holds non-navigation content too, so the consumer wraps the
+  actual link set in its own labelled <nav> inside a section. start/end are
+  the logical pair, so RTL mirrors free.
 - NavList: Root(label)/Group/Heading/List/Item/Link(current,asChild)/Icon/
   Meta (#132) — the sidebar's navigation list, and the <nav> Navbar points
   at: exactly the links. Root is a labelled <nav> landmark over <ul> lists;
@@ -554,7 +816,8 @@ component renders; the root is called out separately where it carries props.
   aria-hidden; Meta is the trailing slot (a Badge count, a Kbd hint) skins
   push to the far edge. No behaviour: the router passes `current` in.
   Renders inside a responsive Drawer.Panel as it renders anywhere.
-- Breadcrumbs: Root(label)/List/Item/Link(current,asChild)/Separator — the
+- Breadcrumbs: Root(label)/List/Item/Link(current,asChild)/Separator/
+  Ellipsis/EllipsisTrigger — the
   APG breadcrumb pattern: <nav aria-label="Breadcrumb"> around an <ol>
   (order IS the meaning). The current page's link carries
   aria-current="page" and data-state="active" (the activation pair —
@@ -562,20 +825,37 @@ component renders; the root is called out separately where it carries props.
   current → active); every other link is "inactive". The separator is
   aria-hidden punctuation inside the item (default glyph /, replaceable
   slot) so the <ol> keeps only <li> children.
+  Collapse (#295): Root(maxItems, itemsBeforeCollapse=1,
+  itemsAfterCollapse=1, model:expanded) hides the middle items (`hidden`,
+  data-state="closed"; items are "open" otherwise) behind an
+  Ellipsis (<li>, placed by you after the leading items, "open" only while
+  collapsed, hidden otherwise) holding an EllipsisTrigger (button,
+  aria-expanded="false", "Show N more breadcrumbs", label(n), asChild) and
+  its own Separator (the separator's parent is the list). Activation
+  expands and focuses the first revealed link. useBreadcrumbsContext()
+  exposes hiddenIndices()/hiddenCount() for a menu of the hidden crumbs.
 - Drawer: Root(model=open, modal: boolean | { below: bp }, dismissible,
-  placement start|end, label — renders no element) then Trigger/Panel/Title/Close on native <dialog>
+  placement start|end|top|bottom, label, initialFocus, finalFocus, preventScroll
+  (sheet regime only) — renders no element) then Trigger/Panel/Title/Close on native <dialog>
   + top layer, Dialog's machinery inherited (backdrop = ::backdrop pseudo
   part; presence-tracked aria-labelledby, with the label prop as the
   aria-label fallback when no Title renders — a nav drawer often has no
-  visible heading). The panel stamps data-placement="start|end" from the
-  LOGICAL pair (an edge panel anchors to the reading direction); recipes
-  pin it with inset-inline-* so RTL mirrors free, and distinguish modal
+  visible heading). The panel stamps data-placement from the placement
+  prop: start|end are the LOGICAL pair (an edge panel anchors to the
+  reading direction; recipes pin it with inset-inline-* so RTL mirrors
+  free), and top|bottom (#291) are the block edges — a full-width sheet pinned with inset-block-*, never
+  mirrored, height recipe-owned (content-sized up to a cap), measure still
+  an inline-size cap; sheet-only: with modal={{ below }} it console.warns
+  and stays a modal sheet (no data-l-dock-above). Recipes distinguish modal
   from inline with data-l-dock="sheet|inline" on the panel (#83) — the
   regime, not the open state, so unlike :modal it holds through a sheet's
   exit and the sheet keeps its box while it leaves. material, daisyui,
-  heroui and carbon slide the sheet (translate over --drawer-travel, flipped
-  by placement and :dir(rtl), dropped under reduced motion); basic and
-  brutalist fade. modal (default)
+  heroui and carbon slide the sheet (translate over --drawer-travel, an
+  x y pair flipped by placement and :dir(rtl) — on Y for top|bottom, which
+  never flips — dropped under reduced motion); basic and
+  brutalist fade. A modal sheet that is dismissible swipes back to its edge
+  (#293, toward its placement; the panel carries data-swiping and
+  --swipe-x/--swipe-y) and closes with reason `swipe`. modal (default)
   = showModal(): focus trap, Escape via cancel, scrim click dismisses by
   Dialog's click geometry. modal={false} = INLINE: renders in flow via
   show(), no dismiss trap (outside clicks are a non-event), Escape still
@@ -601,8 +881,10 @@ component renders; the root is called out separately where it carries props.
   outgrown sheet keeps focus in place; focus in a docked panel that stops
   showing moves to the trigger. A closed panel is display:none structurally (base.css), like
   Dialog's popup.
-- Steps: Root(model=step value, defaultStep, loop, label, orientation)/
-  Item(value,color,asChild)/Indicator/Separator/Title/Description — the wizard
+- Steps: Root(model=step value, defaultStep, loop, label, orientation,
+  linear, lazyMount, invalidLabel)/Item(value,color,invalid,asChild)/
+  Indicator/Separator/Title/Description/Content(value)/PrevTrigger/
+  NextTrigger(label) — the wizard
   step rail, promoted from the ecosystem ext-stepper pattern (the
   zero-ext-example package REMAINS as the ecosystem acceptance test).
   role="group" + aria-label; arrow keys rove focus without changing the
@@ -619,6 +901,20 @@ component renders; the root is called out separately where it carries props.
   on the item and outranks the root's, so one step paints its own tone
   (daisy's step-error) and everything inside it follows; an item without
   one follows the root. Key the colour values on `item` in the recipe.
+  Wizard parts (#296): Content is one panel per step (value = an item's),
+  a role="region" labelled by its step's title (else the item), states
+  active|inactive, `hidden` unless active (hiddenIn: ['inactive']); the
+  item's aria-controls names it. It is a child of the ROOT, so a recipe
+  lays the rail out on one line and wraps panel + triggers below it.
+  PrevTrigger/NextTrigger (buttons, children of the root) move to the
+  nearest enabled item before/after the active one in DOM order; at a
+  bound they stay focusable with aria-disabled + data-disabled (a disabled
+  root disables them natively). Root `linear`: every item past the next
+  reachable step renders data-disabled + aria-disabled and never
+  activates, but stays focusable and roved. Item `invalid`: data-invalid
+  on item, indicator and separator, plus a visually-hidden invalidLabel
+  (", has errors") in the item's name — aria-invalid is not valid on a
+  button. Paint `invalid` after the phases so it wins at equal weight.
 - Pagination: Root(model=page, count, siblingCount, boundaryCount, label,
   prevLabel/nextLabel, pageLabel(n) — default "Page n") — options-driven: the row derives from count + the
   model, so zero renders item buttons, aria-hidden ellipses and the
@@ -631,13 +927,15 @@ component renders; the root is called out separately where it carries props.
   glyph (Select.Indicator's convention), named by aria-label; recipes flip
   the glyph under RTL (scaleX(-1) under the skin's rtl guard).
 - Skeleton: Root only(model=loading, default TRUE), data-state loading|loaded,
-  aria-busy while loading. Children stay in the DOM in BOTH states — the
+  aria-busy and inert while loading. Children stay in the DOM in BOTH states — the
   component exists to hold the layout its content will occupy, so the recipe
   paints OVER them while loading. No hiddenIn: the states differ by paint, so
   every design system must tell them apart.
 - Spinner: Root only, no state — it spins or it is not rendered.
-  role=status with aria-label (default "Loading"); renders empty, the mark is
-  the design system's. Both loop, so both owe a prefers-reduced-motion answer
+  role=status whose words are TEXT in a visually hidden `label` part
+  (label ?? aria-label ?? "Loading"; no aria-label on the root — #274);
+  `decorative` drops role and label and sets aria-hidden. The mark is
+  the design system's, drawn on the root. Both loop, so both owe a prefers-reduced-motion answer
   that STOPS rather than collapsing the duration to ~0 (which strobes).
 - Textarea: Root(model=string)/Label/Textarea. Input's shape minus `control`
   — nothing sits inside a textarea for a wrapper to hold, so the chrome draws
@@ -647,7 +945,8 @@ component renders; the root is called out separately where it carries props.
   The textarea part renders `data-autosize` + `--textarea-min-rows`/
   `--textarea-max-rows`; css/base.css grows it (`field-sizing: content`, `lh`
   bounds, `resize: none`) in `@layer zero.structure`, so a design system
-  writes nothing. `createAutosize` measures the border-box chrome
+  writes nothing. The two bounds are declared `runtimeProperties` (#538),
+  web-only. `createAutosize` measures the border-box chrome
   (`--textarea-block-chrome`) and is the scrollHeight fallback where
   `field-sizing` is unsupported. No hidden input, same reason as Input's.
   `modelModifiers` reach the textarea as on Input.
@@ -656,20 +955,50 @@ component renders; the root is called out separately where it carries props.
   error). Zero toggles `hidden` (fallback while loaded, image while error), so
   recipes must not set `display` on those parts unconditionally — style
   `&:not([hidden])` instead. Server markup always renders `loading`; the
-  status resolves on mount. `statusChange` event.
-- Toast: Viewport(placement, toaster)/Root(toast)/Title/Description/Action/
-  Close, over an imperative queue: `toast({ title, color, duration, role })`
-  (browser-only), `createToaster()` for apps/tests, `useToaster` injectable.
-  Viewport is a popover="manual" top layer, `role=region`; each root is
-  `role=status` (or `alert`), carries `data-color` + `data-placement`, and
-  publishes `--toast-index`/`--toast-count`. PRESENCE IS RUNTIME-MANAGED —
+  status resolves on mount; with no Image rendered it settles to error
+  (#274). Fallback `delay` ms keeps it out of the DOM until the delay passes
+  (client timer; SSR renders none). `statusChange` event.
+- AvatarGroup: Root(label)/Overflow(count, label). Root is a div
+  role=group named by `label` (aria-label) and carries the axes: a design
+  system sizes the Avatar.Roots inside from the group's `size` (an avatar's
+  own `size` wins); overlap and ring are the skin's. No registration — slice
+  your list and pass what you left out as Overflow `count`: it renders "+N"
+  (aria-hidden) plus a visually hidden "N more" (`label` replaces those
+  words), and nothing for a count <= 0.
+- Toast: Viewport(placement, toaster, label, hotkey, expand, swipeDirection)/Root(toast)/
+  Indicator/Title/Description/Action/Close, over an imperative queue:
+  `toast({ title, color, duration, role, status })` (browser-only),
+  `createToaster()` for apps/tests, `useToaster` injectable.
+  `toaster.promise(p, { loading, success, error })` keeps one sticky
+  `status: 'loading'` toast while `p` runs, then updates it in place
+  (`complete`/`error`, default duration restored); Indicator is an
+  aria-hidden span whose data-state is the status (loading|complete|error),
+  absent without one. Viewport is a popover="manual" top
+  layer, `role=region`, and the one polite live region (`aria-live=polite`);
+  `role: 'alert'` toasts speak through a sibling visually-hidden assertive
+  span instead (their root is `aria-live=off`). Each root is a focusable
+  (`tabindex=-1`) named `role=group`, carries `data-color` +
+  `data-placement`, and publishes `--toast-index`/`--toast-count` plus its
+  measured `--toast-height` and `--toast-offset` (heights of the newer toasts
+  in front). The viewport's data-state is `open` while the stack is
+  expanded (hovered/focus inside, or `expand="always"`), else `closed`. F8
+  (`hotkey`, `false` to disable; the label template's `{hotkey}` names it)
+  focuses the first toast, Escape dismisses the focused one, and closing a
+  focused toast hands focus to the next/previous toast or back to where it
+  came from. Timers pause on hover, focus, a hidden tab or a blurred
+  window, and while a toast is swiped: `swipeDirection` (up|down|left|right|
+  start|end, default from the placement — end for *-end, start for
+  *-start, up/down for top/bottom; `false` off) swipes a toast away, and
+  `toast({ onDismiss })` hears why it went (timeout|close|escape|swipe|
+  programmatic; `dismiss(id, reason)`); a toast arriving while shown re-stacks the viewport to the top of
+  the top layer (inert under a modal dialog, by spec). PRESENCE IS RUNTIME-MANAGED —
   the one exception to the declarative presence rule: roots mount `closed`,
   flip `open` a frame later, and stay mounted after dismissal until their
   longest transition/animation ends. Style the plain two-state transition;
   never `@starting-style`/`allow-discrete` on toast parts, and gate any
   viewport `display` behind `&:popover-open`.
 - Combobox: Root(model=value | value[], model:inputValue, model:open, items,
-  itemKey, itemLabel, itemValue, itemDisabled, itemGroup, filter, emptyText,
+  itemKey, itemLabel, itemValue, itemDisabled, itemGroup, filter, filterItems, emptyText,
   multiple, allowCustom, virtual, estimateItemSize, name, form, required,
   readonly, placeholder; `tag` slot)/Control/Tags/Tag(value)/TagLabel/
   TagRemove(label)/Input/Trigger/Popup/Group/GroupLabel/Item(asChild)/
@@ -684,7 +1013,10 @@ component renders; the root is called out separately where it carries props.
   `filter={(item, query) => …}` replaces it, `filter={false}` shows every
   item (a server-filtered list: pass what came back). Hand-written
   Combobox.Item children stay consumer-filtered — what you render is what
-  is visible. Empty renders its content only while the visible list is
+  is visible — unless the root sets `filterItems` (#458): then each item's
+  label (`textValue`, else its text) is matched the same way (a `filter`
+  function is given the label), and one that does not match stays
+  registered but renders nothing; `filterItems` is ignored with `items`. Empty renders its content only while the visible list is
   empty (the data expansion renders it from `emptyText`). A selection fills
   the input with the item's label and closes; under `multiple` it toggles,
   clears the query and stays open. A preset value's label reaches the input
@@ -734,14 +1066,16 @@ component renders; the root is called out separately where it carries props.
   (bottom-start → bottom-end: the list's right edge at the @). A vertical
   writing-mode falls back to the box. Any `(control, index) => PositionAnchor | null`
   works.
-- NumberInput: Root(model=number|null, defaultValue: number|null, min, max, step, allowWheel,
+- NumberInput: Root(model=number|null, defaultValue: number|null, min, max, step, largeStep, allowWheel,
   clampOnBlur, format, parse, name)/Label/Control/Input/IncrementTrigger/
   DecrementTrigger/HiddenInput. APG spinbutton on a real text input
   (inputmode=decimal): the input binds the DRAFT with model= (a derived
   Model: reads the display text, writes the draft); typing is an
   UNCOMMITTED draft, committed on
   blur/Enter (parse → clamp → step-snap anchored at min); stepping commits
-  immediately (arrows ±step, PageUp/Down ±10 steps, Home/End → min/max,
+  immediately (arrows ±step, PageUp/Down and Shift+Arrow ±largeStep —
+  default 10 steps; an OFF-grid value steps to the neighbouring grid value
+  in the direction of travel: 5 on step 2 → Up 6, Down 4; Home/End → min/max,
   triggers hold-to-repeat, wheel only when allowWheel AND focused).
   Control is the field chrome (ring/invalid draw there; input delegates
   focus-visible). hidden-input posts canonical String(value) — the visible
@@ -778,7 +1112,15 @@ component renders; the root is called out separately where it carries props.
   climbs to the parent (RTL-mirrored), Enter/Space select — selection
   and expansion are separate acts. One tab stop: selected, else first
   visible enabled. No aria-posinset/setsize — the full tree is in the
-  DOM, AT computes them. Single selection v1.
+  DOM, AT computes them. `multiple` → string[] selection (APG
+  multi-select keys). Checkable: model:checkedValues=string[] of LEAF
+  values (defaultCheckedValues + checkedValuesChange) or `checkable` →
+  aria-checked on every treeitem; a branch is DERIVED (all enabled
+  leaves → true, some → mixed; disabled leaves keep their value); Space
+  toggles check, Enter keeps selection. NodeCheckbox (part node-checkbox,
+  aria-hidden, checked|unchecked|indeterminate + disabled) is the paint
+  hook in an Item or BranchTrigger row; its click checks only. No
+  model/defaultValue/multiple → no aria-selected, a leaf row click checks.
 - Toggle: Root(model=pressed, defaultPressed, label, asChild) — one
   two-state <button> (aria-pressed, data-state on|off; `label` →
   aria-label for icon-only toggles). A mode you flip, not a form value
@@ -799,6 +1141,25 @@ component renders; the root is called out separately where it carries props.
   fields under `multiple`; required blocks submit and focuses the group's
   tab stop; form reset() restores defaultValue.
 
+- Chip: Root(value, selectable, model=selected, defaultSelected, removable,
+  onRemove, label, disabled)/Action(asChild)/Icon/Label/Remove(label). A
+  compact element that is some mix of three behaviours: Action is a
+  <button> (or an asChild link); `selectable` makes it a toggle
+  (aria-pressed, data-state on|off on root and action, data-selected on
+  root) binding its own boolean model standalone, the group's value inside a
+  selectable ChipGroup; `removable` makes Backspace/Delete on the action
+  emit `remove` (aria-keyshortcuts), and Remove is the trailing button
+  (tabIndex -1, default glyph ×, aria-label "Remove <text>"). root carries
+  the axes; data-state appears only while selectable.
+- ChipGroup: Root(model=string | string[], selectable, multiple,
+  deselectable, loop, label, orientation). role=group with ONE roving tab
+  stop across the chips' actions (orientation- and RTL-aware, skips
+  disabled, wraps). No model unless `selectable`; then ToggleGroup's rule:
+  string ('' = none) or string[] under `multiple`. A removal inside the
+  group hands focus to the next enabled chip, else the previous, before
+  `remove` runs. Form contract like ToggleGroup (hidden <select>, only while
+  selectable and named).
+
 Named models (first used by Combobox; the convention for every multi-state
 component): a component has exactly ONE unnamed `model` — its essential
 value, what `hidden-input` posts. Every additional controllable state is a
@@ -808,15 +1169,16 @@ named model bound as `model:<stateName>` in JSX (sigx
 value, `model:inputValue` = text, `model:open` = open.
 
 Variant axes (`color`/`size`/`variant`) are accepted by Accordion, Alert,
-Avatar, Badge, Box, Breadcrumbs, Button, Drawer, Card, Chat, Checkbox, Collapsible, Combobox, Dialog,
-Divider, EmptyState, Field, Indicator, Input, Join, Kbd, Menu, NumberInput,
+Avatar, AvatarGroup, Badge, Box, Breadcrumbs, Button, Drawer, Card, Chat, ChatLog, Checkbox, CheckboxGroup, Chip, ChipGroup, Collapsible, Combobox, Dialog,
+Divider, EmptyState, Field, Fieldset, HoverCard, Indicator, Input, Join, Kbd, Menu, Menubar, NumberInput,
 Navbar, NavList, Pagination, Popover, Progress, RadialProgress, RadioGroup,
 RatingGroup, Select, Skeleton, Slider, Spinner, Stats, Status, Steps,
 Switch, Tabs, Textarea, Timeline, Toast, Toggle, ToggleGroup, Tooltip,
 Table, FileUpload, Carousel, Swap, Countdown, Diff and TreeView;
 that is every component. Where the Root renders a fragment (a
-dialog/menu/popover/tooltip) the props live on the Trigger, which renders the
-carrier part the compiled axis selectors anchor on, and Toast routes the
+dialog/menu/popover/tooltip/hover-card/drawer) the props live on the Trigger, which renders the
+carrier part, and the popup mirrors them (#514: every axis attribute the
+Trigger renders is copied onto it, so a recipe can vary the surface), and Toast routes the
 queue's `toast({ color })` through the same pass-through with an explicit prop
 on a composed Root winning. The axes pass through as
 data-* and zero attaches no styling to them. Button is the worked example:
@@ -864,13 +1226,16 @@ The authoring surface is public: defineAnatomy (from @sigx/zero/anatomy;
 `toJSON()` emits the manifest component shape), every behavior
 (@sigx/zero/behaviors: controllable state, SSR-safe ids, list/tree
 registration, roving tabindex, dismissal, focus, press feedback, typeahead,
-anchor positioning, createVirtualList windowing), the contract helpers (dataAttr, stateAttr, variantAttrs,
+anchor positioning, createVirtualList windowing, createStickToBottom tail-following), the contract helpers (dataAttr, stateAttr, variantAttrs,
 renderAsChild + synthesizesClickFrom for asChild keyboard activation), and
 the conformance assertion expectAnatomy (@sigx/zero/testing — throws plain
 Error, any test runner). Convention: vendor-prefix the scope (`acme-…`),
 publish a manifest fragment `{package: "<npm specifier>", components:
 [anatomy.toJSON()]}` and optionally a recipe pack (RecipeInput[] against the
-recommended token grammar). A design system opts in by MERGING the fragment
+recommended token grammar). CSS custom properties the component's runtime
+writes inline are declared as `runtimeProperties` on defineAnatomy, each
+named `--<scope>-…` (mergeManifests enforces it); a recipe reads them bare,
+and they are web-only, so read them in `targets.web`. A design system opts in by MERGING the fragment
 (`mergeManifests(base, fragment)` from @sigx/zero-kit, or `--extra-manifest`
 on zero:build/zero:validate) and writing or adopting a recipe; one that never
 merges it leaves the component unstyled but accessible. ZeroScope stays

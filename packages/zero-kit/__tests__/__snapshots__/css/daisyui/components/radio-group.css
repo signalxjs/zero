@@ -11,8 +11,10 @@
         gap: var(--space-md);
     }
 
-    [data-scope="radio-group"][data-part="root"][data-invalid] [data-part="item-control"] {
-        border-color: var(--color-error);
+    [data-scope="radio-group"][data-part="root"][data-orientation="horizontal"] {
+        flex-direction: row;
+        flex-wrap: wrap;
+        column-gap: var(--space-lg);
     }
 
     [data-scope="radio-group"][data-part="label"] {
@@ -29,6 +31,10 @@
         align-items: center;
         gap: var(--space-md);
         cursor: pointer;
+    }
+
+    [data-scope="radio-group"][data-part="item"][data-readonly] {
+        cursor: default;
     }
 
     [data-scope="radio-group"][data-part="item"][data-disabled] {
@@ -56,6 +62,10 @@
     [data-scope="radio-group"][data-part="item-control"][data-state="checked"] {
         border-color: currentColor;
         animation: var(--duration-fast) var(--ease-standard) zero-daisy-radio;
+    }
+
+    [data-scope="radio-group"][data-part="item-control"][data-invalid] {
+        border-color: var(--color-error);
     }
 
     [data-scope="radio-group"][data-part="item-control"][data-focus-visible] {

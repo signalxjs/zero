@@ -12,15 +12,20 @@ import type { Grid as ZGrid } from '@sigx/zero/grid';
 import type { Center as ZCenter } from '@sigx/zero/center';
 import type { Box as ZBox } from '@sigx/zero/box';
 import type { Container as ZContainer } from '@sigx/zero/container';
+import type { AppShell as ZAppShell } from '@sigx/zero/app-shell';
 import type { Tabs as ZTabs } from '@sigx/zero/tabs';
 import type { Collapsible as ZCollapsible } from '@sigx/zero/collapsible';
 import type { Switch as ZSwitch } from '@sigx/zero/switch';
 import type { Dialog as ZDialog } from '@sigx/zero/dialog';
 import type { Popover as ZPopover } from '@sigx/zero/popover';
 import type { Tooltip as ZTooltip } from '@sigx/zero/tooltip';
+import type { HoverCard as ZHoverCard } from '@sigx/zero/hover-card';
 import type { Menu as ZMenu } from '@sigx/zero/menu';
+import type { Menubar as ZMenubar } from '@sigx/zero/menubar';
 import type { Field as ZField } from '@sigx/zero/field';
+import type { Fieldset as ZFieldset } from '@sigx/zero/fieldset';
 import type { Checkbox as ZCheckbox } from '@sigx/zero/checkbox';
+import type { CheckboxGroup as ZCheckboxGroup } from '@sigx/zero/checkbox-group';
 import type { RadioGroup as ZRadioGroup } from '@sigx/zero/radio-group';
 import type { Progress as ZProgress } from '@sigx/zero/progress';
 import type { Slider as ZSlider } from '@sigx/zero/slider';
@@ -28,10 +33,13 @@ import type { Accordion as ZAccordion } from '@sigx/zero/accordion';
 import type { Select as ZSelect } from '@sigx/zero/select';
 import type { Button as ZButton } from '@sigx/zero/button';
 import type { Avatar as ZAvatar } from '@sigx/zero/avatar';
+import type { AvatarGroup as ZAvatarGroup } from '@sigx/zero/avatar-group';
 import type { Toast as ZToast } from '@sigx/zero/toast';
 import type { Combobox as ZCombobox } from '@sigx/zero/combobox';
 import type { Toggle as ZToggle } from '@sigx/zero/toggle';
 import type { ToggleGroup as ZToggleGroup } from '@sigx/zero/toggle-group';
+import type { Chip as ZChip } from '@sigx/zero/chip';
+import type { ChipGroup as ZChipGroup } from '@sigx/zero/chip-group';
 import type { NumberInput as ZNumberInput } from '@sigx/zero/number-input';
 import type { RatingGroup as ZRatingGroup } from '@sigx/zero/rating-group';
 import type { TreeView as ZTreeView } from '@sigx/zero/tree-view';
@@ -50,6 +58,7 @@ import type { Indicator as ZIndicator } from '@sigx/zero/indicator';
 import type { Stats as ZStats } from '@sigx/zero/stats';
 import type { Timeline as ZTimeline } from '@sigx/zero/timeline';
 import type { Chat as ZChat } from '@sigx/zero/chat';
+import type { ChatLog as ZChatLog } from '@sigx/zero/chat-log';
 import type { RadialProgress as ZRadialProgress } from '@sigx/zero/radial-progress';
 import type { Join as ZJoin } from '@sigx/zero/join';
 import type { Navbar as ZNavbar } from '@sigx/zero/navbar';
@@ -97,6 +106,11 @@ type ContainerProps = Record<never, never>;
 type ContainerAdapted = Adapted<typeof ZContainer, ZeroAxisProp, ContainerProps>;
 export declare const Container: ContainerAdapted & { Root: ContainerAdapted };
 
+/** app-shell — no vendor route; the wired surface keeps zero's names. */
+type AppShellProps = Record<never, never>;
+type AppShellAdapted = Adapted<typeof ZAppShell, ZeroAxisProp, AppShellProps>;
+export declare const AppShell: AppShellAdapted & AdaptedStatics<typeof ZAppShell> & { Root: AppShellAdapted };
+
 /** tabs — no vendor route; the wired surface keeps zero's names. */
 type TabsProps = {
     size?: 'sm' | 'md' | 'lg';
@@ -139,12 +153,26 @@ type TooltipProps = {
 type TooltipAdapted = Adapted<typeof ZTooltip, ZeroAxisProp, TooltipProps>;
 export declare const Tooltip: TooltipAdapted & AdaptedStatics<typeof ZTooltip> & { Root: TooltipAdapted };
 
+/** hover-card — no vendor route; the wired surface keeps zero's names. */
+type HoverCardProps = {
+    size?: 'sm' | 'md' | 'lg';
+};
+type HoverCardAdapted = Adapted<typeof ZHoverCard, ZeroAxisProp, HoverCardProps>;
+export declare const HoverCard: HoverCardAdapted & AdaptedStatics<typeof ZHoverCard> & { Root: HoverCardAdapted };
+
 /** menu — no vendor route; the wired surface keeps zero's names. */
 type MenuProps = {
     size?: 'sm' | 'md' | 'lg';
 };
 type MenuAdapted = Adapted<typeof ZMenu, ZeroAxisProp, MenuProps>;
 export declare const Menu: MenuAdapted & AdaptedStatics<typeof ZMenu> & { Root: MenuAdapted };
+
+/** menubar — no vendor route; the wired surface keeps zero's names. */
+type MenubarProps = {
+    size?: 'sm' | 'md' | 'lg';
+};
+type MenubarAdapted = Adapted<typeof ZMenubar, ZeroAxisProp, MenubarProps>;
+export declare const Menubar: MenubarAdapted & { Root: MenubarAdapted };
 
 /** field — no vendor route; the wired surface keeps zero's names. */
 type FieldProps = {
@@ -153,12 +181,26 @@ type FieldProps = {
 type FieldAdapted = Adapted<typeof ZField, ZeroAxisProp, FieldProps>;
 export declare const Field: FieldAdapted & AdaptedStatics<typeof ZField> & { Root: FieldAdapted };
 
+/** fieldset — no vendor route; the wired surface keeps zero's names. */
+type FieldsetProps = {
+    size?: 'sm' | 'md' | 'lg';
+};
+type FieldsetAdapted = Adapted<typeof ZFieldset, ZeroAxisProp, FieldsetProps>;
+export declare const Fieldset: FieldsetAdapted & AdaptedStatics<typeof ZFieldset> & { Root: FieldsetAdapted };
+
 /** checkbox — no vendor route; the wired surface keeps zero's names. */
 type CheckboxProps = {
     size?: 'sm' | 'md' | 'lg';
 };
 type CheckboxAdapted = Adapted<typeof ZCheckbox, ZeroAxisProp, CheckboxProps>;
 export declare const Checkbox: CheckboxAdapted & AdaptedStatics<typeof ZCheckbox> & { Root: CheckboxAdapted };
+
+/** checkbox-group — no vendor route; the wired surface keeps zero's names. */
+type CheckboxGroupProps = {
+    size?: 'sm' | 'md' | 'lg';
+};
+type CheckboxGroupAdapted = Adapted<typeof ZCheckboxGroup, ZeroAxisProp, CheckboxGroupProps>;
+export declare const CheckboxGroup: CheckboxGroupAdapted & AdaptedStatics<typeof ZCheckboxGroup> & { Root: CheckboxGroupAdapted };
 
 /** radio-group — no vendor route; the wired surface keeps zero's names. */
 type RadioGroupProps = {
@@ -213,6 +255,13 @@ type AvatarProps = {
 type AvatarAdapted = Adapted<typeof ZAvatar, ZeroAxisProp, AvatarProps>;
 export declare const Avatar: AvatarAdapted & AdaptedStatics<typeof ZAvatar> & { Root: AvatarAdapted };
 
+/** avatar-group — no vendor route; the wired surface keeps zero's names. */
+type AvatarGroupProps = {
+    size?: 'sm' | 'lg' | 'md';
+};
+type AvatarGroupAdapted = Adapted<typeof ZAvatarGroup, ZeroAxisProp, AvatarGroupProps>;
+export declare const AvatarGroup: AvatarGroupAdapted & AdaptedStatics<typeof ZAvatarGroup> & { Root: AvatarGroupAdapted };
+
 /** toast — no vendor route; the wired surface keeps zero's names. */
 type ToastProps = {
     size?: 'sm' | 'md' | 'lg';
@@ -240,6 +289,20 @@ type ToggleGroupProps = {
 };
 type ToggleGroupAdapted = Adapted<typeof ZToggleGroup, ZeroAxisProp, ToggleGroupProps>;
 export declare const ToggleGroup: ToggleGroupAdapted & AdaptedStatics<typeof ZToggleGroup> & { Root: ToggleGroupAdapted };
+
+/** chip — no vendor route; the wired surface keeps zero's names. */
+type ChipProps = {
+    size?: 'sm' | 'md' | 'lg';
+};
+type ChipAdapted = Adapted<typeof ZChip, ZeroAxisProp, ChipProps>;
+export declare const Chip: ChipAdapted & AdaptedStatics<typeof ZChip> & { Root: ChipAdapted };
+
+/** chip-group — no vendor route; the wired surface keeps zero's names. */
+type ChipGroupProps = {
+    size?: 'sm' | 'md' | 'lg';
+};
+type ChipGroupAdapted = Adapted<typeof ZChipGroup, ZeroAxisProp, ChipGroupProps>;
+export declare const ChipGroup: ChipGroupAdapted & AdaptedStatics<typeof ZChipGroup> & { Root: ChipGroupAdapted };
 
 /** number-input — no vendor route; the wired surface keeps zero's names. */
 type NumberInputProps = {
@@ -310,7 +373,7 @@ type DividerProps = {
     size?: 'sm' | 'md' | 'lg';
 };
 type DividerAdapted = Adapted<typeof ZDivider, ZeroAxisProp, DividerProps>;
-export declare const Divider: DividerAdapted & { Root: DividerAdapted };
+export declare const Divider: DividerAdapted & AdaptedStatics<typeof ZDivider> & { Root: DividerAdapted };
 
 /** skeleton — no vendor route; the wired surface keeps zero's names. */
 type SkeletonProps = {
@@ -324,7 +387,7 @@ type SpinnerProps = {
     size?: 'sm' | 'md' | 'lg';
 };
 type SpinnerAdapted = Adapted<typeof ZSpinner, ZeroAxisProp, SpinnerProps>;
-export declare const Spinner: SpinnerAdapted & { Root: SpinnerAdapted };
+export declare const Spinner: SpinnerAdapted & AdaptedStatics<typeof ZSpinner> & { Root: SpinnerAdapted };
 
 /** kbd — no vendor route; the wired surface keeps zero's names. */
 type KbdProps = {
@@ -352,7 +415,8 @@ type StatsProps = {
     size?: 'sm' | 'md' | 'lg';
 };
 type StatsAdapted = Adapted<typeof ZStats, ZeroAxisProp, StatsProps>;
-export declare const Stats: StatsAdapted & AdaptedStatics<typeof ZStats> & { Root: StatsAdapted };
+type StatsItemAdapted = Adapted<typeof ZStats.Item, 'color', Record<never, never>>;
+export declare const Stats: StatsAdapted & Omit<AdaptedStatics<typeof ZStats>, 'Item'> & { Root: StatsAdapted; Item: StatsItemAdapted };
 
 /** timeline — no vendor route; the wired surface keeps zero's names. */
 type TimelineProps = {
@@ -368,6 +432,13 @@ type ChatProps = {
 };
 type ChatAdapted = Adapted<typeof ZChat, ZeroAxisProp, ChatProps>;
 export declare const Chat: ChatAdapted & AdaptedStatics<typeof ZChat> & { Root: ChatAdapted };
+
+/** chat-log — no vendor route; the wired surface keeps zero's names. */
+type ChatLogProps = {
+    size?: 'sm' | 'md' | 'lg';
+};
+type ChatLogAdapted = Adapted<typeof ZChatLog, ZeroAxisProp, ChatLogProps>;
+export declare const ChatLog: ChatLogAdapted & AdaptedStatics<typeof ZChatLog> & { Root: ChatLogAdapted };
 
 /** radial-progress — no vendor route; the wired surface keeps zero's names. */
 type RadialProgressProps = {

@@ -11,19 +11,34 @@
  * The color contract is a naming GRAMMAR, not a vocabulary: a design system
  * declares its own role names (`roles`), and every color token is
  * `--color-<role>` with the suffix semantics `-content` (readable foreground
- * on the role color, contrast-validated) and `-soft` (tinted surface derived
+ * on the role color, contrast-validated), `-soft` (tinted surface derived
  * against `base-100`, mixed in oklab at the theme's `softMix` — every emit
  * target derives it the same way, so one theme tints identically
- * everywhere). Only the base surfaces are fixed — they anchor soft
- * derivation, `light-dark()` root emission and theme swatches.
+ * everywhere) and `-soft-content` (readable foreground on the soft surface,
+ * contrast-validated; defaults to the role colour, #421). Only the base
+ * surfaces are fixed — they anchor soft derivation, `light-dark()` root
+ * emission and theme swatches.
  */
 
 /** Declaration of one color role in a design system's vocabulary. */
 export interface RoleDecl {
     /** Emit + require + contrast-check a `<role>-content` pairing. Default true. */
     content?: boolean;
-    /** Emit a `<role>-soft` tint (explicit value or `softMix` derivation). Default true. */
+    /**
+     * Emit a `<role>-soft` tint (explicit value or `softMix` derivation) and
+     * its ink, `<role>-soft-content` (explicit value, else the role colour —
+     * #421). Default true.
+     */
     soft?: boolean;
+    /**
+     * Whether the role is a value of the `color` axis (#425). Default: inferred
+     * — a role that opts out of `-content` or `-soft` is a fill or a hairline,
+     * every other role is an axis value (`isFillRole`). Say it explicitly when
+     * the token shape and the axis disagree: Material's containers carry an
+     * ink but are no axis value (`axis: false`). `axis: true` needs the
+     * `-content` ink a control paints its label with.
+     */
+    axis?: boolean;
     /** Intent of the role — surfaced in the DS manifest for tooling/AI. */
     description?: string;
 }
@@ -142,6 +157,25 @@ export const TOKEN_CATEGORIES = [
 ] as const satisfies readonly TokenCategory[];
 
 export type TokenCategoryId = typeof TOKEN_CATEGORIES[number]['id'];
+
+/**
+ * The structural roles (#422): the keys zero itself reads by NAME rather than
+ * leaving to a recipe — the anatomy's `radius-selector` / `radius-field` /
+ * `radius-box` token hints, `@sigx/zero/css`'s structural fallbacks, the
+ * kit's layout Box. A design system maps each role onto a key of its own
+ * scale with `system.structural` (`radius: { box: 'medium' }`); an unmapped
+ * role resolves to the key of the same name, the recommended vocabulary.
+ *
+ * Per category, the roles are exactly that category's `recommended` keys —
+ * `structural.test.ts` holds the two lists together.
+ */
+export const STRUCTURAL_ROLES = {
+    radius: ['selector', 'field', 'box'],
+    text: ['xs', 'sm', 'md', 'lg', 'xl', '2xl', '3xl'],
+} as const;
+
+/** A category whose recommended keys are structural roles a design system may remap. */
+export type StructuralCategory = keyof typeof STRUCTURAL_ROLES;
 
 /**
  * Token keys become the tail of a custom property, so unlike color roles they
@@ -285,14 +319,16 @@ export function resolveRoles(roles: Record<string, RoleDecl> | undefined): Recor
  * Whether a role is a fill or a hairline rather than an action colour.
  *
  * `tokens.roles` does double duty as the palette and as the `color` axis
- * vocabulary (#286). A role that opts out of `-content` or `-soft` —
- * Material's tonal `surface*` family, its `outline` — is a token a recipe
+ * vocabulary (#286). A role declared `axis: false` — Material's tonal
+ * `surface*` and `*-container` families, its `outline` — is a token a recipe
  * reads, not a value a consumer can pass as `color`; every skin filters it
  * out of the axis, the value-coverage guard exempts it, and the score leaves
- * it out of the vocabulary denominator. One predicate, so #286 becomes a
- * one-function change when the declaration grows an explicit field.
+ * it out of the vocabulary denominator. Without an explicit `axis` the
+ * membership is inferred from the token shape, as it was before the field
+ * existed (#425): a role that opts out of `-content` or `-soft` is a fill.
  */
 export function isFillRole(decl: RoleDecl | undefined): boolean {
+    if (decl?.axis !== undefined) return !decl.axis;
     return decl?.content === false || decl?.soft === false;
 }
 
@@ -312,17 +348,68 @@ export function requiredColorTokens(roles: Record<string, RoleDecl>): string[] {
     ];
 }
 
-/** `bg` / `fg` pairs the validator contrast-checks for a declaration. */
+/**
+ * `bg` / `fg` pairs the validator contrast-checks for a declaration: every
+ * role on its `-content`, every soft tint under its `-soft-content` ink
+ * (#421 — a theme that sets neither is measuring the role colour on its own
+ * derived tint, which is what a soft surface paints by default), and the
+ * base surfaces under `base-content`. The soft pair's two tokens are
+ * optional in a theme; `withDerivedSoft` fills in what the compiler
+ * derives before a pair is measured.
+ */
 export function contrastPairs(roles: Record<string, RoleDecl>): readonly (readonly [string, string])[] {
     return [
         ...Object.entries(roles)
             .filter(([, decl]) => decl.content !== false)
             .map(([name]) => [name, `${name}-content`] as const),
+        ...Object.entries(roles)
+            .filter(([, decl]) => decl.soft !== false)
+            .map(([name]) => [`${name}-soft`, `${name}-soft-content`] as const),
         ['base-100', 'base-content'],
         ['base-200', 'base-content'],
         ['base-300', 'base-content'],
     ];
 }
+
+/**
+ * The anchored-position strategy's published geometry. Mirrors
+ * `POSITION_PROPERTIES` in `@sigx/zero/contract` (parity-tested) — see the
+ * zero copy for what each one measures.
+ */
+export const POSITION_PROPERTIES = [
+    '--anchor-width',
+    '--anchor-height',
+    '--available-width',
+    '--available-height',
+    '--transform-origin',
+] as const;
+
+/**
+ * The anchored-position strategy's arrow offsets, written on a popup's
+ * `arrow` part. Mirrors `ARROW_PROPERTIES` in `@sigx/zero/contract`
+ * (parity-tested) — see the zero copy for what each one measures.
+ */
+export const ARROW_PROPERTIES = [
+    '--arrow-x',
+    '--arrow-y',
+] as const;
+
+/**
+ * The runtime-written custom properties no single scope owns: written by a
+ * BEHAVIOR on whatever part uses it. The press trio (press-feedback), the
+ * swipe pair (swipe-to-dismiss), and the anchored-position strategy's
+ * `POSITION_PROPERTIES` and `ARROW_PROPERTIES`. A fragment can never claim
+ * one of these (`mergeManifests`).
+ */
+export const BEHAVIOR_RUNTIME_PROPERTIES = [
+    '--press-x',
+    '--press-y',
+    '--press-r',
+    '--swipe-x',
+    '--swipe-y',
+    ...POSITION_PROPERTIES,
+    ...ARROW_PROPERTIES,
+] as const;
 
 /**
  * Custom properties the `@sigx/zero` runtime writes on elements — not design
@@ -331,22 +418,80 @@ export function contrastPairs(roles: Record<string, RoleDecl>): readonly (readon
  * and farthest-corner radius, in px, on any part whose anatomy declares the
  * `pressed` flag); the percent trio is written by Progress, Slider and
  * Diff, and `--countdown-value` by Countdown (the raw number, for recipes
- * that want the property rather than the rendered digits).
+ * that want the property rather than the rendered digits). The panel-size
+ * quartet is written on Accordion's and Collapsible's panel (measured
+ * `scrollHeight`/`scrollWidth`, px) so a recipe can animate a `<details>`
+ * close from `var(--accordion-panel-height)` to `0` (#276). The
+ * `--tabs-indicator-*` quartet is written on Tabs' `indicator`: the active
+ * tab's box relative to the list's padding box (px, logical — the inline
+ * offset from the inline-start edge), so a recipe slides a mark between tabs
+ * (#283), and beside it the `--tabs-indicator-content-*` pair: the inline
+ * extent of the active tab's optional `tab-label` (the tab's own without
+ * one), for a content-width mark (#530). The `--toast-*` quartet is written on every Toast root: its
+ * position in the stack (`--toast-index`, oldest first, of `--toast-count`)
+ * and, measured, its own height and the summed heights of the newer toasts in
+ * front of it (`--toast-height`, `--toast-offset`, px — #292), so a recipe can
+ * stack the toasts as cards and fan them out. Table writes
+ * `--table-column-width` on each `<col>` from its column spec (a
+ * `zero.structure` rule applies it) and `--table-cell-align` on the cells that
+ * name a column, which the cell recipes read (#538). Textarea writes its
+ * autosize row bounds, `--textarea-min-rows` and `--textarea-max-rows`, on an
+ * autosizing `<textarea>` for `css/base.css` to grow it by (#538). The `--swipe-*` pair is the
+ * swipe-to-dismiss behavior's drag offset (px, physical, clamped to the
+ * dismiss axis — #293), written on a Toast root and a Drawer sheet while it
+ * is being swiped and kept after a swipe dismisses it, so the exit leaves from
+ * where it was let go. The slider's handle geometry (#468) is written on its
+ * root beside `--slider-percent`: `--slider-fraction` (the highest value,
+ * unitless 0–1) and, only while a range model has several thumbs,
+ * `--slider-start-fraction` (the lowest), so a recipe can cut the track
+ * around a handle. `--input-label-inline-size` (#468) is written on Input's
+ * optional `outline`: the layout inline size of the input's visible label
+ * (px, before transforms; `0px` without one), so a recipe sizes the notch
+ * the floated label sits in. The `POSITION_PROPERTIES` five come from the anchored-position
+ * strategy, on every floating popup it positions, and the `ARROW_PROPERTIES`
+ * pair from the same strategy, on a popup's arrow part.
  *
  * WEB-ONLY: these exist because the DOM runtime can write custom properties
  * that stylesheet rules then read. A target whose engine cannot resolve
  * `var()` written inline (lynx) has no equivalent mechanism, so its
  * capability set rejects recipes that reference them outside a web-only
  * target section.
+ *
+ * The list is the behavior-level entries (`BEHAVIOR_RUNTIME_PROPERTIES`) plus
+ * the scoped ones, which are exactly what zero's anatomies declare as
+ * `runtimeProperties` — a derived copy, parity-checked against the
+ * anatomies by `contract-parity.test.ts` (#537), so the kit stays free of a
+ * runtime dependency on zero. An ecosystem fragment adds its own per component,
+ * under its scope's prefix (#456); `runtimePropertiesOf(manifest)` is the full
+ * set a build against that manifest knows.
  */
 export const RUNTIME_PROPERTIES = [
-    '--press-x',
-    '--press-y',
-    '--press-r',
+    ...BEHAVIOR_RUNTIME_PROPERTIES,
     '--progress-percent',
     '--slider-percent',
+    '--slider-fraction',
+    '--slider-start-fraction',
     '--diff-percent',
     '--countdown-value',
+    '--accordion-panel-height',
+    '--accordion-panel-width',
+    '--collapsible-panel-height',
+    '--collapsible-panel-width',
+    '--tabs-indicator-inset-inline-start',
+    '--tabs-indicator-inset-block-start',
+    '--tabs-indicator-inline-size',
+    '--tabs-indicator-block-size',
+    '--tabs-indicator-content-inset-inline-start',
+    '--tabs-indicator-content-inline-size',
+    '--toast-index',
+    '--toast-count',
+    '--toast-height',
+    '--toast-offset',
+    '--input-label-inline-size',
+    '--table-column-width',
+    '--table-cell-align',
+    '--textarea-min-rows',
+    '--textarea-max-rows',
 ] as const;
 
 /**
@@ -413,6 +558,22 @@ export const VARIANT_AXES: Record<string, string> = {
 export const MOD_ATTR_PREFIX = 'data-mod-';
 
 /**
+ * The namespace an ecosystem part's declared `domainFlags` render into
+ * (#457): `unread` → `data-x-unread=""`. Mirrors `DOMAIN_FLAG_PREFIX` in
+ * `@sigx/zero/contract` (parity-tested). A fixed namespace like
+ * `data-mod-`, so no domain flag can collide with a shared flag, a state or
+ * a custom axis, and an axis may never be named inside it.
+ */
+export const DOMAIN_FLAG_PREFIX = 'data-x-';
+
+/**
+ * The key a domain flag takes after the anatomy — in `selectors`, a recipe's
+ * `states`, a contrast cell and a lynx flag class: `unread` → `x-unread`.
+ * Mirrors `domainFlagKey` in `@sigx/zero/contract` (parity-tested).
+ */
+export const domainFlagKey = <N extends string>(name: N): `x-${N}` => `x-${name}`;
+
+/**
  * The version of the fragment CONTRACT this kit understands. A fragment
  * declares the version it was built against; the merge hard-errors on a
  * missing or unknown one, because an unversioned fragment merges whatever
@@ -440,6 +601,9 @@ export const FLAG_VOCABULARY = [
     'focus-visible',
     'pressed',
     'press-animating',
+    'swiping',
+    'clearable',
+    'scrolled',
 ] as const;
 
 /**
@@ -456,6 +620,7 @@ export const STATE_VOCABULARY = {
     loading: ['loading', 'loaded', 'complete', 'error'],
     fill: ['full', 'half', 'empty'],
     lifecycle: ['running', 'paused', 'denied', 'cancelled'],
+    sort: ['ascending', 'descending', 'none'],
 } as const;
 
 /** Every governed `data-state` value, flat. Mirrors zero's `STATE_NAMES`. */
@@ -494,6 +659,9 @@ export const STATE_SYNONYMS: Record<string, string> = {
     declined: 'denied',
     canceled: 'cancelled',
     aborted: 'cancelled',
+    asc: 'ascending',
+    desc: 'descending',
+    unsorted: 'none',
 };
 
 /**
@@ -680,6 +848,14 @@ export interface ManifestPart {
     states?: readonly string[];
     flags?: readonly string[];
     /**
+     * Presence-only domain facts this part can carry (#457) — ecosystem
+     * scopes only, rendered as `data-x-<name>` and keyed `x-<name>` in
+     * `selectors`, recipes and the contrast matrix. Never a shared flag,
+     * state, state synonym or interaction state (`mergeManifests` refuses
+     * each). Read it through `partFlagKeys`, never `flags` alone.
+     */
+    domainFlags?: readonly string[];
+    /**
      * The `data-placement` values this part can carry — declared contract
      * data, a subset of `PLACEMENT_VOCABULARY`. Absent for parts the runtime
      * never stamps.
@@ -702,6 +878,19 @@ export interface ManifestPart {
      */
     carries?: readonly string[];
     /**
+     * Present when the part MIRRORS the carrier's whole axis surface (#514)
+     * — zero's `PartSpec.mirrorsAxes`. The runtime copies every axis
+     * attribute the carrier renders (named, custom and `data-mod-*`) onto
+     * the part, so it is an axis anchor of its own: the web compiler roots
+     * every axis rule for this part, and for each part inside it, here
+     * instead of on the carrier (`axisAnchor`). The fragment-rooted scopes'
+     * popups declare it — top-layer siblings the carrier can never reach.
+     * Presence-only. `mergeManifests` holds a fragment to the invariants:
+     * never the carrier, no `parent`, no `pseudo`, not `absorbable`, no
+     * `carries`.
+     */
+    mirrorsAxes?: true;
+    /**
      * States in which zero's runtime sets `hidden` on this part, so it paints
      * nothing while it is in them (avatar's `image` while `error`). Styling
      * such a state identically to a visible one is correct, not lazy — the
@@ -723,6 +912,16 @@ export interface ManifestPart {
     paint?: true | ManifestPaint;
     tokens?: readonly string[];
     asChild?: boolean;
+    /**
+     * Present when the part may lend its asChild bag to a host part through
+     * `lend` — zero's `PartSpec.absorbable` (#452). A lent part renders no
+     * `[data-scope][data-part]` element of its own: the host's anatomy wins,
+     * so the part's states and flags are never painted and its recipe does
+     * not apply. Presence-only. `mergeManifests` holds a fragment to the
+     * invariants: `asChild: true`, never another part's `parent`, and no
+     * `hiddenIn`, `layout` or `pseudo`.
+     */
+    absorbable?: true;
     /**
      * True when the consumer can hide the part from sight while it keeps its
      * accessible role (`Field.Label visuallyHidden`). The part then renders
@@ -784,6 +983,13 @@ export interface ManifestComponent {
     /** The models the API carries; absent when there are none (Card, Badge, …). */
     models?: ManifestModel[];
     /**
+     * CSS custom properties the runtime writes inline on this scope's parts;
+     * absent when there are none. A recipe may read them bare. Web-only: the
+     * lynx target refuses them outside `targets.web`. On a fragment component
+     * `mergeManifests` holds each to the `--<scope>-` prefix (#456).
+     */
+    runtimeProperties?: string[];
+    /**
      * Present exactly on components merged from an ecosystem manifest
      * fragment (`mergeManifests`): the package that owns the scope. Zero's
      * own manifest never carries it — its absence is what marks a scope as
@@ -794,6 +1000,30 @@ export interface ManifestComponent {
 }
 
 /**
+ * Every flag KEY a part can carry — its shared `flags`, then its domain
+ * flags as `x-<name>` (#457). The one enumeration every flag consumer uses
+ * (recipe validation, the lynx flag classes, coverage, the contrast cells),
+ * so a domain flag is a flag everywhere after the anatomy and each key
+ * resolves through `part.selectors` like any other.
+ */
+export function partFlagKeys(part: Pick<ManifestPart, 'flags' | 'domainFlags'>): string[] {
+    return [...(part.flags ?? []), ...(part.domainFlags ?? []).map(domainFlagKey)];
+}
+
+/**
+ * Every runtime-written custom property a build against `manifest` knows:
+ * `RUNTIME_PROPERTIES` (so a hand-built or older manifest still resolves
+ * `--slider-percent`) plus each component's declared `runtimeProperties` —
+ * which is how an ecosystem fragment's own names reach the recipe
+ * vocabulary, the lynx guard and the contrast cascade.
+ */
+export function runtimePropertiesOf(manifest: Pick<ZeroManifest, 'components'>): ReadonlySet<string> {
+    const out = new Set<string>(RUNTIME_PROPERTIES);
+    for (const c of manifest.components) for (const name of c.runtimeProperties ?? []) out.add(name);
+    return out;
+}
+
+/**
  * The part that carries the variant attributes (`data-color` etc.) — by
  * convention the part named `root`, else the first declared part. Pure
  * manifest logic (no target in it): the web recipe compiler anchors variant
@@ -801,6 +1031,24 @@ export interface ManifestComponent {
  */
 export function carrierPart(component: ManifestComponent): string {
     return component.parts.find((p) => p.name === 'root')?.name ?? component.parts[0]!.name;
+}
+
+/**
+ * Where `part`'s axis attributes are read from — the part that ANCHORS its
+ * axis rules: the nearest part up the declared tree (the part itself
+ * included) that is the scope's carrier or mirrors it (`mirrorsAxes`,
+ * #514). `undefined` when the chain reaches neither: a top-layer sibling of
+ * the carrier that mirrors nothing, where a carrier-anchored rule is dead.
+ */
+export function axisAnchor(component: ManifestComponent, part: string): string | undefined {
+    const byName = new Map(component.parts.map((p) => [p.name, p]));
+    const carrier = carrierPart(component);
+    let cursor = byName.get(part);
+    for (let hops = 0; cursor && hops <= component.parts.length; hops++) {
+        if (cursor.name === carrier || cursor.mirrorsAxes) return cursor.name;
+        cursor = cursor.parent === undefined ? undefined : byName.get(cursor.parent);
+    }
+    return undefined;
 }
 
 /**
@@ -818,7 +1066,9 @@ export function carriersOf(component: ManifestComponent, part: string, axis: str
     let cursor = byName.get(part);
     // Bounded like mergeManifests' acyclicity walk: a hand-built manifest
     // with a cycle must fail somewhere else, by name — not hang here.
-    for (let hops = 0; cursor && cursor.name !== carrier && hops <= component.parts.length; hops++) {
+    // A mirroring part (#514) ends the walk like the carrier: it anchors
+    // every axis for its subtree, and callers anchor on it separately.
+    for (let hops = 0; cursor && cursor.name !== carrier && !cursor.mirrorsAxes && hops <= component.parts.length; hops++) {
         if (cursor.carries?.includes(axis)) out.push(cursor.name);
         cursor = cursor.parent === undefined ? undefined : byName.get(cursor.parent);
     }
@@ -846,7 +1096,7 @@ export interface ZeroManifest {
     zeroVersion: string;
     tokens: {
         colors: {
-            convention: { prefix: string; contentSuffix: string; softSuffix: string };
+            convention: { prefix: string; contentSuffix: string; softSuffix: string; softContentSuffix: string };
             required: string[];
             recommendedRoles: string[];
         };

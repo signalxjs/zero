@@ -10,7 +10,8 @@
  *   declared. Absence of a category is never an error — `css/base.css` ships
  *   fallbacks for the recommended keys.
  * - Token completeness: every declared role (+ `-content` where declared),
- *   every base surface, and every declared custom token present per theme;
+ *   every base surface, and every declared custom token present per theme
+ *   (or valued once in `system.custom`, #424);
  *   colors parseable. Color keys a theme defines but the DS never declared
  *   are errors — declare the role or drop the value.
  * - Contrast: WCAG ratio on every declared `role` / `role-content` pair and
@@ -27,12 +28,15 @@
 import { converter, parse, wcagContrast } from 'culori';
 import type { Color } from 'culori';
 import type { ZeroManifest } from '../contract.js';
+import { TYPE_ROLE_FIELDS, TYPE_ROLES_PATH, withTypeRoles } from '../type-roles.js';
 import { badAxisValue } from './messages.js';
 import {
     BASE_SURFACE_TOKEN_LIST,
     BASE_BREAKPOINT_KEY,
     RESERVED_AXES,
+    DOMAIN_FLAG_PREFIX,
     RESERVED_ROLE_NAMES,
+    STRUCTURAL_ROLES,
     TOKEN_CATEGORIES,
     AXIS_VALUE_PATTERN,
     TOKEN_KEY_PATTERN,
@@ -44,6 +48,7 @@ import {
     requiredColorTokens,
     resolveRoles,
     resolveSizes,
+    runtimePropertiesOf,
 } from '../contract.js';
 import type { RolesDecl } from '../tokens.js';
 import { validateApi } from '../api.js';
@@ -55,8 +60,8 @@ import { hookIssues, privateNameIssues } from './hooks.js';
 import { tokenVocabulary } from './vocabulary.js';
 import { formatOklch, solveContentLightness } from '../palette.js';
 import { tryBakeColorValue } from './color-bake.js';
-import { compositeOver, measureRolePair, parseCssColor } from './role-contrast.js';
-import { CSS_BREAKOUT, DEFAULT_SOFT_MIX, PROPERTY_SYNTAX_PATTERN, badPropertySyntaxMessage, breakoutMessage, dependentInitialValue, softMixPercent } from '../targets/shared.js';
+import { compositeOver, measureRolePair, parseCssColor, withDerivedSoft } from './role-contrast.js';
+import { CSS_BREAKOUT, DEFAULT_SOFT_MIX, PROPERTY_SYNTAX_PATTERN, badPropertySyntaxMessage, breakoutMessage, dependentInitialValue, resolveSystemTokens, softMixPercent, systemCustomProps } from '../targets/shared.js';
 
 export interface ValidationIssue {
     level: 'error' | 'warning';
@@ -234,8 +239,17 @@ export function validateDesignSystem<R extends RolesDecl>(
         if (RESERVED_ROLE_NAMES.has(name)) {
             error('tokens.roles', `role "${name}" is a CSS keyword — resolveColorToken would never resolve it to var(--color-${name})`);
         }
+        // A `color` axis value is something a control can BE: its recipes
+        // paint the label in `-content`, which a role without one never emits.
+        if (roles[name]?.axis === true && roles[name]?.content === false) {
+            error(
+                'tokens.roles',
+                `role "${name}" is declared \`axis: true\` with \`content: false\` — a \`color\` axis value needs the ` +
+                `--color-${name}-content ink a control paints its label with; drop \`content: false\` or \`axis: true\``,
+            );
+        }
     }
-    // A role emits `--color-<role>` plus `-content`/`-soft` per its
+    // A role emits `--color-<role>` plus `-content`/`-soft`/`-soft-content` per its
     // declaration, so two roles can quietly emit the same property: role
     // "danger-soft" lands on `--color-danger-soft`, which is exactly what role
     // "danger" derives. Both are written into the same block, the later one
@@ -245,7 +259,7 @@ export function validateDesignSystem<R extends RolesDecl>(
     for (const [name, decl] of Object.entries(roles)) {
         const props = [`--color-${name}`];
         if (decl.content !== false) props.push(`--color-${name}-content`);
-        if (decl.soft !== false) props.push(`--color-${name}-soft`);
+        if (decl.soft !== false) props.push(`--color-${name}-soft`, `--color-${name}-soft-content`);
         for (const prop of props) {
             const clash = emittedByRole.get(prop);
             if (clash !== undefined && clash !== name) {
@@ -334,10 +348,34 @@ export function validateDesignSystem<R extends RolesDecl>(
             nestedAliases.set(category.path[category.path.length - 1]!, category.path);
         }
     }
-    const checkSystemKeys = (where: string, source: unknown) => {
+    const checkSystemKeys = (where: string, source: unknown, declaration = false) => {
         if (!isKeyMap(source)) return;
         for (const key of Object.keys(source)) {
             if (categoryRoots.has(key)) continue;
+            if (key === 'structural') {
+                // A declaration, like `typography.scale`: which key plays a
+                // role is design-system identity, and a per-theme remap would
+                // leave the manifest's one resolved map lying for that theme.
+                if (!declaration) {
+                    error(
+                        `${where}.structural`,
+                        'remaps the structural roles, which are declared once in tokens.system.structural — a theme overrides the mapped key\'s VALUE instead',
+                    );
+                }
+                continue;
+            }
+            if (key === 'custom') {
+                // Design-system-level custom values (#424) are the base a
+                // theme overrides — in its own `custom`, the one per-theme
+                // spelling, so an override tier holds none.
+                if (!declaration) {
+                    error(
+                        `${where}.custom`,
+                        'sets custom token values, which are declared once in tokens.system.custom — a theme overrides one in its own `custom` instead',
+                    );
+                }
+                continue;
+            }
             // The likely mistakes are naming a nested category by its id or
             // by its leaf, so say where the category actually lives.
             const nested = nestedAliases.get(key);
@@ -348,8 +386,96 @@ export function validateDesignSystem<R extends RolesDecl>(
             );
         }
     };
-    checkSystemKeys('tokens.system', declaredSystem);
+    checkSystemKeys('tokens.system', declaredSystem, true);
     checkSystemKeys('tokens.systemDark', ds.tokens.systemDark);
+
+    // ── Design-system-level custom values (#424) ──
+    // `system.custom` gives a declared custom token its value once, under
+    // the root. Only declared tokens, so each still surfaces in the manifest
+    // with its metadata, and each value is written verbatim like a theme's.
+    const systemCustomNode = isKeyMap(declaredSystem) ? declaredSystem['custom'] : undefined;
+    /** Normalized property → the design-system-level value. */
+    const systemCustom = new Map<string, string>();
+    if (systemCustomNode !== undefined) {
+        if (!isKeyMap(systemCustomNode)) {
+            error('tokens.system.custom', `must be an object of custom token name → value, got ${Array.isArray(systemCustomNode) ? 'an array' : typeof systemCustomNode}`);
+        } else {
+            for (const [name, value] of Object.entries(systemCustomNode)) {
+                if (!declaredCustom.has(normProp(name))) {
+                    error('tokens.system.custom', `custom token "${name}" is not declared in tokens.custom`);
+                    continue;
+                }
+                if (typeof value !== 'string' && typeof value !== 'number') {
+                    error('tokens.system.custom', `"${name}": must be a string or a number, got ${value === null ? 'null' : Array.isArray(value) ? 'an array' : typeof value}`);
+                    continue;
+                }
+                if (CSS_BREAKOUT.test(String(value))) {
+                    error('tokens.system.custom', `"${name}": the value ${breakoutMessage(String(value))}`);
+                }
+            }
+            for (const [prop, value] of Object.entries(systemCustomProps(declaredSystem))) systemCustom.set(prop, value);
+        }
+    }
+
+    // ── Structural roles (#422) ──
+    // `system.structural` maps a role (`radius.box`) onto a key of the design
+    // system's own scale. The compiler emits the role as `var(--<key>)`, so
+    // the key must exist — else every reference by the recommended name
+    // resolves to nothing — and the role may not ALSO be declared under its
+    // own name, which would give it two values and leave the manifest's
+    // resolved map naming the one the cascade does not use.
+    const structural = isKeyMap(declaredSystem) ? declaredSystem['structural'] : undefined;
+    if (structural !== undefined) {
+        if (!isKeyMap(structural)) {
+            error('tokens.system.structural', `must be an object of category → { role: key }, got ${Array.isArray(structural) ? 'an array' : typeof structural}`);
+        } else {
+            // Scale expansion included: a `typography.scale` mints the keys a
+            // text role may be mapped onto.
+            const emitted = resolveSystemTokens(declaredSystem as never);
+            for (const [categoryId, map] of Object.entries(structural)) {
+                const where = `tokens.system.structural.${categoryId}`;
+                const roles = (STRUCTURAL_ROLES as Record<string, readonly string[]>)[categoryId];
+                if (!roles) {
+                    error(where, `"${categoryId}" has no structural roles — only ${Object.keys(STRUCTURAL_ROLES).join(', ')} do`);
+                    continue;
+                }
+                if (!isKeyMap(map)) {
+                    error(where, `must be an object of role → key, got ${Array.isArray(map) ? 'an array' : typeof map}`);
+                    continue;
+                }
+                const category = TOKEN_CATEGORIES.find((c) => c.id === categoryId)!;
+                const path = `tokens.system.${category.path.join('.')}`;
+                for (const [role, key] of Object.entries(map)) {
+                    if (!roles.includes(role)) {
+                        error(where, `"${role}" is not a structural ${categoryId} role (${roles.join(', ')})`);
+                        continue;
+                    }
+                    if (typeof key !== 'string' || !TOKEN_KEY_PATTERN.test(key)) {
+                        error(`${where}.${role}`, `must name a key of ${path} as a kebab-case string, got ${JSON.stringify(key)}`);
+                        continue;
+                    }
+                    if (key === role) continue;
+                    const target = tokenProperty(category, key);
+                    if (!(target in emitted)) {
+                        error(
+                            `${where}.${role}`,
+                            `maps the "${role}" role onto "${key}", which ${path} never declares — ${category.prefix}${role} would resolve to nothing`,
+                        );
+                    }
+                    // Read off the resolved ramp rather than the `sizes`
+                    // node, so a role a `typography.scale` generates counts;
+                    // the compiler's own alias for the role is not a clash.
+                    const own = emitted[tokenProperty(category, role)];
+                    if (own !== undefined && own !== `var(${target})`) {
+                        error(
+                            `${where}.${role}`,
+                            `maps the "${role}" role onto "${key}", but ${path} also declares "${role}" — the role would have two values. Drop one: the mapping, or the key`,
+                        );
+                    }
+                }
+            }
+        }
+    }
     for (const category of TOKEN_CATEGORIES) {
         const path = category.path.join('.');
         const node = systemNodeAt(declaredSystem, category.path);
@@ -379,6 +505,67 @@ export function validateDesignSystem<R extends RolesDecl>(
         }
     }
 
+    // ── Type roles (#423) ──
+    // A role is a declaration over the ramps: its fields fold into
+    // `typography.sizes` / `leading` / `weights` / `tracking` / `fonts` under
+    // the role's name. So the base tier must spell every required field, a
+    // role name must not also be a key of a ramp it folds into (both would
+    // claim one property), and an override restates fields of declared roles
+    // only. The values answer to their category's grammar.
+    const fieldCategory = new Map(TYPE_ROLE_FIELDS.map((f) => [f.field, TOKEN_CATEGORIES.find((c) => c.id === f.category)!]));
+    const rolesPath = TYPE_ROLES_PATH.join('.');
+    const declaredTypeRoles = new Set<string>();
+    const checkTypeRoles = (where: string, source: unknown, base: boolean): void => {
+        const node = systemNodeAt(source, TYPE_ROLES_PATH);
+        if (node === undefined) return;
+        const at = `${where}.${rolesPath}`;
+        if (!isKeyMap(node)) {
+            error(at, `must be an object of role name → { size, leading, weight, tracking, font? }, got ${Array.isArray(node) ? 'array' : typeof node}`);
+            return;
+        }
+        for (const [name, role] of Object.entries(node)) {
+            if (!TOKEN_KEY_PATTERN.test(name)) {
+                error(at, `role "${name}" is not a kebab-case identifier (it becomes --text-${name}, --leading-${name}, …)`);
+            }
+            if (!isKeyMap(role)) {
+                error(at, `role "${name}" must be an object of { size, leading, weight, tracking, font? }`);
+                continue;
+            }
+            if (!base && !declaredTypeRoles.has(name)) {
+                error(at, `overrides type role "${name}", which the design system never declares in tokens.system.${rolesPath} — declare it there first`);
+            }
+            for (const field of Object.keys(role)) {
+                if (!fieldCategory.has(field as never)) {
+                    error(at, `role "${name}" has an unknown field "${field}" — a type role is { ${TYPE_ROLE_FIELDS.map((f) => f.field).join(', ')} }`);
+                }
+            }
+            for (const { field, required } of TYPE_ROLE_FIELDS) {
+                const value = role[field];
+                const category = fieldCategory.get(field)!;
+                if (value === undefined || value === null) {
+                    if (base && required) error(at, `role "${name}" is missing "${field}" — a type role states its size, leading, weight and tracking together`);
+                    continue;
+                }
+                const bad = badValue(category.syntax, value);
+                if (bad) error(at, `role "${name}".${field}: ${bad}`);
+                if (!base) continue;
+                // A base-tier ramp key spelling the role's name would claim
+                // the same custom property.
+                const ramp = systemNodeAt(source, category.path);
+                if (isKeyMap(ramp) && name in ramp) {
+                    error(
+                        at,
+                        `role "${name}" and tokens.system.${category.path.join('.')}["${name}"] both declare ${category.prefix}${name} — state it once, in the role`,
+                    );
+                }
+            }
+        }
+    };
+    checkTypeRoles('tokens.system', declaredSystem, true);
+    for (const name of categoryKeys(systemNodeAt(declaredSystem, TYPE_ROLES_PATH))) declaredTypeRoles.add(name);
+    /** The base tier with its roles folded in — what an override's keys are checked against. */
+    const declaredRamps = withTypeRoles(declaredSystem);
+
     /**
      * An override may only touch values the design system declares.
      *
@@ -389,6 +576,7 @@ export function validateDesignSystem<R extends RolesDecl>(
      */
     const checkOverride = (where: string, source: unknown) => {
         if (!source) return;
+        checkTypeRoles(where, source, false);
         // `typography.scale` mints new `--text-*` keys, so it is a declaration
         // and belongs in `tokens.system`. `ThemeSystem` has no such field;
         // this is the runtime half, since `validate` sees compiled JS.
@@ -401,7 +589,9 @@ export function validateDesignSystem<R extends RolesDecl>(
         }
         for (const category of TOKEN_CATEGORIES) {
             const path = category.path.join('.');
-            const declaredNode = systemNodeAt(declaredSystem, category.path);
+            // Roles were checked above; the ramps compare against the base
+            // tier's folded keys, so `sizes['title-medium']` restates a role.
+            const declaredNode = systemNodeAt(declaredRamps, category.path);
             const overrideNode = systemNodeAt(source, category.path);
             if (category.shape === 'scalar') {
                 if (overrideNode !== undefined && declaredNode === undefined) {
@@ -438,7 +628,7 @@ export function validateDesignSystem<R extends RolesDecl>(
     const required = requiredColorTokens(roles);
     const declared = new Set<string>([
         ...required,
-        ...Object.entries(roles).flatMap(([name, decl]) => (decl.soft === false ? [] : [`${name}-soft`])),
+        ...Object.entries(roles).flatMap(([name, decl]) => (decl.soft === false ? [] : [`${name}-soft`, `${name}-soft-content`])),
     ]);
     const pairs = contrastPairs(roles);
 
@@ -512,8 +702,11 @@ export function validateDesignSystem<R extends RolesDecl>(
                 error(`themes.${themeName}`, `color token "${token}" is not in the declared vocabulary — add it to tokens.roles or remove it`);
             }
         }
+        // The soft pair is measured as painted: a tint the theme leaves out
+        // is the compiler's derivation, an unset `-soft-content` the role.
+        const measurable = withDerivedSoft(colors, roles, theme.softMix ?? DEFAULT_SOFT_MIX);
         for (const [bg, fg] of pairs) {
-            const reading = measureRolePair(colors, bg, fg);
+            const reading = measureRolePair(measurable, bg, fg);
             if (!reading) continue;
             if ('unmeasured' in reading) {
                 error(`themes.${themeName}`, `contrast ${bg} vs ${fg} cannot be measured: ${reading.unmeasured}`);
@@ -527,7 +720,12 @@ export function validateDesignSystem<R extends RolesDecl>(
             // paste and move on from.
             const level = ratio < 3 ? 'error' : 'warning';
             const composited = reading.translucentBg ? ` — ${bg} is translucent, composited over base-100` : '';
-            const said = `contrast ${bg} vs ${fg} is ${ratio.toFixed(2)}:1 (${ratio < 3 ? '< 3:1' : `< ${CONTRAST_AA}:1 AA`})${composited}`;
+            // An unset soft ink is the role colour: say so, since the token
+            // the fix names is one the theme has never spelled.
+            const defaulted = fg.endsWith('-soft-content') && !colors[fg]
+                ? ` — ${fg} is unset, so it is ${fg.slice(0, -'-soft-content'.length)}`
+                : '';
+            const said = `contrast ${bg} vs ${fg} is ${ratio.toFixed(2)}:1 (${ratio < 3 ? '< 3:1' : `< ${CONTRAST_AA}:1 AA`})${composited}${defaulted}`;
             if (reading.translucentFg) {
                 // A translucent ink gets no suggestion: its lightness is not its paint.
                 (level === 'error' ? errors : warnings).push({
@@ -561,10 +759,15 @@ export function validateDesignSystem<R extends RolesDecl>(
             const readable: Record<string, string> = { ...colors };
             const mix = theme.softMix ?? DEFAULT_SOFT_MIX;
             for (const [name, decl] of Object.entries(roles)) {
-                if (decl.soft === false || readable[`${name}-soft`] || !colors[name] || !colors['base-100']) continue;
+                if (decl.soft === false || !colors[name]) continue;
+                readable[`${name}-soft-content`] ??= colors[name];
+                if (readable[`${name}-soft`] || !colors['base-100']) continue;
                 readable[`${name}-soft`] = `color-mix(in oklab, ${colors[name]} ${softMixPercent(mix)}, ${colors['base-100']})`;
             }
-            const customValues = new Map(Object.entries(theme.custom ?? {}).map(([name, value]) => [normProp(name), value]));
+            const customValues = new Map([
+                ...systemCustom,
+                ...Object.entries(theme.custom ?? {}).map(([name, value]) => [normProp(name), String(value)] as const),
+            ]);
             for (const { fg, bg, min, decl } of declaredPairs) {
                 const fgColor = pairEndColor(fg, readable, customValues, theme.colorScheme);
                 const bgColor = pairEndColor(bg, readable, customValues, theme.colorScheme);
@@ -614,8 +817,8 @@ export function validateDesignSystem<R extends RolesDecl>(
         }
         const themeCustom = new Set(Object.keys(theme.custom ?? {}).map(normProp));
         for (const name of Object.keys(customDecls)) {
-            if (!themeCustom.has(normProp(name))) {
-                error(`themes.${themeName}`, `missing value for declared custom token "${name}"`);
+            if (!themeCustom.has(normProp(name)) && !systemCustom.has(normProp(name))) {
+                error(`themes.${themeName}`, `missing value for declared custom token "${name}" — set it in this theme's custom, or once for every theme in tokens.system.custom`);
             }
         }
         for (const [name, value] of Object.entries(theme.custom ?? {})) {
@@ -657,15 +860,20 @@ export function validateDesignSystem<R extends RolesDecl>(
     // still applies, only typed interpolation is lost.
     const lightTheme = ds.tokens.themes[ds.tokens.defaultLight];
     if (lightTheme) {
-        const lightCustom = new Map(Object.entries(lightTheme.custom ?? {}).map(([name, value]) => [normProp(name), String(value)]));
+        const lightOwn = new Set(Object.keys(lightTheme.custom ?? {}).map(normProp));
+        const lightCustom = new Map([
+            ...systemCustom,
+            ...Object.entries(lightTheme.custom ?? {}).map(([name, value]) => [normProp(name), String(value)] as const),
+        ]);
         for (const [name, decl] of Object.entries(customDecls)) {
             if (!decl.syntax || decl.syntax === '*') continue;
             const value = lightCustom.get(normProp(name));
             const why = value === undefined ? undefined : dependentInitialValue(value);
             if (why) {
+                const fromSystem = !lightOwn.has(normProp(name));
                 warn(
-                    `themes.${ds.tokens.defaultLight}`,
-                    `custom token "${name}" has the light value "${value}", which is not computationally independent (${why}) — it cannot be an @property initial-value, so @property ${normProp(name)} is not registered and the token loses its ${decl.syntax} typing; give ${ds.tokens.defaultLight} a literal ${decl.syntax} value that depends on nothing (e.g. px rather than em, a literal colour rather than var()), or declare syntax '*'`,
+                    fromSystem ? 'tokens.system.custom' : `themes.${ds.tokens.defaultLight}`,
+                    `custom token "${name}" has the light value "${value}", which is not computationally independent (${why}) — it cannot be an @property initial-value, so @property ${normProp(name)} is not registered and the token loses its ${decl.syntax} typing; give ${fromSystem ? 'tokens.system.custom' : ds.tokens.defaultLight} a literal ${decl.syntax} value that depends on nothing (e.g. px rather than em, a literal colour rather than var()), or declare syntax '*'`,
                 );
             }
         }
@@ -796,6 +1004,9 @@ export function validateDesignSystem<R extends RolesDecl>(
         if (RESERVED_AXES.has(axis)) {
             error('tokens.axes', `"${axis}" is part of the anatomy contract — data-${axis} already means something, and zero refuses to set it from \`axes\``);
         }
+        if (`data-${axis}`.startsWith(DOMAIN_FLAG_PREFIX)) {
+            error('tokens.axes', `"${axis}" is inside the domain-flag namespace — ${DOMAIN_FLAG_PREFIX}* is reserved for an ecosystem part's declared domainFlags (#457), and zero refuses it from \`axes\``);
+        }
         checkAxisValues(`tokens.axes.${axis}`, values);
     }
 
@@ -890,6 +1101,9 @@ export function validateDesignSystem<R extends RolesDecl>(
             restrict('variants', entry.variants);
             restrict('modifiers', entry.modifiers);
             for (const [axis, values] of Object.entries(entry.axes ?? {})) {
+                if (`data-${axis}`.startsWith(DOMAIN_FLAG_PREFIX)) {
+                    error(`${where}.axes`, `"${axis}" is inside the domain-flag namespace — ${DOMAIN_FLAG_PREFIX}* is reserved for an ecosystem part's declared domainFlags (#457)`);
+                }
                 unions[axis] = ds.tokens.axes?.[axis];
                 unionSite[axis] = `tokens.axes.${axis}`;
                 restrict(axis, values);
@@ -1020,7 +1234,9 @@ export function validateDesignSystem<R extends RolesDecl>(
     // reference INSIDE a token value (`--shadow-md: 0 0 8px
     // var(--color-brnad)`) compiled clean and resolved to nothing at runtime.
     // Same walk, same messages, at the layer the tokens are declared.
-    const vocabulary = tokenVocabulary(ds.tokens);
+    // The runtime-published names come from the merged manifest, so a name
+    // an ecosystem fragment declares resolves bare like zero's own (#456).
+    const vocabulary = tokenVocabulary(ds.tokens, runtimePropertiesOf(manifest));
     /** Every token declaration site: where (for diagnostics) + prop + value. */
     const tokenDeclarations: Array<{ where: string; prop: string; value: string }> = [];
     const collectCategories = (
@@ -1029,8 +1245,11 @@ export function validateDesignSystem<R extends RolesDecl>(
         into?: Array<{ prop: string; value: string }>,
     ): void => {
         if (!tier) return;
+        // Role fields are declarations of `--text-<role>` and siblings too,
+        // so their `var()` references are read with the ramps' (#423).
+        const folded = withTypeRoles(tier);
         for (const category of TOKEN_CATEGORIES) {
-            const node = systemNodeAt(tier, category.path);
+            const node = systemNodeAt(folded, category.path);
             if (node === undefined || node === null) continue;
             const site = `${where}.${category.path.join('.')}`;
             const push = (prop: string, value: string): void => {
@@ -1049,6 +1268,7 @@ export function validateDesignSystem<R extends RolesDecl>(
         }
     };
     collectCategories('tokens.system', ds.tokens.system);
+    for (const [prop, value] of systemCustom) tokenDeclarations.push({ where: 'tokens.system.custom', prop, value });
     collectCategories('tokens.systemDark', ds.tokens.systemDark);
     /** themeName → that theme's own definitions, for per-theme cycle detection. */
     const themeDeclarations = new Map<string, Array<{ prop: string; value: string }>>();

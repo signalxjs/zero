@@ -6,7 +6,7 @@
  * shoves it into its own shadow.
  */
 import type { CssProps, PartStyles, RecipeInput } from '@sigx/zero-kit';
-import { axisRoles, tableStackAt } from '@sigx/zero-kit/define';
+import { axisRoles, popupArrow, popupArrowHost, tableStackAt } from '@sigx/zero-kit/define';
 import { roles, tokens } from './tokens.js';
 
 /**
@@ -65,6 +65,14 @@ const motion = (props: string): string =>
 
 // ── Button ────────────────────────────────────────────────────────────────
 /**
+ * The swipe-to-dismiss offset (#293): `createSwipe` publishes the drag as
+ * `--swipe-x` / `--swipe-y` on a toast root or a drawer sheet, and this is
+ * the one place it is read — composed first into the part's `transform`, so
+ * an enter/exit offset or a slide rides on top of it. Unset, it is nothing.
+ */
+const SWIPE = 'translate(var(--swipe-x, 0px), var(--swipe-y, 0px))';
+
+/**
  * Enter/exit presence for a top-layer popup.
  *
  * Zero never unmounts a popup; it toggles `data-state` and calls the native
@@ -99,6 +107,12 @@ const popupPresence = (from: string): PartStyles => ({
  * the browser's `::details-content`. `interpolate-size: allow-keywords`
  * unlocks `auto` as a transition endpoint — set on the element itself rather
  * than globally, so nothing outside this design system changes behaviour.
+ *
+ * No panel exit (#276): the other skins animate a close on the panel from
+ * the runtime's `--*-panel-height`, in every engine; brutalist opts out and
+ * keeps the one transition above. With no panel animation to wait for, zero
+ * drops `open` on the next frame and this transition plays the close in
+ * Chromium; elsewhere it cuts, which this skin is content to do.
  */
 const disclosurePresence: PartStyles = {
     base: { interpolateSize: 'allow-keywords' },
@@ -112,6 +126,81 @@ const disclosurePresence: PartStyles = {
         '&[open]::details-content': { blockSize: 'auto' },
     },
     at: { 'reduced-motion': { selectors: { '&::details-content': { transition: 'none' } } } },
+};
+
+/**
+ * Collapsible's non-native mode (#453): a `<div>` root, a `<button>` trigger
+ * and a panel hidden with `hidden="until-found"`. Nothing lives on
+ * `::details-content` there, so the panel does that wrapper's work itself:
+ * collapsed while `hidden` (the UA's `content-visibility: hidden` keeps the
+ * box — padding and border included — on the page), clipped so its content
+ * never spills out of a box that is growing or shrinking, and shown
+ * at once when open — a hard cut, like the native open and close here.
+ * Inert in native mode: a native panel is never `hidden`, and its block size
+ * never moves.
+ *
+ * The trigger sheds the paint a UA `<button>` has and a `<summary>` never
+ * had — only where the recipe's own base leaves a property unset, since this
+ * rule (`:where(button)`, the base's specificity) is emitted after it.
+ * Web-only, like `hidden="until-found"` itself.
+ */
+const BUTTON_RESET: CssProps = {
+    appearance: 'none',
+    margin: '0',
+    padding: '0',
+    border: '0',
+    background: 'none',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 'inherit',
+    fontWeight: 'inherit',
+    fontStyle: 'inherit',
+    lineHeight: 'inherit',
+    letterSpacing: 'inherit',
+    textTransform: 'inherit',
+    textAlign: 'start',
+    inlineSize: '100%',
+    boxSizing: 'border-box',
+};
+/** The reset minus what `base` states itself (a `borderRadius` is no border). */
+const summaryLike = (base: CssProps = {}): CssProps => {
+    const own = Object.keys(base).filter((key) => !key.endsWith('Radius'));
+    return Object.fromEntries(Object.entries(BUTTON_RESET)
+        .filter(([key]) => !own.some((k) => k === key || k.startsWith(key))));
+};
+const withNonNative = (recipe: RecipeInput): RecipeInput => {
+    const web = recipe.targets?.web ?? {};
+    const trigger = web.parts?.trigger ?? {};
+    const panel = web.parts?.panel ?? {};
+    return {
+        ...recipe,
+        targets: {
+            ...recipe.targets,
+            web: {
+                ...web,
+                parts: {
+                    ...web.parts,
+                    trigger: {
+                        ...trigger,
+                        selectors: { ...trigger.selectors, '&:where(button)': summaryLike(recipe.parts.trigger?.base) },
+                    },
+                    panel: {
+                        ...panel,
+                        base: { ...panel.base, overflow: 'clip' },
+                        selectors: {
+                            ...panel.selectors,
+                            '&[data-state="closed"][hidden]': {
+                                blockSize: '0',
+                                paddingBlock: '0',
+                                borderBlockWidth: '0',
+                                animation: 'none',
+                            },
+                        },
+                    },
+                },
+            },
+        },
+    };
 };
 
 /**
@@ -301,6 +390,14 @@ export const tabs: RecipeInput = {
                 ...focusRing,
             },
         },
+        // Brutalism switches, it does not glide: the active tab's own flat
+        // accent fill is the mark, so a `Tabs.Indicator` renders nothing
+        // here (#283).
+        indicator: { base: { display: 'none' } },
+        // The tab's optional text wrapper (#530), which the indicator
+        // measures for its content geometry: an icon beside the text sits on
+        // its centre line, and the ink stays the tab's.
+        'tab-label': { base: { display: 'inline-flex', alignItems: 'center', gap: 'var(--space-xs)' } },
         panel: {
             base: { ...inked, padding: 'var(--space-lg)', boxShadow: 'var(--shadow-md)', lineHeight: 'var(--leading-normal)' },
             states: { active: {}, inactive: {} },
@@ -349,6 +446,32 @@ const disclosureTrigger: PartStyles = {
     },
 };
 
+/**
+ * The disclosure mark (#437): `collapsible.indicator` and
+ * `accordion.indicator`, the optional part an app places inside the
+ * trigger. A solid wedge in the trigger's ink — it inverts with the open
+ * slab's fill — that flips outright rather than turning: brutalism cuts,
+ * it does not ease. Symmetric, so nothing mirrors under RTL; the trigger's
+ * `space-between` puts it at the trailing edge.
+ */
+const DISCLOSURE_WEDGE = 'polygon(0% 20%, 100% 20%, 50% 85%)';
+const disclosureIndicator: PartStyles = {
+    base: {
+        flex: 'none',
+        width: '0.75em',
+        height: '0.75em',
+        background: 'currentColor',
+        clipPath: DISCLOSURE_WEDGE,
+    },
+    states: { open: { rotate: '180deg' }, closed: {} },
+    at: {
+        // Forced colours revalue the fill the clip cuts, and print drops
+        // backgrounds: keep the wedge the trigger's ink.
+        'forced-colors': { base: { forcedColorAdjust: 'none' } },
+        print: { base: { printColorAdjust: 'exact' } },
+    },
+};
+
 /** The accent default: the fixed `accent` role, exactly as before #321. */
 const disclosureTokens = {
     '--disclosure-accent': 'var(--color-accent)',
@@ -385,7 +508,7 @@ const disclosureSizes: Record<string, Record<string, PartStyles>> = {
     },
 };
 
-export const collapsible: RecipeInput = {
+export const collapsible: RecipeInput = withNonNative({
     component: 'collapsible',
     // Public to a design system derived from this one (#73).
     hooks: {
@@ -398,6 +521,7 @@ export const collapsible: RecipeInput = {
     parts: {
         root: withPresence(disclosurePresence, { base: { ...inked, boxShadow: 'var(--shadow-sm)' }, states: { open: {}, closed: {} } }),
         trigger: disclosureTrigger,
+        indicator: disclosureIndicator,
         panel: {
             base: {
                 padding: 'var(--space-md)',
@@ -408,15 +532,24 @@ export const collapsible: RecipeInput = {
         },
     },
     variants: { color: disclosureColors(), size: disclosureSizes },
-};
+});
 
 export const accordion: RecipeInput = {
     component: 'accordion',
     tokens: disclosureTokens,
     parts: {
-        root: { base: { display: 'flex', flexDirection: 'column', gap: 'var(--space-md)' } },
-        item: withPresence(disclosurePresence, { base: { ...inked, boxShadow: 'var(--shadow-sm)' }, states: { open: {}, closed: {} } }),
+        root: {
+            base: { display: 'flex', flexDirection: 'column', gap: 'var(--space-md)' },
+            // `orientation="horizontal"` (#276): the slabs sit in a row.
+            selectors: { '&[data-orientation="horizontal"]': { flexDirection: 'row', alignItems: 'start' } },
+        },
+        item: withPresence(disclosurePresence, {
+            base: { ...inked, boxShadow: 'var(--shadow-sm)' },
+            states: { open: {}, closed: {} },
+            selectors: { '[data-scope="accordion"][data-part="root"][data-orientation="horizontal"] > &': { flex: '1 1 0', minInlineSize: '0' } },
+        }),
         trigger: disclosureTrigger,
+        indicator: disclosureIndicator,
         panel: {
             base: {
                 padding: 'var(--space-md)',
@@ -445,10 +578,11 @@ const overlayTrigger: PartStyles = {
 
 /**
  * The axes for the four slab overlay triggers (#321). Dialog, popover,
- * tooltip and menu carry their axis attributes on the TRIGGER — the
- * anatomy's carrier part — and their popups are top-layer siblings the
- * compiled `@scope` donut can never reach, so the axes style the slab
- * itself. Colour is the solid button's move: a flat role fill under the
+ * tooltip and menu carry their axis props on the TRIGGER — the anatomy's
+ * carrier part. Their popups, top-layer siblings, mirror every axis
+ * attribute the trigger renders (#514, `mirrorsAxes`), but this skin keeps
+ * the axes on the slab: a colour or a size is the opener's, and the surface
+ * stays the one black-bordered sheet whichever button opened it. Colour is the solid button's move: a flat role fill under the
  * black border, with the `-content` ink whose contrast the token pair
  * guarantees (brutalist light's `accent`/`warning` are far too pale to be
  * inks, so an ink treatment is not available here anyway). The hover shove
@@ -568,19 +702,52 @@ export const dialog: RecipeInput = {
             states: { hover: shift('1px'), disabled: {}, ...focusRing },
         },
     },
-    // Trigger-carried axes — see `overlayTriggerColors` for why the popup is
-    // out of reach and the trigger is the whole story here.
+    // Trigger-carried axes — see `overlayTriggerColors` for why they stay on
+    // the trigger although the popup mirrors them (#514).
     variants: { color: overlayTriggerColors(), size: overlayTriggerSizes },
 };
 
 const slab: CssProps = { ...inked, boxShadow: 'var(--shadow-md)', padding: 'var(--space-md)' };
 
+/**
+ * A listbox slab sized by the geometry the anchored-position strategy
+ * publishes (#278): never narrower than the field that opened it
+ * (`--anchor-width`, 12rem otherwise), never taller than the room on the
+ * side it opened to (`--available-height`) — a long list scrolls inside a
+ * 24rem slab instead of running off the page. Border-box, so both bounds
+ * measure the box the strategy positions. The slab slides rather than
+ * scales, so it needs no `--transform-origin`.
+ */
+const anchoredListbox: CssProps = {
+    boxSizing: 'border-box',
+    minWidth: 'var(--anchor-width, 12rem)',
+    maxHeight: 'min(24rem, var(--available-height, 24rem))',
+    overflowY: 'auto',
+};
+
+/**
+ * The arrow a slab points with (#279): a big, blunt wedge cut from the same
+ * inked stock — the slab's full-weight border on its two outer edges, the
+ * slab's fill between them. No shadow of its own; the slab's offset shadow
+ * is the one block of ink the system allows per object.
+ */
+const slabArrow = (scope: string, paint: CssProps = inked): PartStyles =>
+    popupArrow(scope, { size: '0.875rem', paint: { background: paint.background, border: paint.border } });
+
 export const popover: RecipeInput = {
     component: 'popover',
     parts: {
         trigger: overlayTrigger,
-        popup: withPresence(popupPresence('translate(4px, 4px)'), { base: { ...slab, maxWidth: '20rem' }, states: { open: {}, closed: {} } }),
+        popup: withPresence(popupPresence('translate(4px, 4px)'), {
+            base: { ...slab, maxWidth: '20rem' },
+            states: { open: {}, closed: {} },
+            selectors: popupArrowHost('popover'),
+        }),
         title: { base: { margin: '0 0 var(--space-sm)', ...label, fontSize: 'var(--text-sm)' } },
+        // Body copy under a mono label: plain, no tint — contrast is not a
+        // thing this system spends.
+        description: { base: { margin: '0 0 var(--space-sm)', fontSize: 'var(--text-sm)', lineHeight: 'var(--leading-normal)' } },
+        arrow: slabArrow('popover'),
         close: {
             base: { appearance: 'none', border: 'none', background: 'transparent', ...label, fontSize: 'var(--text-xs)', cursor: 'pointer' },
             states: { disabled: {}, ...focusRing },
@@ -612,6 +779,11 @@ export const tooltip: RecipeInput = {
                 fontSize: 'var(--text-xs)',
             },
             states: { open: {}, closed: {} },
+            selectors: popupArrowHost('tooltip'),
+        }),
+        arrow: slabArrow('tooltip', {
+            background: 'var(--color-neutral)',
+            border: 'var(--border) solid var(--color-base-content)',
         }),
     },
     // Trigger-carried axes — same wiring as dialog, same reason. The bubble
@@ -619,11 +791,70 @@ export const tooltip: RecipeInput = {
     variants: { color: overlayTriggerColors(), size: overlayTriggerSizes },
 };
 
+/**
+ * Hover card — a stamped link opening a slab. The trigger is running text
+ * with the breadcrumb link's double-weight underline; under the pointer and
+ * while the card is up it is stamped in the accent pair (ink by default,
+ * the colour axis rebinds the pair) — brutalism has no subtle hover. The
+ * card is the popover's slab, arrow and all.
+ */
+export const hoverCard: RecipeInput = {
+    component: 'hover-card',
+    tokens: {
+        '--hc-accent': 'var(--color-base-content)',
+        '--hc-accent-content': 'var(--color-base-100)',
+    },
+    parts: {
+        trigger: {
+            base: {
+                color: 'var(--color-base-content)',
+                textDecoration: 'underline',
+                textDecorationThickness: 'calc(var(--border) * 2)',
+                textUnderlineOffset: '0.2em',
+                cursor: 'pointer',
+            },
+            states: {
+                hover: { background: 'var(--hc-accent)', color: 'var(--hc-accent-content)' },
+                open: { background: 'var(--hc-accent)', color: 'var(--hc-accent-content)' },
+                closed: {},
+                'focus-visible': {
+                    outline: 'calc(var(--border) * 2) solid var(--color-base-content)',
+                    outlineOffset: '2px',
+                },
+            },
+        },
+        popup: withPresence(popupPresence('translate(4px, 4px)'), {
+            base: { ...slab, maxWidth: '20rem', fontSize: 'var(--text-sm)', lineHeight: 'var(--leading-normal)' },
+            states: { open: {}, closed: {} },
+            selectors: popupArrowHost('hover-card'),
+        }),
+        arrow: slabArrow('hover-card'),
+    },
+    variants: {
+        color: Object.fromEntries(ROLES.map((c) => [c, { trigger: { base: {
+            '--hc-accent': `var(--color-${c})`,
+            '--hc-accent-content': `var(--color-${c}-content)`,
+        } } }])),
+        size: {
+            xs: { trigger: { base: { fontSize: 'var(--text-xs)' } } },
+            sm: { trigger: { base: { fontSize: 'var(--text-sm)' } } },
+            md: {},
+            lg: { trigger: { base: { fontSize: 'var(--text-md)' } } },
+            xl: { trigger: { base: { fontSize: 'var(--text-lg)' } } },
+        },
+    },
+};
+
 export const menu: RecipeInput = {
     component: 'menu',
     parts: {
         trigger: overlayTrigger,
-        popup: withPresence(popupPresence('translate(4px, 4px)'), { base: { ...slab, padding: 'var(--space-xs)', minWidth: '12rem' }, states: { open: {}, closed: {} } }),
+        popup: withPresence(popupPresence('translate(4px, 4px)'), {
+            base: { ...slab, padding: 'var(--space-xs)', minWidth: '12rem' },
+            states: { open: {}, closed: {} },
+            selectors: popupArrowHost('menu'),
+        }),
+        arrow: slabArrow('menu'),
         item: {
             base: {
                 display: 'flex',
@@ -728,13 +959,57 @@ export const menu: RecipeInput = {
         'group-label': {
             base: { padding: 'var(--space-2xs) var(--space-sm)', ...label, fontSize: 'var(--text-xs)', opacity: '0.7' },
         },
+        // The shortcut, stamped in the row's own label face and faded like
+        // the group label — it inherits the highlighted row's inverted ink.
+        shortcut: {
+            base: { marginInlineStart: 'auto', paddingInlineStart: 'var(--space-md)', ...label, fontSize: 'var(--text-xs)', opacity: '0.7' },
+        },
         separator: {
             base: { height: 'var(--border)', margin: 'var(--space-2xs) 0', background: 'var(--color-base-content)' },
         },
     },
-    // Trigger-carried axes — same wiring as dialog, same reason. The popup
-    // and its items are top-layer siblings the donut cannot reach.
+    // Trigger-carried axes — same wiring as dialog, same reason: the popup
+    // and its items see them (#514), and stay the same sheet by choice.
     variants: { color: overlayTriggerColors(), size: overlayTriggerSizes },
+};
+
+// The menubar: one inked slab, the triggers stamped along it.
+export const menubar: RecipeInput = {
+    component: 'menubar',
+    parts: {
+        root: {
+            base: {
+                ...inked,
+                display: 'flex',
+                alignItems: 'center',
+                gap: 'var(--space-xs)',
+                padding: 'var(--space-xs)',
+                width: 'max-content',
+                maxWidth: '100%',
+                flexWrap: 'wrap',
+                boxShadow: 'var(--shadow-xs)',
+            },
+            // The triggers fade themselves.
+            states: { disabled: {} },
+            selectors: {
+                '&[data-orientation="vertical"]': { flexDirection: 'column', alignItems: 'stretch' },
+            },
+        },
+    },
+    variants: {
+        // The role is the slab's border and shadow — the ink never moves.
+        color: Object.fromEntries(ROLES.map((c) => [c, { root: { base: {
+            borderColor: `var(--color-${c})`,
+            boxShadow: `2px 2px 0 0 var(--color-${c})`,
+        } } }])),
+        size: {
+            xs: { root: { base: { gap: '0', padding: '0' } } },
+            sm: { root: { base: { padding: 'var(--space-2xs)' } } },
+            md: {},
+            lg: { root: { base: { gap: 'var(--space-sm)', padding: 'var(--space-sm)' } } },
+            xl: { root: { base: { gap: 'var(--space-md)', padding: 'var(--space-sm)' } } },
+        },
+    },
 };
 
 export const select: RecipeInput = {
@@ -765,14 +1040,59 @@ export const select: RecipeInput = {
             states: {
                 open: { boxShadow: 'none', transform: 'translate(2px, 2px)' },
                 closed: {},
+                // Readonly lies flat, like disabled but unfaded: a raised offset
+                // shadow reads as pressable, and a readonly control is not.
+                readonly: { boxShadow: 'none', cursor: 'default' },
                 disabled: { opacity: 'var(--disabled-opacity)', cursor: 'not-allowed' },
                 invalid: { borderColor: 'var(--color-error)' },
                 ...focusRing,
             },
         },
         value: { base: { flex: '1', textAlign: 'start' } },
-        indicator: { base: { transition: motion('transform') }, states: { open: { transform: 'rotate(180deg)' }, closed: {} } },
-        popup: withPresence(popupPresence('translate(4px, 4px)'), { base: { ...slab, padding: 'var(--space-xs)', minWidth: '12rem' }, states: { open: {}, closed: {} } }),
+        indicator: {
+            base: { transition: motion('transform') },
+            states: {
+                open: { transform: 'rotate(180deg)' },
+                closed: {},
+                // Room for the clear-trigger laid over the slab (#280) — the
+                // `clearable` flag the runtime stamps while it renders (#387).
+                clearable: { marginInlineStart: 'calc(var(--space-2xl) + var(--space-sm))' },
+            },
+        },
+        // Clears the selection (#280): a bare glyph on the slab's inline end,
+        // before the arrow — full ink, a base-200 block on hover, the
+        // primary ring on focus.
+        'clear-trigger': {
+            base: {
+                appearance: 'none',
+                position: 'absolute',
+                insetBlock: '0',
+                // Centred in the field at WCAG 2.5.8's 24px target, shrinking
+                // only with a field too short to hold it.
+                marginBlock: 'auto',
+                blockSize: 'min(1.5rem, 100%)',
+                minInlineSize: '1.5rem',
+                insetInlineEnd: 'calc(var(--space-md) + 1em + var(--space-xs))',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: '0 var(--space-xs)',
+                border: 'none',
+                borderRadius: '0',
+                background: 'transparent',
+                color: 'var(--color-base-content)',
+                ...label,
+                fontSize: 'var(--text-xs)',
+                lineHeight: 'var(--leading-none)',
+                cursor: 'pointer',
+                transition: motion('background'),
+            },
+            states: {
+                hover: { background: 'var(--color-base-200)' },
+                ...focusRing,
+            },
+        },
+        popup: withPresence(popupPresence('translate(4px, 4px)'), { base: { ...slab, padding: 'var(--space-xs)', ...anchoredListbox }, states: { open: {}, closed: {} } }),
         // The optgroup equivalent (#325) — the menu's group grammar.
         group: { base: { padding: 'var(--space-2xs) 0' } },
         'group-label': {
@@ -804,6 +1124,10 @@ export const select: RecipeInput = {
             },
         },
         'item-indicator': { base: { fontWeight: 'var(--weight-bold)' } },
+        // The menu's rule between runs of options (#280).
+        separator: {
+            base: { height: 'var(--border)', margin: 'var(--space-2xs) 0', background: 'var(--color-base-content)' },
+        },
         'hidden-input': { base: { position: 'absolute', width: '1px', height: '1px', opacity: '0', pointerEvents: 'none' } },
     },
     variants: {
@@ -857,7 +1181,7 @@ export const switchRecipe: RecipeInput = {
     parts: {
         root: {
             base: { display: 'inline-flex', alignItems: 'center', gap: 'var(--space-sm)', cursor: 'pointer' },
-            states: { checked: {}, unchecked: {}, disabled: { opacity: 'var(--disabled-opacity)', cursor: 'not-allowed' } },
+            states: { checked: {}, unchecked: {}, readonly: { cursor: 'default' }, disabled: { opacity: 'var(--disabled-opacity)', cursor: 'not-allowed' } },
         },
         control: {
             base: {
@@ -876,6 +1200,9 @@ export const switchRecipe: RecipeInput = {
                 // the inked track and the accent one alike, because neither
                 // paints the border.
                 invalid: { borderColor: 'var(--color-error)' },
+                // Readonly lies flat, like disabled but unfaded: a raised offset
+                // shadow reads as pressable, and a readonly control is not.
+                readonly: { boxShadow: 'none' },
                 ...focusRing,
             },
         },
@@ -1057,7 +1384,7 @@ export const checkbox: RecipeInput = {
     parts: {
         root: {
             base: { display: 'inline-flex', alignItems: 'center', gap: 'var(--space-sm)', cursor: 'pointer' },
-            states: { checked: {}, unchecked: {}, indeterminate: {}, disabled: { opacity: 'var(--disabled-opacity)', cursor: 'not-allowed' } },
+            states: { checked: {}, unchecked: {}, indeterminate: {}, readonly: { cursor: 'default' }, disabled: { opacity: 'var(--disabled-opacity)', cursor: 'not-allowed' } },
         },
         control: {
             base: tickBox('var(--checkbox-size)'),
@@ -1073,6 +1400,9 @@ export const checkbox: RecipeInput = {
                 // and it survives the checked fill and the indeterminate one
                 // because the frame is not what either of them paints.
                 invalid: { borderColor: 'var(--color-error)' },
+                // Readonly lies flat, like disabled but unfaded: a raised offset
+                // shadow reads as pressable, and a readonly control is not.
+                readonly: { boxShadow: 'none' },
                 ...focusRing,
             },
         },
@@ -1171,22 +1501,29 @@ export const radioGroup: RecipeInput = {
     parts: {
         root: {
             base: { display: 'flex', flexDirection: 'column', gap: 'var(--space-sm)' },
+            // `invalid` paints on each `item-control`, which carries the flag
+            // itself (#267) — the root only groups the items.
             states: { invalid: {}, required: {} },
-            selectors: {
-                // `invalid` is a fact about the GROUP — `item-control` carries
-                // no flag of its own — so the frame is turned from the root.
-                '&[data-invalid] [data-part="item-control"]': { borderColor: 'var(--color-error)' },
-            },
         },
         label: { base: { ...label, fontSize: 'var(--text-sm)' } },
         item: {
             base: { display: 'inline-flex', alignItems: 'center', gap: 'var(--space-sm)', cursor: 'pointer' },
-            states: { disabled: { opacity: 'var(--disabled-opacity)', cursor: 'not-allowed' } },
+            states: { readonly: { cursor: 'default' }, disabled: { opacity: 'var(--disabled-opacity)', cursor: 'not-allowed' } },
         },
         // Square, like everything else. A brutalist radio is not a circle.
         'item-control': {
             base: tickBox('var(--radio-size)'),
-            states: { checked: { background: 'var(--radio-accent)' }, unchecked: {}, ...focusRing },
+            states: {
+                checked: { background: 'var(--radio-accent)' },
+                unchecked: {},
+                // The system's error idiom: the frame turns error, over the
+                // checked fill as over the empty box.
+                invalid: { borderColor: 'var(--color-error)' },
+                // Readonly lies flat, like disabled but unfaded: a raised offset
+                // shadow reads as pressable, and a readonly control is not.
+                readonly: { boxShadow: 'none' },
+                ...focusRing,
+            },
         },
         'item-indicator': {
             base: {
@@ -1217,6 +1554,52 @@ export const radioGroup: RecipeInput = {
         },
     },
     skipStates: { item: ['focus-visible', 'checked', 'unchecked'], 'item-label': ['checked', 'unchecked'] },
+};
+
+/**
+ * CheckboxGroup (#282) — a stack of tick boxes under a shouted legend. The
+ * boxes keep the checkbox recipe; colour STAMPS the legend as a flat role
+ * chip, Field's move (light's pale roles cannot be written with on paper).
+ */
+export const checkboxGroup: RecipeInput = {
+    component: 'checkbox-group',
+    parts: {
+        root: {
+            base: { display: 'flex', flexDirection: 'column', gap: 'var(--space-sm)' },
+            // `invalid` and `readonly` paint on each box — the root only
+            // lays the boxes out.
+            states: { invalid: {}, required: {}, readonly: {} },
+            selectors: {
+                '&[data-orientation="horizontal"]': { flexDirection: 'row', flexWrap: 'wrap', columnGap: 'var(--space-lg)' },
+            },
+        },
+        label: {
+            base: { ...label, fontSize: 'var(--text-sm)' },
+            states: { disabled: { opacity: 'var(--disabled-opacity)' } },
+            selectors: { '&[data-required]::after': { content: '" *"', color: 'var(--color-error)' } },
+        },
+    },
+    variants: {
+        color: Object.fromEntries(ROLES.map((c) => [c, { label: {
+            base: {
+                alignSelf: 'flex-start',
+                padding: '0 var(--space-xs)',
+                background: `var(--color-${c})`,
+                color: `var(--color-${c}-content)`,
+            },
+            selectors: { '&[data-required]::after': { color: 'inherit' } },
+        } }])),
+        size: {
+            // `text-xs` is this vocabulary's floor — the small steps tighten
+            // the stack instead of shrinking type it does not have.
+            xs: { root: { base: { gap: 'var(--space-2xs)' } }, label: { base: { fontSize: 'var(--text-xs)' } } },
+            sm: { root: { base: { gap: 'var(--space-xs)' } }, label: { base: { fontSize: 'var(--text-xs)' } } },
+            md: {},
+            lg: { label: { base: { fontSize: 'var(--text-md)' } } },
+            xl: { root: { base: { gap: 'var(--space-md)' } }, label: { base: { fontSize: 'var(--text-lg)' } } },
+        },
+    },
+    skipStates: { label: ['invalid'] },
 };
 
 // ── Field, slider, progress ───────────────────────────────────────────────
@@ -1275,6 +1658,61 @@ export const field: RecipeInput = {
     skipStates: { label: ['invalid', 'required'], error: ['invalid'] },
 };
 
+/**
+ * Fieldset (#285) — the one skin that keeps the frame, because an inked box
+ * IS brutalism's grouping: the UA's grooved border becomes the skin's
+ * border ink, and the legend is stamped onto it as a content-on-paper chip
+ * (the inverse pair is guaranteed legible; a role ink on paper is not).
+ * Colour re-stamps the chip in the role; invalid stamps it — and inks the
+ * frame — in error, whatever the colour. `min-inline-size: 0` undoes the
+ * UA's `min-content`.
+ */
+export const fieldset: RecipeInput = {
+    component: 'fieldset',
+    parts: {
+        root: {
+            base: {
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 'var(--space-sm)',
+                minInlineSize: '0',
+                margin: '0',
+                padding: 'var(--space-md)',
+                border: 'var(--border) solid var(--color-base-content)',
+                borderRadius: '0',
+            },
+            states: { invalid: { borderColor: 'var(--color-error)' } },
+        },
+        legend: {
+            base: {
+                ...label,
+                fontSize: 'var(--text-xs)',
+                padding: '0 var(--space-xs)',
+                background: 'var(--color-base-content)',
+                color: 'var(--color-base-100)',
+            },
+            states: {
+                disabled: { opacity: 'var(--disabled-opacity)' },
+                invalid: { background: 'var(--color-error)', color: 'var(--color-error-content)' },
+            },
+        },
+    },
+    variants: {
+        color: Object.fromEntries(ROLES.map((c) => [c, { legend: { base: {
+            background: `var(--color-${c})`,
+            color: `var(--color-${c}-content)`,
+        } } }])),
+        size: {
+            xs: { root: { base: { padding: 'var(--space-sm)', gap: 'var(--space-xs)' } } },
+            sm: { root: { base: { padding: 'var(--space-sm)', gap: 'var(--space-xs)' } } },
+            // `md` is the un-attributed render.
+            md: {},
+            lg: { legend: { base: { fontSize: 'var(--text-sm)' } } },
+            xl: { root: { base: { padding: 'var(--space-lg)' } }, legend: { base: { fontSize: 'var(--text-md)' } } },
+        },
+    },
+};
+
 export const slider: RecipeInput = {
     component: 'slider',
     // The accent default lives in `tokens:` so the un-attributed render IS the
@@ -1287,6 +1725,8 @@ export const slider: RecipeInput = {
     // pseudo-element below adds the same two borders back.
     tokens: {
         '--slider-accent': 'var(--color-primary)',
+        // The tick ink on the filled span (#490).
+        '--slider-on-accent': 'var(--color-primary-content)',
         '--slider-track-size': 'calc(var(--size-field) * 5)',
         // The handle is the channel's inked box plus one space step, which
         // the centring splits into half a step of overhang on each edge —
@@ -1359,6 +1799,13 @@ export const slider: RecipeInput = {
                 // Both shadows go, not just the handle's: a raised offset
                 // shadow reads as pressable here, so a disabled slider lies
                 // flat on the page — the same collapse button makes.
+                // Readonly lies flat, like disabled but unfaded: a raised offset
+                // shadow reads as pressable, and a readonly control is not.
+                readonly: {
+                    cursor: 'default',
+                    '--slider-track-shadow': 'none',
+                    '--slider-thumb-shadow': 'none',
+                },
                 disabled: {
                     cursor: 'not-allowed',
                     '--slider-track-shadow': 'none',
@@ -1438,7 +1885,8 @@ export const slider: RecipeInput = {
             },
             states: {
                 // The whole instrument lies flat when disabled — same as the
-                // native control's collapse.
+                // native control's collapse — and when readonly, unfaded.
+                readonly: { cursor: 'default', boxShadow: 'none' },
                 disabled: { cursor: 'not-allowed', boxShadow: 'none' },
             },
         },
@@ -1461,25 +1909,59 @@ export const slider: RecipeInput = {
                 boxShadow: 'var(--shadow-xs)',
                 cursor: 'pointer',
                 outline: 'none',
+                // Over the ticks, which sit over the filled span.
+                zIndex: '1',
                 touchAction: 'none',
             },
             states: {
                 // The stamp — the handle drops its shadow and shoves itself
                 // into where the shadow was, exactly as button does.
                 pressed: { boxShadow: 'none' },
+                readonly: { cursor: 'default', boxShadow: 'none' },
                 disabled: { cursor: 'not-allowed', boxShadow: 'none' },
                 ...focusRing,
             },
         },
+        // The thumb's value (#490) as the tooltip's neutral slab, stamped
+        // over the handle while it is dragged or keyboard-focused — cut in,
+        // never faded: brutalism has no half-visible states. Where it sits
+        // is web geometry (targets.web below).
+        'thumb-value': {
+            base: {
+                position: 'absolute',
+                background: 'var(--color-neutral)',
+                color: 'var(--color-neutral-content)',
+                border: 'var(--border) solid var(--color-base-content)',
+                padding: 'var(--space-2xs) var(--space-sm)',
+                ...label,
+                fontSize: 'var(--text-xs)',
+                lineHeight: '1',
+                whiteSpace: 'nowrap',
+                pointerEvents: 'none',
+                visibility: 'hidden',
+            },
+            states: {
+                pressed: { visibility: 'visible' },
+                'focus-visible': { visibility: 'visible' },
+            },
+        },
+        // A tick through the channel; on the filled span it takes the
+        // accent's own ink, above the span that would otherwise cover it
+        // (#490).
         mark: {
             base: {
+                zIndex: '1',
                 paddingBlockStart: 'calc(var(--slider-track-size) + var(--border) * 2 + var(--space-2xs))',
                 ...label,
                 fontSize: 'var(--text-xs)',
                 lineHeight: '1',
                 whiteSpace: 'nowrap',
             },
-            states: { disabled: {} },
+            states: {
+                active: { '--slider-stop-ink': 'var(--slider-on-accent)' },
+                inactive: { '--slider-stop-ink': 'var(--color-base-content)' },
+                disabled: {},
+            },
             selectors: {
                 '&::before': {
                     content: '""',
@@ -1488,7 +1970,7 @@ export const slider: RecipeInput = {
                     insetInlineStart: '-1px',
                     width: '2px',
                     height: 'calc(var(--slider-track-size) + var(--border) * 2)',
-                    background: 'var(--color-base-content)',
+                    background: 'var(--slider-stop-ink)',
                 },
             },
         },
@@ -1497,6 +1979,7 @@ export const slider: RecipeInput = {
     variants: {
         color: Object.fromEntries(ROLES.map((c) => [c, { root: { base: {
             '--slider-accent': `var(--color-${c})`,
+            '--slider-on-accent': `var(--color-${c}-content)`,
         } } }])),
         // Now that the widget is rebuilt, the ramp sizes what a slider is made
         // of rather than its box: it moves the channel — progress's own steps,
@@ -1579,6 +2062,16 @@ export const slider: RecipeInput = {
                             marginInlineStart: 'calc(var(--slider-thumb-size) / -2)',
                             marginBlockEnd: 'calc(var(--slider-thumb-size) / -2)',
                         },
+                    },
+                },
+                // The value bubble (#490): over the thumb, centred on it — `left:
+                // 50%` with its `-50%` pull-back is symmetric centring, not a side —
+                // and, upright, beside it on the inline-start side, away from the
+                // mark labels. Web-only: lynx renders no value bubble yet.
+                'thumb-value': {
+                    selectors: {
+                        '&[data-orientation="horizontal"]': { bottom: 'calc(100% + var(--space-xs))', left: '50%', translate: '-50% 0' },
+                        '&[data-orientation="vertical"]': { bottom: '50%', insetInlineEnd: 'calc(100% + var(--space-xs))', translate: '0 50%' },
                     },
                 },
                 // The label sits beside the channel, centred on its tick.
@@ -1749,6 +2242,103 @@ export const avatar: RecipeInput = {
 };
 
 /**
+ * Avatar group (#297) — slabs dealt onto the table: the faces overlap by a
+ * quarter and the ink border every avatar already wears is the only cut
+ * between them, no ring. The "+N" chip is one more slab, inked and
+ * shadowed, the count in the brief's mono label. The group's `size`
+ * borrows the avatar's own size step (`composes`), so a group sizes its
+ * faces without a prop on each, and an avatar's own `size` still wins.
+ * Colour fills the chip flat in the role, the avatar's own treatment.
+ */
+const avatarGroupSteps: Record<string, [string, string]> = {
+    xs: ['calc(var(--size-selector) * 6)', 'var(--text-xs)'],
+    sm: ['calc(var(--size-selector) * 8)', 'var(--text-xs)'],
+    lg: ['calc(var(--size-selector) * 12)', 'var(--text-md)'],
+    xl: ['calc(var(--size-selector) * 16)', 'var(--text-lg)'],
+};
+
+export const avatarGroup: RecipeInput = {
+    component: 'avatar-group',
+    tokens: {
+        '--avatar-group-size': 'calc(var(--size-selector) * 10)',
+        '--avatar-group-text': 'var(--text-sm)',
+        '--avatar-group-accent': 'var(--color-base-100)',
+        '--avatar-group-on-accent': 'var(--color-base-content)',
+    },
+    parts: {
+        root: {
+            base: {
+                display: 'inline-flex',
+                alignItems: 'center',
+                verticalAlign: 'middle',
+                isolation: 'isolate',
+            },
+        },
+        overflow: {
+            base: {
+                // Positioned like the avatars, or it would paint under the
+                // face it overlaps.
+                position: 'relative',
+                ...inked,
+                ...label,
+                display: 'inline-grid',
+                placeItems: 'center',
+                // Content-box, like the avatar it sits beside: the ink border
+                // goes OUTSIDE the size, so chip and face stand equally tall.
+                boxSizing: 'content-box',
+                minWidth: 'var(--avatar-group-size)',
+                height: 'var(--avatar-group-size)',
+                marginInlineStart: 'calc(var(--avatar-group-size) * -0.25)',
+                boxShadow: 'var(--shadow-sm)',
+                background: 'var(--avatar-group-accent)',
+                color: 'var(--avatar-group-on-accent)',
+                fontSize: 'var(--avatar-group-text)',
+                whiteSpace: 'nowrap',
+                userSelect: 'none',
+            },
+        },
+    },
+    composes: {
+        avatar: {
+            parts: {
+                root: {
+                    selectors: {
+                        '&:not(:first-child)': { marginInlineStart: 'calc(var(--avatar-group-size) * -0.25)' },
+                    },
+                },
+            },
+        },
+    },
+    compoundVariants: Object.keys(avatarGroupSteps).map((size) => ({
+        match: { size },
+        parts: {},
+        composes: { avatar: { axes: { size } } },
+    })),
+    variants: {
+        color: Object.fromEntries(ROLES.map((c) => [c, { root: { base: {
+            '--avatar-group-accent': `var(--color-${c})`,
+            '--avatar-group-on-accent': `var(--color-${c}-content)`,
+        } } }])),
+        size: {
+            ...Object.fromEntries(Object.entries(avatarGroupSteps).map(([size, [box, text]]) => [size, { root: { base: {
+                '--avatar-group-size': box, '--avatar-group-text': text,
+            } } }])),
+            // `md` is the un-attributed render — the defaults in `tokens:`.
+            md: {},
+        },
+    },
+};
+
+/**
+ * A toast whose indicator is rendered (#292): the grid grows a leading column
+ * for the mark, and the text, action and close step one column along.
+ */
+const TOAST_MARKED = '[data-scope="toast"][data-part="root"]:has(> [data-scope="toast"][data-part="indicator"]) > &';
+/** The indicator's marks, cut from its fill — not mirrored in RTL (a tick is not a direction). */
+const TOAST_CHECK = 'polygon(15.1% 41.3%, 1% 55%, 37.6% 92.8%, 99% 19.8%, 83.9% 7.2%, 36.6% 63.5%)';
+const TOAST_CROSS = 'polygon(20% 8%, 50% 38%, 80% 8%, 92% 20%, 62% 50%, 92% 80%, 80% 92%, 50% 62%, 20% 92%, 8% 80%, 38% 50%, 8% 20%)';
+
+/**
  * Toast presence is runtime-managed — plain two-state transitions, no
  * `@starting-style`/`allow-discrete`. Brutalism doesn't glide anyway: the
  * card snaps in with the steps easing and drops into its shadow on exit.
@@ -1758,6 +2348,7 @@ export const toast: RecipeInput = {
     tokens: {
         '--toast-accent': 'var(--color-primary)',
         '--toast-from': '8px',
+        '--toast-mark': '1rem',
     },
     parts: {
         viewport: {
@@ -1803,23 +2394,61 @@ export const toast: RecipeInput = {
                 boxShadow: 'var(--shadow-md)',
                 fontSize: 'var(--text-sm)',
                 opacity: '0',
-                transform: 'translateY(var(--toast-from))',
+                transform: `${SWIPE} translateY(var(--toast-from))`,
+                // The swipe is the runtime's: no pan or pinch starts on a toast.
+                touchAction: 'none',
                 transition: 'opacity var(--duration-fast) var(--ease-standard), '
                     + 'transform var(--duration-fast) var(--ease-standard)',
             },
             selectors: {
+                // Mid-swipe the toast tracks the pointer, not a transition.
+                '&[data-swiping]': { transition: 'none', userSelect: 'none' },
                 '&[data-placement^="top"]': { '--toast-from': '-8px' },
+                '&:has(> [data-scope="toast"][data-part="indicator"])': { gridTemplateColumns: 'auto 1fr auto auto' },
             },
             states: {
-                open: { opacity: '1', transform: 'none' },
+                open: { opacity: '1', transform: SWIPE },
                 closed: {},
             },
             at: {
-                'reduced-motion': { base: { transition: 'none' }, states: { open: { transform: 'none' } } },
+                'reduced-motion': { base: { transition: 'none' }, states: { open: { transform: SWIPE } } },
+            },
+        },
+        // The promise status as a stamped block: the spinner's square frame
+        // ticking round in steps while loading, then a tick or a cross.
+        indicator: {
+            base: {
+                gridColumn: '1',
+                gridRow: '1 / span 2',
+                inlineSize: 'var(--toast-mark)',
+                blockSize: 'var(--toast-mark)',
+                boxSizing: 'border-box',
+            },
+            states: {
+                loading: {
+                    borderRadius: '0',
+                    // One rule's weight, not the spinner's two: at 1rem a
+                    // doubled 3px frame leaves no hole to read as a frame.
+                    border: 'var(--border) solid var(--color-base-content)',
+                    borderBlockStartColor: 'var(--toast-accent)',
+                    animation: 'zero-brutalist-toast-spin 0.8s steps(8, end) infinite',
+                },
+                complete: { background: 'var(--color-success)', clipPath: TOAST_CHECK },
+                error: { background: 'var(--color-error)', clipPath: TOAST_CROSS },
+            },
+            at: {
+                'reduced-motion': { states: { loading: { animation: 'none' } } },
+                'forced-colors': {
+                    states: {
+                        complete: { background: 'CanvasText', forcedColorAdjust: 'none' },
+                        error: { background: 'CanvasText', forcedColorAdjust: 'none' },
+                    },
+                },
             },
         },
         title: {
             base: { gridColumn: '1', ...label, fontSize: 'var(--text-sm)' },
+            selectors: { [TOAST_MARKED]: { gridColumn: '2' } },
         },
         description: {
             base: {
@@ -1828,6 +2457,7 @@ export const toast: RecipeInput = {
                 fontSize: 'var(--text-xs)',
                 color: 'color-mix(in oklab, var(--color-base-content) 75%, transparent)',
             },
+            selectors: { [TOAST_MARKED]: { gridColumn: '2' } },
         },
         action: {
             base: {
@@ -1848,6 +2478,7 @@ export const toast: RecipeInput = {
             },
             selectors: {
                 '&[data-pressed]:not([data-disabled])': { boxShadow: 'none', transform: 'translate(3px, 3px)' },
+                [TOAST_MARKED]: { gridColumn: '3' },
             },
         },
         close: {
@@ -1866,6 +2497,7 @@ export const toast: RecipeInput = {
                 disabled: { opacity: 'var(--disabled-opacity)' },
                 ...focusRing,
             },
+            selectors: { [TOAST_MARKED]: { gridColumn: '4' } },
         },
     },
     variants: {
@@ -1896,6 +2528,11 @@ export const toast: RecipeInput = {
             },
         },
     },
+    keyframes: { 'zero-brutalist-toast-spin': 'to { transform: rotate(360deg); }' },
+    // The viewport's `open` (the stack expanded) is a fact this skin has no
+    // use for: its toasts are always a plain column, so both states look the
+    // same by design (#292).
+    skipStates: { viewport: ['open', 'closed'] },
 };
 
 export const combobox: RecipeInput = {
@@ -1966,7 +2603,8 @@ export const combobox: RecipeInput = {
                 ...label,
                 fontSize: 'var(--text-xs)',
             },
-            states: { disabled: {} },
+            // Arrowed onto from the input (#411).
+            states: { disabled: {}, ...focusRing },
         },
         'tag-label': { base: { whiteSpace: 'nowrap' } },
         'tag-remove': {
@@ -2008,7 +2646,23 @@ export const combobox: RecipeInput = {
                 disabled: { cursor: 'not-allowed' },
             },
         },
-        popup: withPresence(popupPresence('translate(4px, 4px)'), { base: { ...slab, padding: 'var(--space-xs)', minWidth: '12rem' }, states: { open: {}, closed: {} } }),
+        // Clears the value and the text (#280): the arrow's bare glyph, one
+        // step before it — a base-200 block on hover.
+        'clear-trigger': {
+            base: {
+                appearance: 'none',
+                border: 'none',
+                background: 'transparent',
+                color: 'inherit',
+                font: 'inherit',
+                padding: '0 var(--space-xs)',
+                lineHeight: 'var(--leading-none)',
+                cursor: 'pointer',
+                transition: motion('background'),
+            },
+            states: { hover: { background: 'var(--color-base-200)' } },
+        },
+        popup: withPresence(popupPresence('translate(4px, 4px)'), { base: { ...slab, padding: 'var(--space-xs)', ...anchoredListbox }, states: { open: {}, closed: {} } }),
         // The optgroup equivalent (#325) — the menu's group grammar.
         group: { base: { padding: 'var(--space-2xs) 0' } },
         'group-label': {
@@ -2047,6 +2701,20 @@ export const combobox: RecipeInput = {
                 textAlign: 'center',
                 opacity: '0.7',
             },
+        },
+        // The list still arriving (#280): the empty row's stencil.
+        loading: {
+            base: {
+                padding: 'var(--space-md)',
+                ...label,
+                fontSize: 'var(--text-xs)',
+                textAlign: 'center',
+                opacity: '0.7',
+            },
+        },
+        // The menu's rule between runs of options (#280).
+        separator: {
+            base: { height: 'var(--border)', margin: 'var(--space-2xs) 0', background: 'var(--color-base-content)' },
         },
     },
     variants: {
@@ -2233,6 +2901,24 @@ export const toggleGroup: RecipeInput = {
                 '&[data-pressed]:not([data-disabled])': { transform: 'translate(1px, 1px)' },
             },
         },
+        // The item's optional check (#437): the toast's carved tick at
+        // label scale in the item's ink — inverted with the on fill —
+        // present only while on.
+        'item-indicator': {
+            base: {
+                display: 'none',
+                flexShrink: '0',
+                width: '0.9em',
+                height: '0.9em',
+                background: 'currentColor',
+                clipPath: TOAST_CHECK,
+            },
+            states: { on: { display: 'inline-block' }, off: {} },
+            at: {
+                'forced-colors': { base: { forcedColorAdjust: 'none' } },
+                print: { base: { printColorAdjust: 'exact' } },
+            },
+        },
     },
     variants: {
         // The group is a frame around its items, so the ramp lands on the
@@ -2260,6 +2946,234 @@ export const toggleGroup: RecipeInput = {
         ])),
     },
     defaultVariants: { color: 'primary' },
+};
+
+// ── Chip ──────────────────────────────────────────────────────────────────
+/**
+ * Chip (#544) — combobox's stamped tag, made free-standing: an inked box,
+ * mono caps, no radius, sitting on a hard `xs` shadow. A selectable chip
+ * that is on takes toggle's grammar — inverted fill, shadow gone, stamped
+ * down into where the shadow was. `root` is the box and `action` fills it,
+ * so the hover block and the press stamp land on the action alone; a
+ * trailing `remove` is its own cell behind a hard interior rule, with a
+ * wash of its own.
+ *
+ * The accent reads the group's first: a `color` on `chip-group` publishes
+ * `--chip-group-*`, which every chip inside falls back to — a group
+ * recolours its chips without either scope reaching into the other, and a
+ * chip's own `color` still wins.
+ */
+export const chip: RecipeInput = {
+    component: 'chip',
+    hooks: {
+        properties: {
+            '--chip-accent': 'The fill of an on chip.',
+            '--chip-on-accent': 'The ink on --chip-accent.',
+        },
+    },
+    tokens: {
+        '--chip-accent': 'var(--chip-group-accent, var(--color-primary))',
+        '--chip-on-accent': 'var(--chip-group-on-accent, var(--color-primary-content))',
+    },
+    parts: {
+        root: {
+            base: {
+                display: 'inline-flex',
+                alignItems: 'stretch',
+                verticalAlign: 'middle',
+                maxWidth: '100%',
+                ...inked,
+                ...label,
+                fontSize: 'var(--text-xs)',
+                lineHeight: 'var(--leading-none)',
+                boxShadow: 'var(--shadow-xs)',
+                transition: motion('box-shadow, transform, background, color'),
+            },
+            states: {
+                // On = stamped down: inverted fill, shadow gone, sitting
+                // where the shadow was (toggle's rule).
+                on: {
+                    background: 'var(--chip-accent)',
+                    color: 'var(--chip-on-accent)',
+                    boxShadow: 'none',
+                    transform: 'translate(2px, 2px)',
+                },
+                off: {},
+                selected: {},
+                disabled: { opacity: 'var(--disabled-opacity)', boxShadow: 'none' },
+            },
+            // Forced colours revalue every author fill, so a selected chip
+            // would read exactly like an unselected one: the system's
+            // selection pair says it instead (Material's rule).
+            at: {
+                'forced-colors': {
+                    states: { on: { background: 'Highlight', color: 'HighlightText', borderColor: 'Highlight' } },
+                },
+            },
+        },
+        action: {
+            base: {
+                appearance: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 'var(--space-xs)',
+                minWidth: '0',
+                margin: '0',
+                padding: 'var(--space-xs) var(--space-sm)',
+                background: 'transparent',
+                color: 'inherit',
+                border: 'none',
+                borderRadius: 'inherit',
+                font: 'inherit',
+                letterSpacing: 'inherit',
+                textTransform: 'inherit',
+                textDecoration: 'none',
+                cursor: 'pointer',
+                transition: motion('background, transform'),
+            },
+            states: {
+                hover: { background: 'var(--color-base-200)' },
+                on: {},
+                off: {},
+                disabled: { cursor: 'not-allowed' },
+                ...focusRing,
+            },
+            selectors: {
+                // The on fill lives on the root; hover must not paint the
+                // base-200 block over it.
+                '&[data-state="on"]:hover': { background: 'transparent' },
+                '&[data-disabled]:hover': { background: 'transparent' },
+                // A shallow stamp: the chip is already a small plate.
+                '&[data-pressed]:not([data-disabled])': { transform: 'translate(1px, 1px)' },
+            },
+        },
+        icon: {
+            base: {
+                display: 'inline-flex',
+                flexShrink: '0',
+                fontSize: '1.1em',
+                lineHeight: 'var(--leading-none)',
+            },
+        },
+        label: {
+            base: {
+                overflow: 'hidden',
+                whiteSpace: 'nowrap',
+                textOverflow: 'ellipsis',
+            },
+        },
+        // combobox's tag-remove, as a cell of its own: a hard interior rule
+        // in the chip's current ink, then the bare glyph.
+        remove: {
+            base: {
+                appearance: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: '0',
+                margin: '0',
+                padding: '0 var(--space-xs)',
+                border: 'none',
+                borderInlineStart: 'var(--border) solid currentColor',
+                background: 'transparent',
+                color: 'inherit',
+                font: 'inherit',
+                lineHeight: 'var(--leading-none)',
+                cursor: 'pointer',
+                transition: motion('background, transform'),
+            },
+            states: {
+                hover: { background: 'var(--color-base-200)' },
+                disabled: { cursor: 'not-allowed' },
+                ...focusRing,
+            },
+            selectors: {
+                // On an on chip the base-200 block would sit under the
+                // on-accent ink; wash the accent instead.
+                '[data-scope="chip"][data-part="root"][data-state="on"] > &:hover': {
+                    background: 'color-mix(in oklab, var(--chip-on-accent) 15%, var(--chip-accent))',
+                },
+                '&[data-disabled]:hover': { background: 'transparent' },
+                '&[data-pressed]:not([data-disabled])': { transform: 'translate(1px, 1px)' },
+            },
+        },
+    },
+    variants: {
+        color: Object.fromEntries(ROLES.map((c) => [
+            c,
+            {
+                root: {
+                    base: {
+                        '--chip-accent': `var(--color-${c})`,
+                        '--chip-on-accent': `var(--color-${c}-content)`,
+                    },
+                },
+            },
+        ])),
+        size: {
+            xs: { action: { base: { padding: 'var(--space-2xs) var(--space-xs)' } } },
+            sm: { action: { base: { padding: 'var(--space-2xs) var(--space-sm)' } } },
+            // The base IS the middle step (toggle-group's rule).
+            md: {},
+            lg: { root: { base: { fontSize: 'var(--text-sm)' } }, action: { base: { padding: 'var(--space-sm) var(--space-md)' } } },
+            xl: { root: { base: { fontSize: 'var(--text-md)' } }, action: { base: { padding: 'var(--space-md) var(--space-lg)' } } },
+        },
+    },
+};
+
+// ── Chip group ────────────────────────────────────────────────────────────
+/**
+ * ChipGroup (#544) — a wrapping row of chips. The chips keep the chip
+ * recipe; the group owns the flow and publishes its `color` as
+ * `--chip-group-*` for the chips inside to read (see `chip`).
+ */
+export const chipGroup: RecipeInput = {
+    component: 'chip-group',
+    hooks: {
+        properties: {
+            '--chip-group-accent': 'The on fill the chips inside fall back to.',
+            '--chip-group-on-accent': 'The ink on --chip-group-accent.',
+        },
+    },
+    tokens: {
+        '--chip-group-accent': 'var(--color-primary)',
+        '--chip-group-on-accent': 'var(--color-primary-content)',
+    },
+    parts: {
+        root: {
+            base: {
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: 'var(--space-sm)',
+            },
+            // Each chip carries the flag itself; the root only lays them out.
+            states: { disabled: {}, invalid: {}, required: {} },
+            selectors: {
+                '&[data-orientation="vertical"]': { flexDirection: 'column', alignItems: 'flex-start' },
+            },
+        },
+    },
+    variants: {
+        color: Object.fromEntries(ROLES.map((c) => [
+            c,
+            {
+                root: {
+                    base: {
+                        '--chip-group-accent': `var(--color-${c})`,
+                        '--chip-group-on-accent': `var(--color-${c}-content)`,
+                    },
+                },
+            },
+        ])),
+        size: {
+            xs: { root: { base: { gap: 'var(--space-xs)' } } },
+            sm: { root: { base: { gap: 'var(--space-xs)' } } },
+            md: {},
+            lg: { root: { base: { gap: 'var(--space-md)' } } },
+            xl: { root: { base: { gap: 'var(--space-lg)' } } },
+        },
+    },
 };
 
 // ── Number input ──────────────────────────────────────────────────────────
@@ -2599,12 +3513,28 @@ const treeRow: PartStyles = {
     },
 };
 
+/**
+ * `glyphFallback`'s move for the node check box, whose tick is its `::after`:
+ * the carve drops and the same pseudo carries the glyph, in the medium's own
+ * ink (#233).
+ */
+const nodeTickFallback = (ink: string): PartStyles => ({
+    selectors: {
+        '&::after': { clipPath: 'none', background: 'none', rotate: '0deg', translate: '0', inset: '0', display: 'grid', placeItems: 'center', color: ink, fontWeight: 'var(--weight-bold)', fontSize: '0.9em', lineHeight: 'var(--leading-none)' },
+        '&[data-state="checked"]::after': { content: '"✓"', clipPath: 'none', rotate: '0deg' },
+        '&[data-state="indeterminate"]::after': { content: '"−"', clipPath: 'none', rotate: '0deg', translate: '0' },
+    },
+});
+
 export const treeView: RecipeInput = {
     component: 'tree-view',
     tokens: {
         '--tree-accent': 'var(--color-base-content)',
         '--tree-text': 'var(--text-xs)',
         '--tree-on-accent': 'var(--color-base-100)',
+        // The node check box: the checkbox's accent slab and its ink.
+        '--tree-check': 'var(--color-primary)',
+        '--tree-on-check': 'var(--color-primary-content)',
     },
     parts: {
         root: {
@@ -2635,7 +3565,9 @@ export const treeView: RecipeInput = {
         // else — the durations collapse under reduced motion.
         'branch-indicator': {
             base: { display: 'inline-block', transition: motion('transform') },
-            states: { open: { transform: 'rotate(90deg)' }, closed: {} },
+            // Loading: the arrow is left stuck at 45° — blunt, static (no
+            // loop), same ink.
+            states: { open: { transform: 'rotate(90deg)' }, closed: {}, loading: { transform: 'rotate(45deg)' } },
             // The glyph is element text the runtime renders (`TreeView.tsx`), not
             // `content:`, so the `:dir(rtl)` swap the submenu chevron uses is not
             // available here — a mirror is its equivalent. `scale` composes
@@ -2643,6 +3575,49 @@ export const treeView: RecipeInput = {
             // closed glyph flips to point at the reading end while the open one,
             // already rotated to point down, is unaffected by a horizontal flip.
             selectors: { [`&${rtl}`]: { scale: '-1 1' } },
+        },
+        // The checkbox's inked box at row scale — full frame, paper fill, the
+        // accent slab on check — with the same carved tick on its `::after`
+        // (the part is one span), drawn in the same three hard frames. The
+        // frame is the whole unchecked mark, and it is page ink, so it
+        // survives a stamped (selected) row by its own paper fill. Unlike
+        // checkbox's, indeterminate follows the tree's accent: a branch's
+        // "some" is the same fact as its "all", only partial.
+        'node-checkbox': {
+            base: {
+                ...tickBox('1.25em'),
+                display: 'inline-block',
+                position: 'relative',
+                flexShrink: '0',
+                boxSizing: 'border-box',
+                cursor: 'pointer',
+            },
+            states: {
+                checked: { background: 'var(--tree-check)' },
+                indeterminate: { background: 'var(--tree-check)' },
+                unchecked: {},
+                disabled: { cursor: 'not-allowed' },
+            },
+            selectors: {
+                '&::after': {
+                    content: '""',
+                    position: 'absolute',
+                    inset: '20%',
+                    background: 'var(--tree-on-check)',
+                    clipPath: TICK_COLLAPSED,
+                    rotate: '45deg',
+                    opacity: '0',
+                    transition: 'clip-path var(--duration-slow) var(--ease-emphasized), '
+                        + motion('opacity, rotate, translate'),
+                },
+                '&[data-state="checked"]::after': { clipPath: TICK, opacity: '1' },
+                '&[data-state="indeterminate"]::after': { clipPath: BAR, rotate: '0deg', translate: '0 -35%', opacity: '1' },
+            },
+            at: {
+                'reduced-motion': { base: { transition: 'none' }, selectors: { '&::after': { transition: 'none' } } },
+                'forced-colors': nodeTickFallback('CanvasText'),
+                print: nodeTickFallback('var(--print-ink)'),
+            },
         },
         'branch-content': {
             base: {
@@ -2655,12 +3630,18 @@ export const treeView: RecipeInput = {
             states: { open: {}, closed: {} },
         },
     },
+    // Open-and-loading content lays out exactly as open content does — the
+    // indicator and the treeitem's aria-busy carry the state.
+    sameAs: { 'branch-content': { loading: 'open' } },
     variants: {
-        // A tree colours one thing: the selected row. Everything else is
-        // structure, and tinting it would fight the content.
+        // A tree colours two things: the selected row and the node check
+        // box. Everything else is structure, and tinting it would fight the
+        // content.
         color: Object.fromEntries(ROLES.map((c) => [c, { root: { base: {
             '--tree-accent': `var(--color-${c})`,
             '--tree-on-accent': `var(--color-${c}-content)`,
+            '--tree-check': `var(--color-${c})`,
+            '--tree-on-check': `var(--color-${c}-content)`,
         } } }])),
         size: {
             xs: { root: { base: { '--tree-text': 'var(--text-xs)' } } },
@@ -2675,6 +3656,63 @@ export const treeView: RecipeInput = {
 };
 
 // ── Text fields ───────────────────────────────────────────────────────────
+/**
+ * The affordances inside a text field (#281). The slab clips its content
+ * (`overflow: hidden`), so the focus ring draws inside the cell rather than
+ * outside it; the size step follows the input's.
+ */
+const fieldButton: NonNullable<PartStyles['base']> = {
+    appearance: 'none',
+    border: 'none',
+    borderInlineStart: 'var(--border) solid var(--color-base-content)',
+    borderRadius: '0',
+    background: 'var(--color-base-100)',
+    color: 'var(--color-base-content)',
+    flex: 'none',
+    order: '1',
+    padding: '0 var(--space-sm)',
+    ...label,
+    fontSize: 'var(--text-xs)',
+    lineHeight: 'var(--leading-none)',
+    cursor: 'pointer',
+};
+const insetRing: Record<string, CssProps> = {
+    'focus-visible': { outline: 'var(--border) solid var(--color-primary)', outlineOffset: '-4px' },
+};
+const affixSize = (fontSize: string) => ({
+    adornment: { base: { fontSize } },
+    affix: { base: { fontSize } },
+    'clear-trigger': { base: { fontSize } },
+    'visibility-trigger': { base: { fontSize } },
+});
+
+/**
+ * A stamped cell of the slab: mono caps in full ink, cut off from the
+ * text by an inked rule on its inner edge. `order` and logical
+ * borders, so the cell and its rule flip with the reading direction.
+ *
+ * The same slot holds an icon (`adornment`) or prefix/suffix text
+ * (`affix`, #467): this skin sets both alike, the text kept on one line.
+ */
+const inputEdge: PartStyles = {
+    base: {
+        display: 'inline-flex',
+        alignItems: 'center',
+        flex: 'none',
+        ...label,
+        fontSize: 'var(--text-xs)',
+        lineHeight: 'var(--leading-none)',
+        color: 'var(--color-base-content)',
+        background: 'var(--color-base-200)',
+        padding: '0 var(--space-sm)',
+    },
+    states: { disabled: {} },
+    selectors: {
+        '&[data-placement="start"]': { order: '-1', borderInlineEnd: 'var(--border) solid var(--color-base-content)' },
+        '&[data-placement="end"]': { order: '1', borderInlineStart: 'var(--border) solid var(--color-base-content)' },
+    },
+};
+
 /**
  * A slab you type into. Same inked frame and hard shadow as the number
  * input's, and the same mono uppercase label above it — but the typed value
@@ -2736,8 +3774,43 @@ export const input: RecipeInput = {
             },
             selectors: {
                 '&::placeholder': { color: 'color-mix(in oklab, var(--color-base-content) 55%, transparent)', textTransform: 'uppercase' },
+                // zero draws its own ClearTrigger and clears on Escape, and Firefox
+                // draws no native clear: hide the engine's cancel button everywhere (#446).
+                '&::-webkit-search-cancel-button': { appearance: 'none', display: 'none' },
+                '&::-webkit-search-decoration': { appearance: 'none' },
             },
         },
+        adornment: inputEdge,
+        affix: { ...inputEdge, base: { ...inputEdge.base, whiteSpace: 'nowrap' } },
+        // The field buttons are cells too: full height, ruled off, square.
+        'clear-trigger': {
+            base: fieldButton,
+            states: {
+                hover: { background: 'var(--color-base-200)' },
+                disabled: { cursor: 'not-allowed' },
+                ...insetRing,
+            },
+        },
+        // Shown inverts the cell — ink ground, paper glyph. A mode, stamped.
+        'visibility-trigger': {
+            base: fieldButton,
+            states: {
+                on: { background: 'var(--color-base-content)', color: 'var(--color-base-100)' },
+                off: {},
+                hover: { background: 'var(--color-base-200)' },
+                disabled: { cursor: 'not-allowed' },
+                ...insetRing,
+            },
+            selectors: {
+                '&[data-state="on"]:hover': { background: 'var(--color-base-content)' },
+            },
+        },
+        // The optional outline (#468) exists to be notched for a floated
+        // label. This skin's label sits above the field and never floats,
+        // so the control keeps its own plain border and the outline stays
+        // undisplayed: placing one changes nothing.
+        outline: { base: { display: 'none' } },
+        notch: { base: { display: 'none' } },
     },
     // The visible ring lives on `control`; the input delegates.
     skipStates: { input: ['focus-visible'] },
@@ -2748,13 +3821,13 @@ export const input: RecipeInput = {
             '--input-accent': `var(--color-${c})`,
         } } }])),
         size: {
-            xs: { input: { base: { fontSize: 'var(--text-xs)', padding: 'var(--space-2xs) var(--space-xs)' } } },
-            sm: { input: { base: { fontSize: 'var(--text-xs)', padding: 'var(--space-xs) var(--space-sm)' } } },
+            xs: { input: { base: { fontSize: 'var(--text-xs)', padding: 'var(--space-2xs) var(--space-xs)' } }, ...affixSize('var(--text-xs)') },
+            sm: { input: { base: { fontSize: 'var(--text-xs)', padding: 'var(--space-xs) var(--space-sm)' } }, ...affixSize('var(--text-xs)') },
             // `md` is the un-attributed render: the base already IS the
             // middle step.
             md: {},
-            lg: { input: { base: { fontSize: 'var(--text-sm)', padding: 'var(--space-md) var(--space-lg)' } } },
-            xl: { input: { base: { fontSize: 'var(--text-md)', padding: 'var(--space-lg) var(--space-xl)' } } },
+            lg: { input: { base: { fontSize: 'var(--text-sm)', padding: 'var(--space-md) var(--space-lg)' } }, ...affixSize('var(--text-sm)') },
+            xl: { input: { base: { fontSize: 'var(--text-md)', padding: 'var(--space-lg) var(--space-xl)' } }, ...affixSize('var(--text-md)') },
         },
     },
 };
@@ -2842,6 +3915,32 @@ export const card: RecipeInput = {
                 boxShadow: 'var(--shadow-md)',
                 borderBlockStartWidth: 'calc(var(--border) * 2)',
                 borderBlockStartColor: 'var(--card-accent)',
+            },
+        },
+        /**
+         * Media (#302) — flush to the ink border, square, and cut off from
+         * what follows by a heavy ink rule: the image is a slab, not a
+         * soft band.
+         */
+        media: {
+            base: {
+                display: 'block',
+                margin: '0',
+                inlineSize: '100%',
+                objectFit: 'cover',
+                background: 'var(--color-base-200)',
+            },
+            selectors: {
+                // The media's own image, when the band wraps one (a div or a
+                // figure): block-level, the band's full width, cropped rather
+                // than stretched when the band is given a height.
+                '& > :is(img, picture, video, svg, canvas)': {
+                    display: 'block',
+                    inlineSize: '100%',
+                    blockSize: '100%',
+                    objectFit: 'cover',
+                },
+                '&:not(:last-child)': { borderBlockEnd: 'calc(var(--border) * 2) solid var(--color-base-content)' },
             },
         },
         header: {
@@ -3144,16 +4243,51 @@ export const divider: RecipeInput = {
     tokens: { '--divider-ink': 'var(--color-base-content)', '--divider-thickness': 'calc(var(--border) * 2)' },
     parts: {
         root: {
-            base: { border: 'none', background: 'var(--divider-ink)', alignSelf: 'stretch' },
+            // The rule is two flex segments (#298), drawn as borders: with no
+            // label they meet and read as one line, and a label sits between
+            // them. Borders rather than a background, so forced colours keep
+            // the line instead of revaluing it to Canvas.
+            base: {
+                display: 'flex',
+                alignItems: 'center',
+                border: 'none',
+                alignSelf: 'stretch',
+            },
             selectors: {
-                '&[data-orientation="horizontal"]': {
-                    inlineSize: '100%',
-                    blockSize: 'var(--divider-thickness)',
+                '&::before': { content: '""', flex: '1 1 0', minInlineSize: '0' },
+                '&::after': { content: '""', flex: '1 1 0', minInlineSize: '0' },
+                '&[data-orientation="horizontal"]': { inlineSize: '100%' },
+                '&[data-orientation="horizontal"]::before': { borderBlockStart: 'var(--divider-thickness) solid var(--divider-ink)' },
+                '&[data-orientation="horizontal"]::after': { borderBlockStart: 'var(--divider-thickness) solid var(--divider-ink)' },
+                '&[data-orientation="vertical"]': { flexDirection: 'column', minBlockSize: '1em' },
+                '&[data-orientation="vertical"]::before': { borderInlineStart: 'var(--divider-thickness) solid var(--divider-ink)' },
+                '&[data-orientation="vertical"]::after': { borderInlineStart: 'var(--divider-thickness) solid var(--divider-ink)' },
+                // A placed label sits flush at its edge: the segment on
+                // that side goes, and the other one takes the whole run.
+                '&:has(> [data-scope="divider"][data-part="label"][data-placement="start"])::before': { display: 'none' },
+                '&:has(> [data-scope="divider"][data-part="label"][data-placement="end"])::after': { display: 'none' },
+            },
+        },
+        label: {
+            base: {
+                // Stencilled, like every other label here: mono caps.
+                ...label,
+                flex: 'none',
+                paddingInline: 'var(--space-sm)',
+                fontSize: 'var(--text-xs)',
+                whiteSpace: 'nowrap',
+                color: 'var(--color-base-content)',
+            },
+            selectors: {
+                '[data-scope="divider"][data-part="root"][data-orientation="vertical"] > &': {
+                    paddingInline: '0',
+                    paddingBlock: 'var(--space-xs)',
                 },
-                '&[data-orientation="vertical"]': {
-                    inlineSize: 'var(--divider-thickness)',
-                    minBlockSize: '1em',
-                },
+                // Flush means flush: no inset on the side the rule gave up.
+                '&[data-placement="start"]': { paddingInlineStart: '0' },
+                '&[data-placement="end"]': { paddingInlineEnd: '0' },
+                '[data-scope="divider"][data-part="root"][data-orientation="vertical"] > &[data-placement="start"]': { paddingBlockStart: '0' },
+                '[data-scope="divider"][data-part="root"][data-orientation="vertical"] > &[data-placement="end"]': { paddingBlockEnd: '0' },
             },
         },
     },
@@ -3488,8 +4622,18 @@ export const stats: RecipeInput = {
         },
     },
     variants: {
-        color: Object.fromEntries(ROLES.map((c) => [c, { root: { base: {
-            '--stats-accent': `var(--color-${c})`,
+        // Keyed on the ITEM, not the root (#161): the item re-carries
+        // `color`, so a stat's own value outranks the row's, and the value
+        // inside it inherits whichever won. A root colour still reaches
+        // every item through the carrier's donut.
+        //
+        // The value is TEXT on the page, so the raw role is not always a
+        // readable ink: the yellow `accent`/`warning` measure 1.71:1 on light
+        // paper (found by the text matrix once the item re-carried the axis,
+        // #161). The rating's answer: 70/30 toward the PAGE ink, which flips
+        // with the scheme, deepens a role on paper and lightens it on ink.
+        color: Object.fromEntries(ROLES.map((c) => [c, { item: { base: {
+            '--stats-accent': `color-mix(in oklab, var(--color-${c}) 70%, var(--color-base-content))`,
         } } }])),
         size: {
             xs: { value: { base: { fontSize: 'var(--text-lg)' } } },
@@ -3652,6 +4796,11 @@ export const timeline: RecipeInput = {
                 },
             },
         },
+        // Title and description (#302): the event as a mono uppercase label,
+        // the detail in plain mono under it — full ink both, the hierarchy
+        // is type, never a fade.
+        title: { base: { display: 'block', margin: '0', ...label, lineHeight: 'var(--leading-tight)' } },
+        description: { base: { display: 'block', margin: '0', marginBlockStart: 'var(--space-2xs)', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-xs)' } },
     },
     variants: {
         color: Object.fromEntries(ROLES.map((c) => [c, { marker: { base: {
@@ -3761,6 +4910,92 @@ export const chat: RecipeInput = {
             md: {},
             lg: { bubble: { base: { fontSize: 'var(--text-md)', padding: 'var(--space-md) var(--space-lg)' } } },
             xl: { bubble: { base: { fontSize: 'var(--text-lg)', padding: 'var(--space-md) var(--space-xl)' } } },
+        },
+    },
+};
+
+/**
+ * ChatLog — an inked slab that scrolls, rows stacked at its foot. The jump
+ * trigger is a stamped button in the role's pair: the heavy border, the
+ * hard offset shadow, the shove into it on hover and the full sink on
+ * press — floated over the rows by `position: sticky` at the slab's foot.
+ * Its negative block margin gives back the line it would take, so
+ * appearing moves no row.
+ */
+export const chatLog: RecipeInput = {
+    component: 'chat-log',
+    tokens: {
+        '--chat-log-fill': 'var(--color-primary)',
+        '--chat-log-on-fill': 'var(--color-primary-content)',
+        '--chat-log-jump-size': 'calc(var(--size-field) * 9)',
+    },
+    parts: {
+        root: {
+            base: {
+                display: 'flex',
+                flexDirection: 'column',
+                overflowY: 'auto',
+                overscrollBehaviorY: 'contain',
+                ...inked,
+                padding: 'var(--space-sm) var(--space-md)',
+            },
+            // Drawn inside the box (negative offset): an outward ring would
+            // be clipped by whatever scrolls around the transcript.
+            states: { 'focus-visible': { outline: 'var(--border) solid var(--color-primary)', outlineOffset: 'calc(var(--border) * -3)' } },
+        },
+        content: {
+            base: {
+                // `auto` gathers a short transcript at the foot; a long one
+                // overflows and the margin resolves to nothing.
+                marginBlockStart: 'auto',
+                flex: 'none',
+                display: 'grid',
+                rowGap: 'var(--space-sm)',
+            },
+        },
+        'jump-trigger': {
+            base: {
+                position: 'sticky',
+                insetBlockEnd: 'var(--space-md)',
+                alignSelf: 'center',
+                flex: 'none',
+                marginBlockStart: 'calc(var(--chat-log-jump-size) * -1)',
+                blockSize: 'var(--chat-log-jump-size)',
+                appearance: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 'var(--space-sm)',
+                paddingInline: 'var(--space-md)',
+                ...inked,
+                background: 'var(--chat-log-fill)',
+                color: 'var(--chat-log-on-fill)',
+                ...label,
+                fontSize: 'var(--text-xs)',
+                lineHeight: 'var(--leading-none)',
+                boxShadow: 'var(--shadow-sm)',
+                cursor: 'pointer',
+                transition: motion('box-shadow, transform'),
+            },
+            states: {
+                open: {},
+                closed: {},
+                hover: shift('1px'),
+                ...focusRing,
+            },
+            selectors: { '&[data-pressed]:not([data-disabled])': { boxShadow: 'none', transform: 'translate(3px, 3px)' } },
+        },
+    },
+    variants: {
+        color: Object.fromEntries(ROLES.map((c) => [c, { 'jump-trigger': { base: {
+            '--chat-log-fill': `var(--color-${c})`,
+            '--chat-log-on-fill': `var(--color-${c}-content)`,
+        } } }])),
+        size: {
+            xs: { content: { base: { rowGap: 'var(--space-2xs)' } }, 'jump-trigger': { base: { '--chat-log-jump-size': 'calc(var(--size-field) * 7)' } } },
+            sm: { content: { base: { rowGap: 'var(--space-xs)' } }, 'jump-trigger': { base: { '--chat-log-jump-size': 'calc(var(--size-field) * 8)' } } },
+            md: {},
+            lg: { content: { base: { rowGap: 'var(--space-md)' } }, 'jump-trigger': { base: { '--chat-log-jump-size': 'calc(var(--size-field) * 11)', fontSize: 'var(--text-sm)' } } },
+            xl: { content: { base: { rowGap: 'var(--space-lg)' } }, 'jump-trigger': { base: { '--chat-log-jump-size': 'calc(var(--size-field) * 12)', fontSize: 'var(--text-sm)' } } },
         },
     },
 };
@@ -4065,6 +5300,14 @@ export const navList: RecipeInput = {
                 alignItems: 'center',
                 gap: 'var(--space-sm)',
                 textDecoration: 'none',
+                // Without an href the link is a <button> (#451): drop its chrome.
+                appearance: 'none',
+                background: 'none',
+                border: '0',
+                font: 'inherit',
+                textAlign: 'start',
+                inlineSize: '100%',
+                cursor: 'pointer',
                 color: 'var(--nav-ink)',
                 padding: 'var(--space-xs) var(--space-md)',
                 borderRadius: '0',
@@ -4149,6 +5392,8 @@ export const breadcrumbs: RecipeInput = {
                 alignItems: 'center',
                 gap: 'var(--space-sm)',
             },
+            // `closed` is presence: the runtime hides the part (#295).
+            states: { open: {}, closed: {} },
         },
         link: {
             base: {
@@ -4178,6 +5423,41 @@ export const breadcrumbs: RecipeInput = {
                 userSelect: 'none',
             },
         },
+        ellipsis: {
+            base: {
+                display: 'flex',
+                alignItems: 'center',
+                gap: 'var(--space-sm)',
+            },
+            // `closed` is presence: the runtime hides the part (#295).
+            states: { open: {}, closed: {} },
+        },
+        'ellipsis-trigger': {
+            base: {
+                appearance: 'none',
+                background: 'transparent',
+                border: 'calc(var(--border) * 2) solid var(--color-base-content)',
+                borderRadius: '0',
+                padding: '0 var(--space-2xs)',
+                margin: '0',
+                font: 'inherit',
+                lineHeight: 'inherit',
+                letterSpacing: 'inherit',
+                color: 'var(--color-base-content)',
+                cursor: 'pointer',
+            },
+            states: {
+                hover: { background: 'var(--color-base-200)' },
+                pressed: {
+                    background: 'var(--color-base-content)',
+                    color: 'var(--color-base-100)',
+                },
+                'focus-visible': {
+                    outline: 'calc(var(--border) * 2) solid var(--color-base-content)',
+                    outlineOffset: '2px',
+                },
+            },
+        },
     },
     variants: {
         color: Object.fromEntries(ROLES.map((c) => [c, { root: { base: {
@@ -4191,6 +5471,42 @@ export const breadcrumbs: RecipeInput = {
             lg: { root: { base: { fontSize: 'var(--text-md)' } } },
             xl: { root: { base: { fontSize: 'var(--text-lg)' } } },
         },
+    },
+};
+
+/**
+ * The four pagination triggers — prev/next and, with `withEdges`, the
+ * first/last jumps (#294) — are one cell: the same box, the same
+ * glyph-sized type, and the same flip under the rtl guard, since every
+ * glyph (`‹ › « »`) is physical ink pointing at a reading edge.
+ */
+const pageTrigger: PartStyles = {
+    base: {
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        minInlineSize: 'var(--pg-size)',
+        blockSize: 'var(--pg-size)',
+        background: 'var(--color-base-100)',
+        color: 'var(--color-base-content)',
+        border: 'calc(var(--border) * 2) solid var(--color-base-content)',
+        borderRadius: '0',
+        boxShadow: 'var(--shadow-sm)',
+        fontSize: 'calc(var(--pg-font) * 1.2)',
+        lineHeight: 'var(--leading-none)',
+        appearance: 'none',
+        // Link mode renders an <a> (#294): no UA underline.
+        textDecoration: 'none',
+        cursor: 'pointer',
+    },
+    states: {
+        hover: { background: 'var(--color-base-200)' },
+        disabled: { opacity: 'var(--disabled-opacity)', cursor: 'not-allowed' },
+        ...focusRing,
+    },
+    selectors: {
+        '&[data-pressed]:not([data-disabled])': { boxShadow: 'none', transform: 'translate(3px, 3px)' },
+        [`&${rtl}`]: { scale: '-1 1' },
     },
 };
 
@@ -4246,6 +5562,7 @@ export const pagination: RecipeInput = {
                 fontWeight: 'var(--weight-bold)',
                 fontVariantNumeric: 'tabular-nums',
                 appearance: 'none',
+                textDecoration: 'none',
                 cursor: 'pointer',
             },
             states: {
@@ -4275,60 +5592,10 @@ export const pagination: RecipeInput = {
                 userSelect: 'none',
             },
         },
-        'prev-trigger': {
-            base: {
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                minInlineSize: 'var(--pg-size)',
-                blockSize: 'var(--pg-size)',
-                background: 'var(--color-base-100)',
-                color: 'var(--color-base-content)',
-                border: 'calc(var(--border) * 2) solid var(--color-base-content)',
-                borderRadius: '0',
-                boxShadow: 'var(--shadow-sm)',
-                fontSize: 'calc(var(--pg-font) * 1.2)',
-                lineHeight: 'var(--leading-none)',
-                appearance: 'none',
-                cursor: 'pointer',
-            },
-            states: {
-                hover: { background: 'var(--color-base-200)' },
-                disabled: { opacity: 'var(--disabled-opacity)', cursor: 'not-allowed' },
-                ...focusRing,
-            },
-            selectors: {
-                '&[data-pressed]:not([data-disabled])': { boxShadow: 'none', transform: 'translate(3px, 3px)' },
-                [`&${rtl}`]: { scale: '-1 1' },
-            },
-        },
-        'next-trigger': {
-            base: {
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                minInlineSize: 'var(--pg-size)',
-                blockSize: 'var(--pg-size)',
-                background: 'var(--color-base-100)',
-                color: 'var(--color-base-content)',
-                border: 'calc(var(--border) * 2) solid var(--color-base-content)',
-                borderRadius: '0',
-                boxShadow: 'var(--shadow-sm)',
-                fontSize: 'calc(var(--pg-font) * 1.2)',
-                lineHeight: 'var(--leading-none)',
-                appearance: 'none',
-                cursor: 'pointer',
-            },
-            states: {
-                hover: { background: 'var(--color-base-200)' },
-                disabled: { opacity: 'var(--disabled-opacity)', cursor: 'not-allowed' },
-                ...focusRing,
-            },
-            selectors: {
-                '&[data-pressed]:not([data-disabled])': { boxShadow: 'none', transform: 'translate(3px, 3px)' },
-                [`&${rtl}`]: { scale: '-1 1' },
-            },
-        },
+        'first-trigger': pageTrigger,
+        'prev-trigger': pageTrigger,
+        'next-trigger': pageTrigger,
+        'last-trigger': pageTrigger,
     },
     variants: {
         color: Object.fromEntries(ROLES.map((c) => [c, { root: { base: {
@@ -4342,6 +5609,22 @@ export const pagination: RecipeInput = {
             lg: { root: { base: { '--pg-size': 'calc(var(--size-field) * 12)' } } },
             xl: { root: { base: { '--pg-size': 'calc(var(--size-field) * 14)', '--pg-font': 'var(--text-lg)' } } },
         },
+    },
+};
+
+/** A Steps root holding wizard parts (#296) — the panel or the triggers. */
+const STEPS_WIZARD = '&:has(> [data-scope="steps"]:is([data-part="content"], [data-part="prev-trigger"], [data-part="next-trigger"]))';
+
+/** Steps' Back/Next (#296): the overlay slab — shoved on hover, stamped on press. */
+const stepsTrigger: PartStyles = {
+    base: { ...overlayTrigger.base, flex: '0 0 auto', alignSelf: 'flex-start' },
+    states: {
+        hover: shift('1px'),
+        disabled: { opacity: 'var(--disabled-opacity)', cursor: 'not-allowed' },
+        ...focusRing,
+    },
+    selectors: {
+        '&[data-pressed]:not([data-disabled])': { transform: 'translate(2px, 2px)', boxShadow: 'none' },
     },
 };
 
@@ -4367,6 +5650,10 @@ export const steps: RecipeInput = {
             },
             selectors: {
                 '&[data-orientation="vertical"]': { flexDirection: 'column' },
+                // A wizard (#296): the rail keeps its own line and the panel
+                // and triggers wrap below it. Only then — a bare rail never
+                // wraps, so its steps stay one row at any width.
+                [STEPS_WIZARD]: { flexWrap: 'wrap', rowGap: 'var(--space-md)' },
             },
         },
         /**
@@ -4405,6 +5692,9 @@ export const steps: RecipeInput = {
                 active: { color: 'var(--color-base-content)', fontWeight: 'var(--weight-semibold)' },
                 complete: { color: 'var(--color-base-content)' },
                 inactive: { color: 'color-mix(in oklch, var(--color-base-content) 65%, transparent)' },
+                // A step with errors shouts in the error ink whatever its
+                // phase: after the phases, so it wins at equal weight.
+                invalid: { color: 'var(--color-error)' },
                 disabled: { opacity: 'var(--disabled-opacity)', cursor: 'not-allowed' },
                 ...focusRing,
             },
@@ -4430,6 +5720,8 @@ export const steps: RecipeInput = {
                 active: { background: 'var(--steps-accent)', color: 'var(--steps-accent-content)' },
                 complete: { background: 'var(--color-base-200)', color: 'var(--color-base-content)', textDecoration: 'line-through' },
                 inactive: { background: 'var(--color-base-100)', color: 'var(--color-base-content)' },
+                // The slab keeps its black border; the fill turns error.
+                invalid: { background: 'var(--color-error)', color: 'var(--color-error-content)', textDecoration: 'none' },
             },
         },
         /**
@@ -4461,6 +5753,7 @@ export const steps: RecipeInput = {
             states: {
                 complete: { background: 'var(--color-base-content)' },
                 inactive: { background: 'var(--color-base-300)' },
+                invalid: { background: 'var(--color-error)' },
             },
         },
         title: {
@@ -4474,6 +5767,27 @@ export const steps: RecipeInput = {
                 color: 'color-mix(in oklch, var(--color-base-content) 70%, transparent)',
                 fontWeight: 'var(--weight-normal)',
             },
+        },
+        /**
+         * The active step's panel: a full-width slab under the rail (the
+         * wizard wrap above), ruled off by the house's black line. Inactive
+         * panels are `hidden`, so they need no rule.
+         */
+        content: {
+            base: {
+                flex: '1 0 100%',
+                fontSize: 'var(--text-md)',
+                color: 'var(--color-base-content)',
+                paddingBlockStart: 'var(--space-md)',
+                borderBlockStart: 'var(--border) solid var(--color-base-content)',
+            },
+            states: { active: {}, inactive: {} },
+        },
+        // Back/Next are the overlay slab; Next takes the far end of their line.
+        'prev-trigger': stepsTrigger,
+        'next-trigger': {
+            ...stepsTrigger,
+            base: { ...stepsTrigger.base, marginInlineStart: 'auto' },
         },
     },
     variants: {
@@ -4525,6 +5839,19 @@ export const drawer: RecipeInput = {
             },
             states: { open: {}, closed: {} },
             selectors: {
+                /**
+                 * Swipe to dismiss (#293): the sheet wears the drag offset
+                 * (`SWIPE`) in every state — so a swiped sheet leaves from
+                 * where it was let go — at a weight above the presence's own
+                 * open `transform`. Mid-swipe no transition runs. A touch pan
+                 * across the dismiss axis stays the page's; along it is the
+                 * gesture's, so content taller than a block-edge sheet
+                 * scrolls in a box of its own inside the panel.
+                 */
+                '&[data-l-dock="sheet"][data-state]': { transform: SWIPE },
+                '&[data-l-dock="sheet"][data-state="open"][data-swiping]': { transition: 'none', userSelect: 'none' },
+                '&[data-l-dock="sheet"]:where([data-placement="start"], [data-placement="end"])': { touchAction: 'pan-y' },
+                '&[data-l-dock="sheet"]:where([data-placement="top"], [data-placement="bottom"])': { touchAction: 'pan-x' },
                 '&[data-l-dock="sheet"]': {
                     position: 'fixed',
                     insetBlockStart: '0',
@@ -4544,6 +5871,36 @@ export const drawer: RecipeInput = {
                     insetInlineStart: 'auto',
                     insetInlineEnd: '0',
                     borderInlineStart: 'calc(var(--border) * 2) solid var(--color-base-content)',
+                },
+                /**
+                 * The block edges (#291): a sheet across the viewport's width,
+                 * pinned with `inset-block-*` — nothing here mirrors in RTL. Its
+                 * height is this recipe's: content-sized up to most of the
+                 * viewport, so the scrim stays in reach. Full width by default —
+                 * `measure` still caps the INLINE size (centred by the auto
+                 * margins), which the `:where()` keeps below the layout step
+                 * table's specificity whatever order the files load in.
+                 */
+                '&:where([data-placement="top"], [data-placement="bottom"])': { '--l-measure': 'none' },
+                '&[data-placement="top"][data-l-dock="sheet"]': {
+                    insetBlockStart: '0',
+                    insetBlockEnd: 'auto',
+                    insetInlineStart: '0',
+                    insetInlineEnd: '0',
+                    marginInline: 'auto',
+                    blockSize: 'auto',
+                    maxBlockSize: '85dvh',
+                    borderBlockEnd: 'calc(var(--border) * 2) solid var(--color-base-content)',
+                },
+                '&[data-placement="bottom"][data-l-dock="sheet"]': {
+                    insetBlockStart: 'auto',
+                    insetBlockEnd: '0',
+                    insetInlineStart: '0',
+                    insetInlineEnd: '0',
+                    marginInline: 'auto',
+                    blockSize: 'auto',
+                    maxBlockSize: '85dvh',
+                    borderBlockStart: 'calc(var(--border) * 2) solid var(--color-base-content)',
                 },
             },
         }),
@@ -4587,6 +5944,9 @@ export const drawer: RecipeInput = {
  */
 export const table: RecipeInput = {
     component: 'table',
+    // A sortable header cell carries the sort state for `aria-sort`'s sake;
+    // its trigger and indicator paint it.
+    skipStates: { 'header-cell': ['ascending', 'descending', 'none'] },
     // Public to a design system derived from this one (#73).
     hooks: {
         properties: {
@@ -4616,6 +5976,11 @@ export const table: RecipeInput = {
                 background: 'var(--color-base-100)',
                 boxShadow: 'var(--shadow-sm)',
             },
+            // The scroll box is a keyboard stop (#270): the primary ring,
+            // drawn inside the slab, just clear of its double border
+            // (offset -3 borders) — the root is as wide as its column, so
+            // an outward ring would be clipped by whatever scrolls around it.
+            states: { 'focus-visible': { outline: 'var(--border) solid var(--color-primary)', outlineOffset: 'calc(var(--border) * -3)' } },
         // Stacked (Table.Root stack, #55): zero lays each row out as a block
         // below the table's breakpoint; the card it becomes is drawn here.
             // Every card is its own slab, so the slab around them goes.
@@ -4673,6 +6038,47 @@ export const table: RecipeInput = {
                 fontSize: 'var(--text-xs)',
             },
             at: tableStackAt(tokens, 'header-cell', { paddingInline: '0' }),
+        },
+        // Sorting (#286): the mono label made a button. Sorting inverts it —
+        // the sorted column's label is a slab of accent with its ink — and the
+        // mark flips with no easing, the way everything here moves.
+        'sort-trigger': {
+            base: {
+                appearance: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                margin: '0',
+                border: '0',
+                font: 'inherit',
+                letterSpacing: 'inherit',
+                textTransform: 'inherit',
+                textAlign: 'inherit',
+                cursor: 'pointer',
+                gap: 'var(--space-2xs)',
+                padding: '0 var(--space-2xs)',
+                borderRadius: '0',
+                background: 'transparent',
+                color: 'inherit',
+            },
+            states: {
+                ascending: { background: 'var(--table-accent)', color: 'var(--table-accent-ink)' },
+                descending: { background: 'var(--table-accent)', color: 'var(--table-accent-ink)' },
+                none: {},
+                hover: { textDecorationLine: 'underline', textDecorationThickness: 'var(--border)' },
+                disabled: { cursor: 'not-allowed', opacity: 'var(--disabled-opacity)' },
+                ...focusRing,
+            },
+        },
+        // zero's ▲, flipped for descending; an unsorted column's is gone until
+        // the trigger is hovered or keyboard-focused.
+        'sort-indicator': {
+            base: { display: 'inline-block', lineHeight: '1' },
+            states: {
+                ascending: {},
+                descending: { transform: 'scaleY(-1)' },
+                none: { opacity: '0' },
+            },
+            selectors: { '[data-scope="table"][data-part="sort-trigger"]:is(:hover, [data-focus-visible]) > &[data-state="none"]': { opacity: '1' } },
         },
         cell: {
             base: {
@@ -4813,7 +6219,12 @@ export const fileUpload: RecipeInput = {
                 border: 'var(--border) solid var(--color-base-content)',
                 background: 'var(--color-base-100)',
             },
-            states: { disabled: { opacity: 'var(--disabled-opacity)' } },
+            states: {
+                disabled: { opacity: 'var(--disabled-opacity)' },
+                // A rejected file the app renders through Item: the frame
+                // turns error and dashes — a changed stroke, not only a hue.
+                invalid: { borderColor: 'var(--color-error)', borderStyle: 'dashed' },
+            },
         },
         'item-name': {
             base: {
@@ -4840,6 +6251,25 @@ export const fileUpload: RecipeInput = {
                 background: 'var(--color-base-100)',
                 color: 'var(--color-base-content)',
                 padding: 'var(--space-2xs) var(--space-xs)',
+                ...label,
+                fontSize: 'var(--text-xs)',
+                lineHeight: 'var(--leading-none)',
+                cursor: 'pointer',
+            },
+            states: {
+                hover: { background: 'var(--color-base-200)' },
+                disabled: { opacity: 'var(--disabled-opacity)', cursor: 'not-allowed' },
+                ...focusRing,
+            },
+        },
+        // The remove button's framed label, at text size.
+        'clear-trigger': {
+            base: {
+                appearance: 'none',
+                border: 'var(--border) solid var(--color-base-content)',
+                background: 'var(--color-base-100)',
+                color: 'var(--color-base-content)',
+                padding: 'var(--space-2xs) var(--space-sm)',
                 ...label,
                 fontSize: 'var(--text-xs)',
                 lineHeight: 'var(--leading-none)',
@@ -5185,6 +6615,9 @@ export const diff: RecipeInput = {
                 background: 'var(--color-base-100)',
                 border: 'calc(var(--border) * 2) solid var(--color-base-content)',
             },
+            // The root holds the images, which are content: disabled is the
+            // handle's to show (#272).
+            states: { disabled: {} },
         },
         before: {
             base: { gridArea: '1 / 1', minWidth: '0' },
@@ -5216,6 +6649,9 @@ export const diff: RecipeInput = {
             },
             states: {
                 ...focusRing,
+                // A frozen divider (#272) lies faded under a refusing cursor;
+                // the images are content and stay at full strength.
+                disabled: { opacity: 'var(--disabled-opacity)', cursor: 'not-allowed' },
                 pressed: { '--diff-accent': 'var(--color-primary)' },
             },
             selectors: {
@@ -5257,11 +6693,11 @@ export const diff: RecipeInput = {
 };
 
 export const recipes: RecipeInput[] = [
-    button, tabs, collapsible, accordion, dialog, popover, tooltip, menu, select,
-    switchRecipe, checkbox, radioGroup, field, slider, progress, avatar, toast, combobox,
-    toggle, toggleGroup, numberInput, ratingGroup, treeView, input, textarea,
+    button, tabs, collapsible, accordion, dialog, popover, tooltip, hoverCard, menu, menubar, select,
+    switchRecipe, checkbox, checkboxGroup, radioGroup, field, fieldset, slider, progress, avatar, avatarGroup, toast, combobox,
+    toggle, toggleGroup, chip, chipGroup, numberInput, ratingGroup, treeView, input, textarea,
     card, alert, emptyState, badge, divider, skeleton, spinner,
-    kbd, status, indicator, stats, timeline, chat, radialProgress, join,
+    kbd, status, indicator, stats, timeline, chat, chatLog, radialProgress, join,
     navbar, navList, breadcrumbs, pagination, steps, drawer,
     table,
     fileUpload,

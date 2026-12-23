@@ -214,6 +214,37 @@ describe('Stats', () => {
         expect(container.querySelector('[data-part="title"]')).toBeNull();
         expect(container.querySelector('[data-part="figure"]')).toBeNull();
     });
+
+    it('an item re-carries the colour axis: its own data-color, beside the root\'s (#161)', () => {
+        render(
+            <Stats.Root color="primary">
+                <Stats.Item color="warning">
+                    <Stats.Figure>!</Stats.Figure>
+                    <Stats.Title>Estimated share</Stats.Title>
+                    <Stats.Value>62%</Stats.Value>
+                    <Stats.Desc>estimate in progress</Stats.Desc>
+                </Stats.Item>
+                <Stats.Item>
+                    <Stats.Value>1,204</Stats.Value>
+                </Stats.Item>
+            </Stats.Root>,
+            container,
+        );
+        // The anatomy declares it, so expectAnatomy lets the attribute through.
+        expect(statsAnatomy.parts.item.carries).toEqual(['color']);
+        expectAnatomy(container, statsAnatomy);
+        const [coloured, bare] = container.querySelectorAll(selector('stats', 'item'));
+        expect(coloured!.getAttribute('data-color')).toBe('warning');
+        // No colour of its own → no attribute: the item follows the root.
+        expect(bare!.hasAttribute('data-color')).toBe(false);
+        // Only the item carries it — the bands reach it through the cascade.
+        for (const name of ['title', 'value', 'desc', 'figure']) {
+            for (const band of container.querySelectorAll(selector('stats', name))) {
+                expect(band.hasAttribute('data-color'), `stats/${name}`).toBe(false);
+            }
+        }
+        expect(part(container, 'stats', 'root').getAttribute('data-color')).toBe('primary');
+    });
 });
 
 describe('Timeline', () => {
@@ -305,6 +336,54 @@ describe('Timeline', () => {
         // No colour of its own → no attribute: the marker follows the root.
         expect(markers[1]!.hasAttribute('data-color')).toBe(false);
         expect(part(container, 'timeline', 'root').getAttribute('data-color')).toBe('neutral');
+    });
+
+    it('content takes a title and a description, divs by default (#302)', () => {
+        render(
+            <Timeline.Root>
+                <Timeline.Item>
+                    <Timeline.Marker />
+                    <Timeline.Content>
+                        <Timeline.Title class="t">v2.0 shipped</Timeline.Title>
+                        <Timeline.Description>The design-system rewrite.</Timeline.Description>
+                    </Timeline.Content>
+                </Timeline.Item>
+            </Timeline.Root>,
+            container,
+        );
+        expectAnatomy(container, timelineAnatomy);
+        const content = part(container, 'timeline', 'content');
+        const title = part(container, 'timeline', 'title');
+        const description = part(container, 'timeline', 'description');
+        // An event is not a heading unless the page says so.
+        expect(title.tagName).toBe('DIV');
+        expect(title.className).toBe('t');
+        expect(description.tagName).toBe('DIV');
+        expect(title.parentElement).toBe(content);
+        expect(description.parentElement).toBe(content);
+        expect(timelineAnatomy.parts.title.parent).toBe('content');
+        expect(timelineAnatomy.parts.description.parent).toBe('content');
+    });
+
+    it('title takes asChild for the heading level the outline wants (#302)', () => {
+        render(
+            <Timeline.Root>
+                <Timeline.Item>
+                    <Timeline.Marker />
+                    <Timeline.Content>
+                        <Timeline.Title asChild id="release-2">
+                            {(p: PartProps) => <h3 {...p}>v2.0 shipped</h3>}
+                        </Timeline.Title>
+                    </Timeline.Content>
+                </Timeline.Item>
+            </Timeline.Root>,
+            container,
+        );
+        expectAnatomy(container, timelineAnatomy);
+        const title = part(container, 'timeline', 'title');
+        expect(title.tagName).toBe('H3');
+        expect(title.id).toBe('release-2');
+        expect(title.textContent).toBe('v2.0 shipped');
     });
 });
 

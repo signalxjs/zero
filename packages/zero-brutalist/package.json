@@ -44,8 +44,8 @@
     ],
     "sideEffects": false,
     "scripts": {
-        "build": "tsgo -p tsconfig.json && node build.mjs",
-        "typecheck": "tsgo --noEmit"
+        "build": "tsc -p tsconfig.json && node build.mjs",
+        "typecheck": "tsc --noEmit"
     },
     "author": "Andreas Ekdahl",
     "license": "MIT",
@@ -64,7 +64,7 @@
     "devDependencies": {
         "@sigx/zero": "workspace:^",
         "@sigx/zero-kit": "workspace:^",
-        "typescript": "^6.0.3"
+        "typescript": "^7.0.2"
     },
     "private": true
 }

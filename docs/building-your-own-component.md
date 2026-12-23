@@ -37,6 +37,9 @@ export const stepperAnatomy = defineAnatomy('acme-stepper', {
         tokens: ['color', 'radius-selector', 'text'],
         asChild: true,
     },
+}, {
+    // What the runtime writes inline: the root publishes its item count.
+    runtimeProperties: ['--acme-stepper-count'],
 });
 ```
 
@@ -49,10 +52,35 @@ Rules that make it a *zero* anatomy:
   `loading|running|paused|denied|cancelled|complete|error` rather than
   borrowing `active`/`closed`. Boolean flags come from zero's shared
   `FLAG_VOCABULARY` (never invent synonyms) and render presence-only.
+- A fact of your own domain that zero has no word for — a row is unread, a
+  step is optional — is a **domain flag**: `domainFlags: ['optional']` on
+  the part, rendered as `data-x-optional=""` with
+  `{...domainFlagAttrs({ optional: props.optional })}`, and keyed
+  `'x-optional'` in your recipe pack (`states: { 'x-optional': … }`). Never
+  a shared flag, a state or a synonym of one (the merge refuses those, with
+  a hint), never on a pseudo or absorbable part. It carries no
+  accessibility meaning: say the fact in text or ARIA as well (a visually
+  hidden ", optional", an `aria-label` prefix). `@sigx/zero-ext-example`'s
+  optional Stepper step is the worked example.
 - A part the runtime hides with `hidden` in some state declares `hiddenIn`.
+- An overlay whose axis props ride its trigger, with a popup that is a
+  top-layer sibling of it, declares `mirrorsAxes: true` on the popup and
+  mirrors them with `createAxisMirror()` from `@sigx/zero/behaviors`: the
+  trigger publishes `variantAttrs(props)` from its setup
+  (`onUnmounted(mirror.publish(() => variantAttrs(props)))`), and the popup
+  spreads `mirror.attrs()`. The compiler then anchors your recipe pack's
+  axis rules for the popup on the popup itself — zero's own overlays do the
+  same (#514).
 - A part whose job is paint rather than text — a check, a dot, a needle —
   declares `paint` (`true`, or `{ glyph?, only?, host? }`), and the contrast
   audit measures it against the 3:1 non-text floor like zero's own marks.
+- A CSS custom property the runtime writes inline (a count, a measured
+  size) is declared in `runtimeProperties`, and each name starts with
+  `--<scope>-` (`--acme-stepper-count`). A recipe then reads it bare, with no
+  fallback and no token declaration. The merge refuses a name outside the
+  prefix, one under the token grammar (`--color-*`, `--space-*`, …), one of
+  the kit's own runtime properties, or one another scope already declared
+  (#456).
 - `anatomy.toJSON()` emits exactly the manifest component shape — you never
   hand-write manifest JSON.
 
@@ -79,6 +107,39 @@ Conventions worth copying from any component in `packages/zero/src/components`:
   double-activates anchors on Enter.
 - Variant pass-through is `{...variantAttrs(props)}` on the carrier part;
   zero attaches no styling to any of it.
+
+### Composing with zero's parts: hosts and lenders
+
+When a zero part is rendered *as* one of yours — a `Menu.ContextTrigger`
+over your list, a `Tooltip.Trigger` over your row button — the element that
+renders keeps **its own** anatomy, and the lent part adds only behaviour and
+ARIA ([architecture §2](./architecture.md#2-the-anatomy-contract), #452).
+Your package can sit on either end:
+
+- **Host** — a part that accepts a lent asChild bag. Add `WithLend` to its
+  props and build the element's props with one
+  `mergePartProps(props.lend, ownBag)`: the lender's anatomy attributes are
+  dropped, handlers and refs chain (lender first), IDREF lists join, and a
+  conflicting `id`, `role` or paint attribute throws. Apps then write
+  `<Menu.ContextTrigger asChild>{(p) => <AcmeList.Root lend={p} />}</Menu.ContextTrigger>`.
+  Both come from `@sigx/zero/contract` (#492); `mergePartProps` is DOM-free
+  and also on `@sigx/zero/contract/core`.
+- **Lender** — a part whose asChild bag may be lent to a host. Declare
+  `absorbable: true` next to `asChild: true`:
+
+  ```ts
+  const acmeFilterAnatomy = defineAnatomy('acme-filter', {
+      'trigger': { element: 'button', states: ['open', 'closed'], asChild: true, absorbable: true },
+      'popup': { element: 'div', states: ['open', 'closed'] },
+  });
+  ```
+
+  Lent, the part renders no `[data-scope][data-part]` element of its own, so
+  your recipe for it does not apply there — style it as the bare default,
+  and treat that recipe as advisory. `mergeManifests` rejects an absorbable
+  part without `asChild: true`, one that another part names as its
+  `parent`, and one that declares `hiddenIn`, `layout` or `pseudo`: each
+  needs an element that is not there.
 
 ## 3. Hold it to the contract
 
@@ -140,9 +201,13 @@ build:
 - your package root exports `componentExportName(scope)` — the name an
   api-declaring adopter's generated `./components` module imports;
 - and a **hostile-vocabulary probe**: your pack, fitted to a design system
-  with no colour roles and no size ramp, still compiles — and still paints. A
-  scope that draws only through the colour axis renders as nothing there, and
-  you should hear that from this command rather than from an adopter. The
+  with no colour roles, no size ramp and no breakpoints, still compiles — and
+  still paints. A scope that draws only through the colour axis renders as
+  nothing there, and you should hear that from this command rather than from
+  an adopter. A breakpoint `at` key (`md`, `below-md`) is fitted away there,
+  as it is for an adopter with no ramp, so your pack may use one; a scope
+  styled *only* under breakpoints gets the "compiles to nothing" warning. Raw
+  `@` preludes and the built-in conditions are kept. The
   probe does define the recommended non-colour tokens (`--space-*`,
   `--font-*`, `--weight-*`, `--leading-*`, `--tracking-*`, `--measure-*`,
   `--shadow-*`, `--duration-*`, `--ease-*`), so your recipes may read those
@@ -184,6 +249,12 @@ Two declarations keep that honest instead of padded:
   declares) — the waiver `layoutScopes` gives the layout tier. A design
   system that adopts you by hand spreads it the same way. Only empty lists:
   narrowing to values is the adopter's decision, in its vocabulary.
+- **A runtime property is web-only** — read it in the recipe's
+  `targets.web` section. The lynx target refuses one anywhere else, so a pack
+  that reads `var(--acme-stepper-count)` in a shared section costs every
+  adopter your scope on lynx (`zero:fragment` warns that the pack is not
+  lynx-clean). `@sigx/zero-ext-example` lays its root out as a grid from its
+  count this way, and keeps the shared flex row for lynx.
 - **States that look alike on purpose are declared alike** —
   `sameAs: { root: { complete: 'loading' } }` on the recipe excuses that one
   pair from the state-legibility guard (every other pair must still differ)

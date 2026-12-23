@@ -7,9 +7,9 @@
  * much as the first.
  */
 import { describe, it, expect } from 'vitest';
-import { validateDesignSystem } from '@sigx/zero-kit';
+import { FRAGMENT_VERSION, compileDesignSystem, mergeManifests, validateDesignSystem } from '@sigx/zero-kit';
 import type { CssProps, DesignSystemInput, ManifestComponent, RecipeInput } from '@sigx/zero-kit';
-import { anatomies } from '@sigx/zero/anatomy';
+import { anatomies, defineAnatomy } from '@sigx/zero/anatomy';
 import { designSystem as basicDS } from '@sigx/zero-basic';
 import { designSystem as daisyDS } from '@sigx/zero-daisyui';
 import { designSystem as materialDS } from '@sigx/zero-material';
@@ -71,6 +71,35 @@ describe('token references', () => {
             .toContainEqual(expect.stringContaining('did you mean "--space-md"'));
     });
 
+    describe("a fragment's declared runtime property (#456)", () => {
+        const fragmentWith = (runtimeProperties?: string[]) => mergeManifests(manifest, {
+            version: 1,
+            package: '@acme/zero-x',
+            components: [{
+                scope: 'acme-x',
+                parts: [{ name: 'root', element: 'div', selectors: {} }],
+                ...(runtimeProperties ? { runtimeProperties } : {}),
+            }],
+        });
+        const reading = (value: string): RecipeInput => ({ component: 'acme-x', parts: { root: { base: { inlineSize: value } } } });
+        const checkAgainst = (m: typeof manifest, recipe: RecipeInput) =>
+            validateDesignSystem(dsWith(recipe), m).errors.map((e) => e.message);
+
+        it('resolves bare when the merged scope declares it', () => {
+            expect(checkAgainst(fragmentWith(['--acme-x-size']), reading('var(--acme-x-size)'))).toEqual([]);
+        });
+
+        it('is "never declares" when the scope does not', () => {
+            expect(checkAgainst(fragmentWith(), reading('var(--acme-x-size)')))
+                .toContainEqual(expect.stringContaining('"--acme-x-size", which this design system never declares'));
+        });
+
+        it('is the "did you mean" for a near miss', () => {
+            expect(checkAgainst(fragmentWith(['--acme-x-size']), reading('var(--acme-x-sise)')))
+                .toContainEqual(expect.stringContaining('did you mean "--acme-x-size"'));
+        });
+    });
+
     it('only warns when there is a fallback', () => {
         // `var(--x, 1rem)` renders regardless, so it is the sanctioned way to
         // reference something the app supplies rather than the design system.
@@ -101,6 +130,38 @@ describe('token references', () => {
             },
             skipStates: { root: ['focus-visible'] },
         }).errors).toEqual([]);
+    });
+
+    it('accepts a fallback read of a token another recipe publishes as a hook (#551)', () => {
+        // A group scope handing context to a separate item scope: tabs
+        // publishes `--tabs-accent`, and switch reads it with a fallback.
+        const publisher: RecipeInput = {
+            ...tabsWith({ color: 'var(--tabs-accent)' }),
+            hooks: { properties: { '--tabs-accent': 'The accent.' } },
+            tokens: { '--tabs-accent': 'var(--color-primary)' },
+        };
+        const reader = (value: string): RecipeInput => ({
+            component: 'switch',
+            parts: {
+                control: {
+                    base: { background: value },
+                    states: { 'focus-visible': { outline: '1px solid' } },
+                },
+            },
+            skipStates: { root: ['focus-visible'] },
+        });
+        const run = (recipes: RecipeInput[]) => {
+            const r = validateDesignSystem({ ...dsWith(publisher), recipes }, manifest);
+            return [...r.errors, ...r.warnings].map((e) => e.message).filter((m) => m.includes('--tabs-accent'));
+        };
+        expect(run([publisher, reader('var(--tabs-accent, var(--color-primary))')])).toEqual([]);
+        // Without a fallback it still resolves to nothing outside the publisher.
+        expect(run([publisher, reader('var(--tabs-accent)')]))
+            .toContainEqual(expect.stringContaining('resolves to nothing'));
+        // A token the other recipe declares but does not publish stays private.
+        const { hooks: _hooks, ...unpublished } = publisher;
+        expect(run([unpublished, reader('var(--tabs-accent, var(--color-primary))')]))
+            .toContainEqual(expect.stringContaining('has a fallback'));
     });
 
     it('looks inside nested functions and conditional styles', () => {
@@ -246,6 +307,14 @@ describe('physical directions', () => {
             expect(check(tabsWith({
                 position: 'absolute', left: '50%', transform: 'translateX(-50%)',
             })).warnings).not.toContainEqual(physical);
+        });
+
+        it('allows `left: var(--arrow-x)`, a runtime offset from the popup\'s left edge', () => {
+            // The strategy measures the arrow offset on the glass, like
+            // `--press-x`; a logical inset would mirror it away from the
+            // anchor under RTL.
+            expect(check(tabsWith({ position: 'absolute', left: 'var(--arrow-x, 50%)' })).warnings)
+                .not.toContainEqual(physical);
         });
 
         it('still warns on a bare `left: 50%`, which really does pick a side', () => {
@@ -657,15 +726,30 @@ describe('variants', () => {
     });
 
     it('errors on variants that style an unreachable part of a rootless component', () => {
-        // dialog/popover/tooltip/menu render no root element, so the carrier
-        // falls back to `trigger` and the popup is a top-layer SIBLING — a
-        // variant rule for it compiles to a donut rooted where the part never
-        // sits, i.e. dead CSS.
+        // popover renders no root element, so the carrier falls back to
+        // `trigger`, and `Popover.Anchor` is a top-level part that neither
+        // sits under it nor mirrors its axes — a variant rule for it compiles
+        // to a donut rooted where the part never sits, i.e. dead CSS.
+        expect(check({
+            component: 'popover',
+            parts: { trigger: { states: { 'focus-visible': { outline: '1px solid' } } } },
+            variants: { color: { primary: { anchor: { base: { borderColor: 'var(--color-primary)' } } } } },
+        }).errors).toContainEqual(expect.stringContaining('no "root" part'));
+    });
+
+    it('accepts variants on a popup that mirrors its trigger\'s axes, and on the parts inside it (#514)', () => {
+        // The popup is a top-layer sibling of the trigger, but it renders the
+        // trigger's axis attributes itself (`mirrorsAxes`), so the compiler
+        // anchors the rules there and they are alive.
         expect(check({
             component: 'dialog',
             parts: { trigger: { states: { 'focus-visible': { outline: '1px solid' } } } },
-            variants: { color: { primary: { popup: { base: { borderColor: 'var(--color-primary)' } } } } },
-        }).errors).toContainEqual(expect.stringContaining('no "root" part'));
+            variants: { variant: { wide: {
+                popup: { base: { borderColor: 'var(--color-primary)' } },
+                title: { base: { color: 'var(--color-base-content)' } },
+            } } },
+            modifiers: { dense: { popup: { base: { padding: '0' } } } },
+        }).errors.filter((e) => e.includes('no "root" part'))).toEqual([]);
     });
 
     it('accepts variants that stay on a rootless component\'s carrier part', () => {
@@ -846,8 +930,10 @@ describe('the declared vocabulary closes the set in every shipped design system 
         const seeded = structuredClone(ds) as DesignSystemInput;
         const button = seeded.recipes.find((r) => r.component === 'button')!;
         const variantAxis = button.variants!['variant']!;
-        variantAxis['ghots'] = variantAxis['ghost']!;
-        delete variantAxis['ghost'];
+        // Any real value will do — material's are M3's names (#415), not ghost.
+        const real = Object.keys(variantAxis)[0]!;
+        variantAxis['ghots'] = variantAxis[real]!;
+        delete variantAxis[real];
         expect(validateDesignSystem(seeded, manifest).errors.map((e) => e.message))
             .toContainEqual(expect.stringContaining('"ghots" is not a declared variant'));
 
@@ -1004,5 +1090,42 @@ describe('press feedback', () => {
             },
             defaultVariants: { mode: 'press-animating' },
         }).warnings).not.toContainEqual(expect.stringContaining('never sets an animation'));
+    });
+});
+
+// ── Domain flags (#457): keyed `x-<name>`, resolved like any flag ──
+describe('a domain flag in a recipe', () => {
+    const rowManifest = mergeManifests(manifest, {
+        version: FRAGMENT_VERSION,
+        package: '@acme/zero-row',
+        components: [defineAnatomy('acme-row', {
+            'root': { element: 'div', flags: ['selected'], domainFlags: ['unread'] },
+        }).toJSON() as ManifestComponent],
+    });
+    const rowRecipe = (states: Record<string, CssProps>, skip?: string[]): RecipeInput => ({
+        component: 'acme-row',
+        parts: { root: { base: { color: 'var(--color-base-content)' }, states } },
+        ...(skip ? { skipStates: { root: skip } } : {}),
+    });
+
+    it('compiles `x-unread` to the part compounded with [data-x-unread]', () => {
+        const ds = dsWith(rowRecipe({ 'x-unread': { fontWeight: '600' } }));
+        expect(validateDesignSystem(ds, rowManifest).errors).toEqual([]);
+        const css = compileDesignSystem(ds, rowManifest).componentCss['acme-row']!;
+        expect(css).toContain('[data-scope="acme-row"][data-part="root"][data-x-unread]');
+    });
+
+    it('refuses an undeclared domain flag, and the bare name', () => {
+        expect(() => compileDesignSystem(dsWith(rowRecipe({ 'x-nope': { fontWeight: '600' } })), rowManifest))
+            .toThrow(/styles unknown state "x-nope"/);
+        expect(() => compileDesignSystem(dsWith(rowRecipe({ unread: { fontWeight: '600' } })), rowManifest))
+            .toThrow(/styles unknown state "unread"/);
+    });
+
+    it('lets skipStates name the key, and only the key', () => {
+        const ok = validateDesignSystem(dsWith(rowRecipe({}, ['x-unread'])), rowManifest);
+        expect(ok.errors.filter((e) => e.message.includes('neither a state nor a flag'))).toEqual([]);
+        const bare = validateDesignSystem(dsWith(rowRecipe({}, ['unread'])), rowManifest);
+        expect(bare.errors.map((e) => e.message).join('\n')).toMatch(/"unread" is neither a state nor a flag of "root" \(has: selected, x-unread\)/);
     });
 });

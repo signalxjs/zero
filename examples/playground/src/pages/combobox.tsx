@@ -11,9 +11,27 @@ const COUNTRIES = [
     'Portugal', 'Sweden', 'Thailand', 'Uruguay',
 ];
 
+const CITIES = ['Bergen', 'Gothenburg', 'Helsinki', 'Malmö', 'Oslo', 'Reykjavík', 'Stockholm', 'Tampere'];
+
 const TOOLS = ['browser', 'editor', 'git', 'search', 'shell'];
 
 const COMMANDS = ['clear', 'deploy', 'describe', 'help', 'history'];
+
+const CONTACTS = [
+    { name: 'Ada Lovelace', email: 'ada@example.com' },
+    { name: 'Marcus Webb', email: 'marcus@example.com' },
+    { name: 'Maya Chen', email: 'maya@example.com' },
+    { name: 'Priya Nair', email: 'priya@example.com' },
+];
+
+// The filterItems demo's own list: names no other demo on the page shows,
+// so a spec that names a root by its text never matches this one.
+const SENDERS = [
+    { name: 'Grace Hopper', email: 'grace@example.com' },
+    { name: 'Margaret Hamilton', email: 'margaret@example.com' },
+    { name: 'Mary Jackson', email: 'mary@example.com' },
+    { name: 'Radia Perlman', email: 'radia@example.com' },
+];
 
 const AGENTS = [
     { id: 'atlas', name: 'Atlas' },
@@ -32,6 +50,7 @@ const ComboboxDemos = component(() => {
         sent: '',
         command: '',
         ran: '',
+        citiesLoading: true,
     });
 
     return () => (
@@ -71,10 +90,11 @@ const ComboboxDemos = component(() => {
                 <small>
                     <code>Combobox.Group</code> + <code>Combobox.GroupLabel</code>{' '}
                     — the optgroup equivalent; the consumer's filter renders or
-                    omits whole groups.
+                    omits whole groups. <code>openOnClick</code> opens the list
+                    on a click in the input, not only on typing or the arrows.
                 </small>
             </p>
-            <Combobox.Root name="grouped-country" placeholder="Pick a region…">
+            <Combobox.Root name="grouped-country" placeholder="Pick a region…" openOnClick>
                 <Combobox.Control>
                     <Combobox.Input />
                     <Combobox.Trigger />
@@ -91,6 +111,79 @@ const ComboboxDemos = component(() => {
                     </Combobox.Group>
                 </Combobox.Popup>
             </Combobox.Root>
+            <h2>Clearing, separators and loading</h2>
+            <p>
+                <small>
+                    <code>Combobox.ClearTrigger</code> sits in the control beside
+                    the chevron while there is a value or text to clear, and
+                    empties both (Escape on the closed input does the same from
+                    the keyboard). <code>Combobox.Separator</code> rules off a
+                    run of options without ever becoming one.
+                </small>
+            </p>
+            <Combobox.Root name="clearable-country" defaultValue="sweden" placeholder="Pick a country…" openOnClick>
+                <Combobox.Control>
+                    <Combobox.Input aria-label="Country (clearable)" />
+                    <Combobox.ClearTrigger />
+                    <Combobox.Trigger />
+                </Combobox.Control>
+                <Combobox.Popup>
+                    <Combobox.Item value="norway">Norway</Combobox.Item>
+                    <Combobox.Item value="sweden">Sweden</Combobox.Item>
+                    <Combobox.Separator />
+                    <Combobox.Item value="australia">Australia</Combobox.Item>
+                    <Combobox.Item value="japan">Japan</Combobox.Item>
+                </Combobox.Popup>
+            </Combobox.Root>
+            <p>
+                <small>
+                    <code>loading</code> marks the listbox <code>aria-busy</code>,
+                    renders <code>Combobox.Loading</code> (here from{' '}
+                    <code>loadingText</code>) and holds <code>Combobox.Empty</code>{' '}
+                    back — an unfinished list is not an empty one.
+                </small>
+            </p>
+            <label>
+                <input
+                    type="checkbox"
+                    checked={state.citiesLoading}
+                    onChange={(e: Event) => { state.citiesLoading = (e.target as HTMLInputElement).checked; }}
+                />
+                {' '}Cities still loading
+            </label>
+            <Field.Root>
+                <Field.Label>City</Field.Label>
+                <Combobox.Root
+                    items={state.citiesLoading ? [] : CITIES}
+                    loading={state.citiesLoading}
+                    loadingText="Loading cities…"
+                    emptyText="No city matches"
+                    clearable
+                    name="city"
+                    placeholder="Search cities…"
+                />
+            </Field.Root>
+            <h2>Inline autocomplete</h2>
+            <p>
+                <small>
+                    <code>inlineComplete</code> completes the text to the first
+                    option that starts with it, with the rest selected
+                    (<code>aria-autocomplete="both"</code>). Keep typing to
+                    refine it. Backspace removes the completion, Escape takes it
+                    back, Enter or Tab picks the option, and End or an arrow
+                    along the text keeps the completed text.
+                </small>
+            </p>
+            <Field.Root>
+                <Field.Label>Country (inline)</Field.Label>
+                <Combobox.Root
+                    items={COUNTRIES}
+                    inlineComplete
+                    name="inline-country"
+                    placeholder="Type a country…"
+                    emptyText="No countries match"
+                />
+            </Field.Root>
             <h2>Long lists</h2>
             <p>
                 <small>
@@ -144,6 +237,56 @@ const ComboboxDemos = component(() => {
                     placeholder="Add a tool…"
                     emptyText="Press Enter to add it"
                 />
+            </Field.Root>
+            <h3>Auto-highlight</h3>
+            <p>
+                <small>
+                    <code>autoHighlight</code> highlights the first match as you
+                    type, so Enter picks it: type <kbd>maya</kbd> and Enter adds
+                    Maya Chen. With <code>allowCustom</code>, a query that
+                    matches nothing leaves no highlight, and Enter adds the text.
+                </small>
+            </p>
+            <Field.Root>
+                <Field.Label>Recipients</Field.Label>
+                <Combobox.Root
+                    multiple
+                    allowCustom
+                    autoHighlight
+                    items={CONTACTS}
+                    itemKey={(c) => c.email}
+                    itemLabel={(c) => c.name}
+                    itemValue={(c) => c.email}
+                    defaultValue={['ada@example.com']}
+                    name="recipients"
+                    placeholder="Name or address…"
+                    emptyText="Press Enter to add this address"
+                />
+            </Field.Root>
+            <h3>Hand-written items, filtered by zero</h3>
+            <p>
+                <small>
+                    <code>filterItems</code> (#458) filters hand-written{' '}
+                    <code>Combobox.Item</code>s by their <code>textValue</code>{' '}
+                    (else their text) as you type — no <code>.filter()</code> of
+                    your own. An item that does not match renders nothing, and{' '}
+                    <code>Combobox.Empty</code> shows when none does.
+                </small>
+            </p>
+            <Field.Root>
+                <Field.Label>Sender</Field.Label>
+                <Combobox.Root filterItems name="sender" placeholder="Filter senders…">
+                    <Combobox.Control>
+                        <Combobox.Input />
+                        <Combobox.Trigger />
+                    </Combobox.Control>
+                    <Combobox.Popup>
+                        {SENDERS.map((c) => (
+                            <Combobox.Item key={c.email} value={c.email} textValue={c.name}>{c.name}</Combobox.Item>
+                        ))}
+                        <Combobox.Empty>No sender matches</Combobox.Empty>
+                    </Combobox.Popup>
+                </Combobox.Root>
             </Field.Root>
             <p>
                 Trigger mode: <code>trigger="@"</code> turns the{' '}

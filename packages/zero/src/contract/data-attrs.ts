@@ -40,10 +40,19 @@
  *   module because every component imports it, and a table only the layout
  *   tier reads has no business on that path. A part declares which ones it
  *   may carry as `PartSpec.layout`, exactly as it declares `placements`.
+ * - Domain flags render under the `data-x-` prefix (`data-x-unread=""`,
+ *   #457): presence-only facts an ECOSYSTEM scope declares per part as
+ *   `PartSpec.domainFlags` — a mail row's `unread`, a stepper item's
+ *   `optional`. The shared flag vocabulary below stays closed; the namespace
+ *   is what lets a component say a fact of its own domain without claiming a
+ *   shared word. A domain flag is a styling and tooling fact the scope owns:
+ *   it carries no accessibility meaning, so the component still exposes the
+ *   fact as text or ARIA. zero's own anatomies never declare one.
  *
  * The split is machine-checkable: a part has at most one `data-state` value
  * from a closed set, plus any subset of its declared flags.
  */
+import { TOKEN_KEY_PATTERN } from './tokens.js';
 
 /**
  * The shared boolean-flag vocabulary. Components never invent synonyms —
@@ -56,6 +65,27 @@
  * press animation finishes — not until release, so a one-shot effect like a
  * ripple always plays to completion. The press point is published alongside
  * as `--press-x` / `--press-y` / `--press-r` custom properties.
+ *
+ * `swiping` is present while a part is being dragged toward the edge it is
+ * dismissed at (`createSwipe`, #293 — a toast, a drawer sheet), past a small
+ * slop; the drag offset rides alongside as `--swipe-x` / `--swipe-y`. It is
+ * a gesture frame, not a resting style: a recipe suppresses its transition
+ * there so the part tracks the pointer.
+ *
+ * `clearable` is present on the parts that must make room for a rendered
+ * clear-trigger (#387 — the select's trigger, value and indicator), exactly
+ * while that button renders: one is mounted, something is selected and the
+ * control is editable. A skin reserves the button's width off it; before
+ * the flag it had to reach up with `:has(> [data-part="clear-trigger"])`,
+ * which the lynx class grammar cannot express and which only matched a
+ * clear-trigger that was a direct child of the root.
+ *
+ * `scrolled` is present on a bar while the content it sits over is scrolled
+ * past its block-start edge (#530 — `navbar.root`, which watches the
+ * document scroller or a named scroll container). It is the scrolled-under
+ * state an app bar fills itself on; a skin cannot derive it in CSS, because
+ * a scroll-driven animation only reaches the scroller's own descendants, not
+ * a sibling header. Set only after mount, so server markup never carries it.
  */
 export const FLAG_VOCABULARY = [
     'disabled',
@@ -68,9 +98,54 @@ export const FLAG_VOCABULARY = [
     'focus-visible',
     'pressed',
     'press-animating',
+    'swiping',
+    'clearable',
+    'scrolled',
 ] as const;
 
 export type FlagName = typeof FLAG_VOCABULARY[number];
+
+/**
+ * The namespace fragment-declared domain flags render into (#457):
+ * `domainFlags: ['unread']` → `data-x-unread=""`. A fixed namespace, like
+ * `data-mod-` and `data-l-`, so it is reserved once and can never collide
+ * with a shared flag, a state or a custom axis. The kit keeps an identical
+ * copy; `contract-parity.test.ts` holds the two honest.
+ */
+export const DOMAIN_FLAG_PREFIX = 'data-x-';
+
+/**
+ * The key a domain flag takes everywhere after the anatomy — in `selectors`,
+ * a recipe's `states`, a contrast cell and a lynx flag class:
+ * `unread` → `x-unread`. The prefix keeps it clear of every state, shared
+ * flag and interaction state (`hover`, `focus`, …).
+ */
+export const domainFlagKey = <N extends string>(name: N): `x-${N}` => `x-${name}`;
+
+/**
+ * Presence-only domain-flag attributes, spread-friendly:
+ * `domainFlagAttrs({ unread: !read })` → `{ 'data-x-unread': '' | undefined }`
+ * — an `undefined` value removes the attribute, never `="false"`.
+ *
+ * Throws on a non-kebab name (`variantAttrs`' reason: the name comes from
+ * component code, and a silently malformed attribute is the failure to
+ * avoid). It does NOT check the name against the anatomy — `dataAttr` does
+ * not either; `expectAnatomy` is the oracle for that.
+ */
+export function domainFlagAttrs<const F extends Record<string, unknown>>(
+    flags: F,
+): { [K in keyof F & string as `data-x-${K}`]: '' | undefined } {
+    const attrs: Record<string, '' | undefined> = {};
+    for (const name of Object.keys(flags)) {
+        if (!TOKEN_KEY_PATTERN.test(name)) {
+            throw new Error(
+                `[zero] domainFlagAttrs: "${name}" is not a kebab-case identifier — it becomes the attribute name ${DOMAIN_FLAG_PREFIX}${name}`,
+            );
+        }
+        attrs[`${DOMAIN_FLAG_PREFIX}${name}`] = flags[name] ? '' : undefined;
+    }
+    return attrs as { [K in keyof F & string as `data-x-${K}`]: '' | undefined };
+}
 
 /**
  * The governed `data-state` vocabulary, grouped by family. Flags have been a
@@ -110,6 +185,13 @@ export const STATE_VOCABULARY = {
      * (`animation-play-state`).
      */
     lifecycle: ['running', 'paused', 'denied', 'cancelled'],
+    /**
+     * Sort direction — a sortable table column (#286). `aria-sort`'s own
+     * spellings, so the attribute and the state never need translating:
+     * `none` is a sortable column the table is not sorted by, which is
+     * different from a column that cannot sort (no state at all).
+     */
+    sort: ['ascending', 'descending', 'none'],
 } as const;
 
 /** Every governed `data-state` value, flat — the membership check's set. */
@@ -150,6 +232,9 @@ export const STATE_SYNONYMS: Record<string, string> = {
     declined: 'denied',
     canceled: 'cancelled',
     aborted: 'cancelled',
+    asc: 'ascending',
+    desc: 'descending',
+    unsorted: 'none',
 };
 
 /**

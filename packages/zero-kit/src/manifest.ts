@@ -18,15 +18,21 @@
  */
 import type { ManifestComponent, ZeroManifest } from './contract.js';
 import {
+    DOMAIN_FLAG_PREFIX,
     FLAG_VOCABULARY,
     FRAGMENT_VERSION,
+    INTERACTION_STATES,
     PLACEMENT_VOCABULARY,
     LAYOUT_ATTR_NAMES,
     STATE_NAMES,
     STATE_SYNONYMS,
+    TOKEN_CATEGORIES,
     TOKEN_KEY_PATTERN,
     VARIANT_AXES,
     carrierPart,
+    domainFlagKey,
+    MEDIUM_PROPERTIES,
+    RUNTIME_PROPERTIES,
 } from './contract.js';
 
 export { FRAGMENT_VERSION };
@@ -55,6 +61,23 @@ const MODEL_CONCEPT_PATTERN = /^[a-z][A-Za-z0-9]*$/;
 const MODEL_MEMBER_PATTERN = /^[A-Z][A-Za-z0-9]*$/;
 /** The closed key set of a model entry (the schema's `$defs/model`). */
 const MODEL_KEYS = new Set(['name', 'concept', 'type', 'member', 'multiple', 'formControl', 'default', 'change']);
+
+/** A runtime-property name: `--` then kebab-case (the schema's pattern). */
+const RUNTIME_PROPERTY_PATTERN = /^--[a-z0-9]+(-[a-z0-9]+)*$/;
+
+/**
+ * The token grammar a fragment's runtime property may never sit under: the
+ * colour prefix, every scale category's prefix (`--text-` covers
+ * `--text-fixed-` too) and every scalar category's exact name. A runtime
+ * name there would read as a token to every consumer — the vocabulary, the
+ * fit's category collapse (`fit.ts`), a reader — so a `text-editor` or
+ * `color-picker` scope declares none (#456).
+ */
+const TOKEN_GRAMMAR_PREFIXES = ['--color-', ...TOKEN_CATEGORIES.filter((c) => c.shape === 'scale').map((c) => c.prefix)];
+const TOKEN_GRAMMAR_NAMES = new Set<string>(TOKEN_CATEGORIES.filter((c) => c.shape === 'scalar').map((c) => c.prefix));
+
+/** The kit's own names a fragment can never claim, whatever its scope. */
+const RESERVED_RUNTIME_NAMES = new Set<string>([...RUNTIME_PROPERTIES, ...MEDIUM_PROPERTIES]);
 
 export interface ManifestFragment {
     /**
@@ -86,6 +109,18 @@ export function mergeManifests<M extends Pick<ZeroManifest, 'components'>>(
         base.components.map((c) => [c.scope, c.package ?? '@sigx/zero']),
     );
     const merged: ManifestComponent[] = [...base.components];
+    // Runtime property → who declares it, merge-wide. Seeded from the base
+    // (whose own duplicates — progress and radial-progress both write
+    // `--progress-percent` — are zero's business, checked by zero's suite);
+    // a fragment then may claim nothing already in it, since one scope's
+    // name can prefix another's (`acme` and `acme-split` could both claim
+    // `--acme-split-size`).
+    const runtimeOwners = new Map<string, string>();
+    for (const c of base.components) {
+        for (const name of c.runtimeProperties ?? []) {
+            if (!runtimeOwners.has(name)) runtimeOwners.set(name, `${c.package ?? '@sigx/zero'} scope "${c.scope}"`);
+        }
+    }
 
     for (const [index, fragment] of fragments.entries()) {
         const where = typeof fragment?.package === 'string' && fragment.package.length > 0
@@ -181,6 +216,45 @@ export function mergeManifests<M extends Pick<ZeroManifest, 'components'>>(
                         }
                     }
                 }
+                if (part.domainFlags !== undefined) {
+                    // Domain flags (#457): the scope's OWN presence-only
+                    // facts, namespaced under `data-x-` so the shared
+                    // vocabularies stay closed. That is exactly why a name
+                    // the shared vocabularies already give a meaning is
+                    // refused — the namespace is for what zero has no word
+                    // for, not a second spelling of a word it has.
+                    if (!Array.isArray(part.domainFlags) || part.domainFlags.length === 0) {
+                        throw new Error(`[zero-kit] ${at(part.name)} has a "domainFlags" that is not a non-empty array — omit the key when the part carries none`);
+                    }
+                    if (new Set(part.domainFlags).size !== part.domainFlags.length) {
+                        throw new Error(`[zero-kit] ${at(part.name)} lists a name in "domainFlags" twice`);
+                    }
+                    for (const name of part.domainFlags) {
+                        if (typeof name !== 'string' || !TOKEN_KEY_PATTERN.test(name)) {
+                            throw new Error(`[zero-kit] ${at(part.name)} declares domain flag "${String(name)}", which is not a kebab-case identifier — it becomes the attribute ${DOMAIN_FLAG_PREFIX}<name>`);
+                        }
+                        if (flagSet.has(name)) {
+                            throw new Error(`[zero-kit] ${at(part.name)} declares domain flag "${name}", which is a shared flag — declare it in "flags"`);
+                        }
+                        if (STATE_NAMES.has(name)) {
+                            throw new Error(`[zero-kit] ${at(part.name)} declares domain flag "${name}", which is a governed state — declare it in "states"`);
+                        }
+                        if (Object.hasOwn(STATE_SYNONYMS, name)) {
+                            throw new Error(`[zero-kit] ${at(part.name)} declares domain flag "${name}", which is a synonym of state "${STATE_SYNONYMS[name]}" — declare "${STATE_SYNONYMS[name]}" in "states"`);
+                        }
+                        if (Object.hasOwn(INTERACTION_STATES, name)) {
+                            throw new Error(`[zero-kit] ${at(part.name)} declares domain flag "${name}", which is an interaction state (${INTERACTION_STATES[name]}) — recipes key it already`);
+                        }
+                        const key = domainFlagKey(name);
+                        const expected = `[${DOMAIN_FLAG_PREFIX}${name}]`;
+                        if (part.selectors[key] !== expected) {
+                            throw new Error(`[zero-kit] ${at(part.name)} declares domain flag "${name}" but selectors["${key}"] is ${part.selectors[key] === undefined ? 'missing' : `"${part.selectors[key]}"`} — expected "${expected}" (defineAnatomy().toJSON() emits it)`);
+                        }
+                    }
+                    if (part.pseudo) {
+                        throw new Error(`[zero-kit] ${at(part.name)} is a pseudo part — it renders no element to carry a domain flag`);
+                    }
+                }
                 if (part.carries !== undefined) {
                     // A second carrier in one scope (#94): only the named
                     // axes (a custom axis is design-system vocabulary the
@@ -203,6 +277,47 @@ export function mergeManifests<M extends Pick<ZeroManifest, 'components'>>(
                     }
                     if (part.pseudo) {
                         throw new Error(`[zero-kit] ${at(part.name)} is a pseudo part — it renders no element to carry an attribute`);
+                    }
+                }
+                if (part.mirrorsAxes !== undefined) {
+                    // An axis anchor of its own (#514): the runtime copies the
+                    // carrier's whole surface onto it. Only a top-level part
+                    // the carrier cannot reach means anything — and it needs
+                    // an element to hold the attributes.
+                    if (part.mirrorsAxes !== true) {
+                        throw new Error(`[zero-kit] ${at(part.name)} has a "mirrorsAxes" that is not true — it is presence-only, omit the key when the part mirrors nothing`);
+                    }
+                    if (part.name === carrierPart(component)) {
+                        throw new Error(`[zero-kit] ${at(part.name)} is the scope's carrier — it renders the axes already, so it has nothing to mirror`);
+                    }
+                    if (part.parent !== undefined) {
+                        throw new Error(`[zero-kit] ${at(part.name)} mirrors the axes but declares a parent ("${part.parent}") — a mirroring part is a top-level sibling of the carrier, which is why it needs the copy`);
+                    }
+                    for (const key of ['pseudo', 'absorbable', 'carries'] as const) {
+                        if (part[key] !== undefined) {
+                            throw new Error(`[zero-kit] ${at(part.name)} mirrors the axes and declares "${key}" — ${key === 'carries' ? 'it has every axis already' : 'a mirroring part needs an element of its own'}`);
+                        }
+                    }
+                }
+                if (part.absorbable !== undefined) {
+                    // A lent part (#452) renders no element of its own — the
+                    // host's anatomy wins — so everything that needs one is
+                    // out: containing another part, being hidden by the
+                    // runtime, taking layout attributes, projecting a pseudo.
+                    if (part.absorbable !== true) {
+                        throw new Error(`[zero-kit] ${at(part.name)} has an "absorbable" that is not true — it is presence-only, omit the key when the part never lends`);
+                    }
+                    if (part.asChild !== true) {
+                        throw new Error(`[zero-kit] ${at(part.name)} is absorbable without "asChild": true — a part lends its asChild bag, so it must support asChild`);
+                    }
+                    const child = component.parts.find((p) => p.parent === part.name);
+                    if (child) {
+                        throw new Error(`[zero-kit] ${at(part.name)} is absorbable but is the parent of "${child.name}" — an absorbed part renders no element to contain it`);
+                    }
+                    for (const key of ['hiddenIn', 'layout', 'pseudo', 'domainFlags'] as const) {
+                        if (part[key] !== undefined) {
+                            throw new Error(`[zero-kit] ${at(part.name)} is absorbable and declares "${key}" — an absorbed part renders no element of its own`);
+                        }
                     }
                 }
                 for (const state of part.hiddenIn ?? []) {
@@ -319,6 +434,40 @@ export function mergeManifests<M extends Pick<ZeroManifest, 'components'>>(
                             throw new Error(`[zero-kit] ${label}: "${flag}" is presence-only — true or omitted, never ${String(model[flag])}`);
                         }
                     }
+                }
+            }
+            // The runtime properties a fragment declares (#456): each one
+            // becomes a name every recipe may read bare and the lynx target
+            // refuses, so the fragment must own it outright.
+            if (component.runtimeProperties !== undefined) {
+                const label = `${where}: "${component.scope}" runtimeProperties`;
+                if (!Array.isArray(component.runtimeProperties) || component.runtimeProperties.length === 0) {
+                    throw new Error(`[zero-kit] ${label} is not a non-empty array — omit the key when the component writes none`);
+                }
+                if (new Set(component.runtimeProperties).size !== component.runtimeProperties.length) {
+                    throw new Error(`[zero-kit] ${label} lists a property twice`);
+                }
+                const prefix = `--${component.scope}-`;
+                for (const name of component.runtimeProperties) {
+                    if (typeof name !== 'string' || !RUNTIME_PROPERTY_PATTERN.test(name)) {
+                        throw new Error(`[zero-kit] ${label}: "${String(name)}" is not a custom property name — "--" then kebab-case`);
+                    }
+                    if (!name.startsWith(prefix)) {
+                        throw new Error(`[zero-kit] ${label}: "${name}" does not start with "${prefix}" — a fragment's runtime properties carry the scope's own prefix`);
+                    }
+                    if (TOKEN_GRAMMAR_NAMES.has(name) || TOKEN_GRAMMAR_PREFIXES.some((p) => name.startsWith(p))) {
+                        throw new Error(`[zero-kit] ${label}: "${name}" sits under the token grammar — a runtime property there would read as a design token; rename the scope or the property`);
+                    }
+                    if (RESERVED_RUNTIME_NAMES.has(name)) {
+                        throw new Error(`[zero-kit] ${label}: "${name}" is one of the kit's own runtime or medium properties — a fragment cannot claim it`);
+                    }
+                    const claimed = runtimeOwners.get(name);
+                    if (claimed) {
+                        throw new Error(`[zero-kit] ${label}: "${name}" is already declared by ${claimed} — two components cannot claim one runtime property`);
+                    }
+                }
+                for (const name of component.runtimeProperties) {
+                    runtimeOwners.set(name, `${fragment.package} scope "${component.scope}"`);
                 }
             }
             const owner = owners.get(component.scope);

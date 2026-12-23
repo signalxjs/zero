@@ -68,12 +68,72 @@
  *   section restates the same geometry with those, which are this target's
  *   norm (lynx has no RTL flow to make the logical distinction meaningful).
  *
+ * Fifth round of on-device measurement (signalxjs/lynx#1183, iPhone 17 Pro /
+ * iOS 26 simulator + Android emulator, lynx main `96e6c678` with
+ * `@sigx/zero-daisyui` 0.9.0):
+ *
+ * - **`rem` resolves to 14px, not 16px.** Lynx resolves `rem` against the
+ *   engine's default page font size, `DEFAULT_FONT_SIZE_DP 14`
+ *   (`core/renderer/tasm/config.h`, via `LynxEnvConfig::DefaultFontSize()`),
+ *   and nothing a stylesheet can declare moves it. Every rem-based size
+ *   therefore drew 12.5% small: daisy's button ramp
+ *   (`calc(var(--size-field) * 6..14)`) measured 21/28/35/42/49 instead of
+ *   24/32/40/48/56, and a 10rem probe bar drew ~140dp instead of 160.
+ *   Design systems are authored against the web's 16px rem, so the emitter
+ *   rewrites every `rem` length to `px` at {@link LYNX_REM_PX} — in token
+ *   values, declarations, `calc()` operands, raw `targets.lynx.css` and
+ *   keyframes alike (`remToPx`). A translate, not a drop: the result is the
+ *   size the author wrote. The px it produces also takes part in the engine's
+ *   OS font scale, which scales px on font-relevant properties
+ *   (font-size, line-height) only — the same contract a px-authored skin
+ *   always had.
+ *
+ * Sixth round (signalxjs/lynx#1215–#1216, iPhone 17 Pro / iOS 26 simulator,
+ * lynx main `c78a16af` with `@sigx/zero-daisyui` 0.12.0):
+ *
+ * - **An SVG data-URI image fails to decode on iOS.** Lynx hands a
+ *   `background-image: url("data:image/svg+xml,…")` to SDWebImage, which
+ *   cannot decode it (daisy's `--fx-noise` tile, an `feTurbulence` filter):
+ *   `Load backgroundImage failed` / `Downloaded image decode failed`, raised
+ *   as a level-error image failure — the dev client's red error screen on
+ *   every checkbox and radio section, 28 of 28 shots. Every value carrying
+ *   one is refused with a report entry: a token defining it, and every
+ *   declaration reading it directly or through such a token. The texture is
+ *   decorative (daisy paints it at `--noise`, 0 by default).
+ * - **`clip-path` is not applied.** daisy's checkbox tick — a rotated box cut
+ *   to an L by `clip-path: polygon(…)` — drew as the unclipped rotated
+ *   square, a solid diamond. Every `clip-path` declaration is dropped with a
+ *   report entry (the other basic shapes are unmeasured and get the same
+ *   verdict until a probe says otherwise); the recipe's lynx section draws
+ *   the shape another way (the checkbox tick is two borders on a rotated box).
+ *
+ * Seventh round (signalxjs/lynx#1250, iPhone 17 Pro / iOS 26 simulator +
+ * Android emulator, lynx main `bc0d9186` with `@sigx/zero-daisyui` 0.14.0):
+ *
+ * - **The logical sizing properties (`block-size`, `inline-size` and their
+ *   `min-`/`max-` variants) are ignored on lynx.** daisy's divider draws its
+ *   rule thickness only through `block-size`/`inline-size`, so the bare rule
+ *   painted nothing, labelled segments grew to the label row's height and
+ *   the size ramp did nothing. Lynx has no writing modes — every flow is
+ *   horizontal-tb, the same reason the logical spacing spellings are
+ *   restated physically (#1084) — so `block-size` IS `height` and
+ *   `inline-size` IS `width`. The emitter rewrites them
+ *   ({@link LOGICAL_SIZE_PROPERTIES}) in declarations, raw
+ *   `targets.lynx.css` and keyframes bodies: a translate, not a drop.
+ *
  * Three verdicts:
  *
+ *
  * - **translate** — silently, because the result is semantically equivalent:
- *   interaction states onto the runtime-stamped flag classes, anatomy pseudo
+ *   interaction states onto the runtime-stamped flag classes, `selectors:`
+ *   keys that are attribute compounds on `&` (`[data-pressed]`,
+ *   `[data-state="open"]`, …) onto the flag/state classes the anatomy
+ *   declares — with `:not([data-disabled])` elided beside `pressed`, which
+ *   the lynx runtime never stamps on a disabled part (zero#326) — anatomy pseudo
  *   parts onto real part classes, color functions onto culori-baked literals,
- *   `@layer` onto source order, `--text-fixed-*` onto materialized literals.
+ *   `@layer` onto source order, `--text-fixed-*` onto materialized literals,
+ *   `rem` onto `px` at 16px/rem (signalxjs/lynx#1183), the logical sizing
+ *   properties onto `width`/`height` (signalxjs/lynx#1250).
  * - **drop, with a report entry** — the declaration cannot exist on lynx and
  *   losing it is legible styling degradation an author may want to patch in
  *   a lynx recipe section: `hover` states, pseudo-element `selectors:` keys,
@@ -82,7 +142,9 @@
  *   `currentColor`, which never resolves on device (signalxjs/lynx#1079) —
  *   and any logical inset/margin/padding spelling or standalone
  *   `translate`/`rotate`/`scale` property, which resolve on iOS but not on
- *   Android (signalxjs/lynx#1084).
+ *   Android (signalxjs/lynx#1084) — and any SVG data-URI image or
+ *   `clip-path`, which iOS fails to decode / does not apply
+ *   (signalxjs/lynx#1215, #1216).
  * - **reject, failing the build** — the recipe depends on a web runtime
  *   mechanism with no lynx equivalent (`var(--press-x)` and the other
  *   `RUNTIME_PROPERTIES`) or on a value nothing can bake. Silence would ship
@@ -126,20 +188,37 @@ export const INTERACTION_STATE_CLASSES: Record<string, string | null> = {
     active: 'zx-f-pressed',
 };
 
+/** Finds the runtime-published property a declaration name/value references, if any. */
+export type RuntimePropertyMatcher = (text: string) => string | undefined;
+
 /**
- * A reference to a runtime-published property (`var(--press-x)` …) — the
- * web-only mechanism the contract's `RUNTIME_PROPERTIES` doc names. Matching
- * the bare property too (not only `var()`) so a recipe *writing* one of these
- * on lynx is caught as well; both spellings depend on the same absent
- * runtime.
+ * A matcher for references to runtime-published properties
+ * (`var(--press-x)` …) — the web-only mechanism the contract's
+ * `RUNTIME_PROPERTIES` doc names. Built from a name set so a build can pass
+ * `runtimePropertiesOf(manifest)`, which adds what an ecosystem fragment
+ * declares (#456). Matching the bare property too (not only `var()`) so a
+ * recipe *writing* one of these on lynx is caught as well; both spellings
+ * depend on the same absent runtime.
  */
-const RUNTIME_PROPERTY_PATTERN = new RegExp(
-    `(?:^|[^a-zA-Z0-9-])(${RUNTIME_PROPERTIES.map((p) => p.replace(/[-]/g, '\\-')).join('|')})(?![a-zA-Z0-9-])`,
-);
+export function runtimePropertyMatcher(names: Iterable<string>): RuntimePropertyMatcher {
+    const list = [...new Set(names)];
+    // Longest first so a name that prefixes another can never win the
+    // alternation early; the lookarounds already bound it, but the order
+    // makes the reported name the whole one either way.
+    list.sort((a, b) => b.length - a.length);
+    if (list.length === 0) return () => undefined;
+    const pattern = new RegExp(
+        `(?:^|[^a-zA-Z0-9-])(${list.map((p) => p.replace(/[-]/g, '\\-')).join('|')})(?![a-zA-Z0-9-])`,
+    );
+    return (text) => pattern.exec(text)?.[1];
+}
+
+/** The matcher over zero's own `RUNTIME_PROPERTIES` — what a caller without a manifest gets. */
+const DEFAULT_MATCHER = runtimePropertyMatcher(RUNTIME_PROPERTIES);
 
 /** The runtime property a declaration value/name references, if any. */
-export function runtimePropertyIn(text: string): string | undefined {
-    return RUNTIME_PROPERTY_PATTERN.exec(text)?.[1];
+export function runtimePropertyIn(text: string, match: RuntimePropertyMatcher = DEFAULT_MATCHER): string | undefined {
+    return match(text);
 }
 
 /**
@@ -199,6 +278,28 @@ export const hasComparisonFunction = (value: string): boolean =>
     COMPARISON_FUNCTION_PATTERN.test(value);
 
 /**
+ * An SVG data-URI image — `url("data:image/svg+xml,…")`, quoted or not,
+ * base64 or not. iOS Lynx hands it to SDWebImage, which cannot decode it
+ * (measured, signalxjs/lynx#1215: daisy's `--fx-noise` tile, an
+ * `feTurbulence` filter, failed with `Downloaded image decode failed` and
+ * raised the dev client's red error screen). Raster data URIs (`image/png`)
+ * decode and are not matched.
+ */
+const SVG_DATA_URI = /url\(\s*["']?\s*data:image\/svg\+xml/i;
+
+export const hasSvgDataUri = (value: string): boolean => SVG_DATA_URI.test(value);
+
+/** The report detail for a refused SVG data-URI image, shared by both emitters. */
+export const SVG_DATA_URI_DETAIL = 'an SVG data-URI image fails to decode on iOS lynx — SDWebImage reports "Downloaded image decode failed" as a level-error image failure, the dev client\'s red error screen (measured, signalxjs/lynx#1215); dropped — the image is dropped with it, supply a raster or a lynx replacement in the recipe\'s lynx target section if it is not decorative';
+
+/**
+ * `clip-path` — measured not applied on iOS (signalxjs/lynx#1216: daisy's
+ * checkbox tick, a rotated box cut to an L by `polygon()`, drew as the
+ * unclipped square). Dropped wherever it appears, with a report entry.
+ */
+export const CLIP_PATH_DETAIL = 'clip-path is not applied on lynx (measured on iOS, signalxjs/lynx#1216 — daisy\'s polygon-cut checkbox tick drew as the unclipped rotated square); dropped, draw the shape another way (borders, radii, transforms) in the recipe\'s lynx target section';
+
+/**
  * The colour baking itself — `bakeColor`, `bakeColorValue`, `bakeSoft`,
  * `foldConstantCalc` — lives in `../../resolve/color-bake.ts` since #403:
  * the static contrast matrix resolves the same `oklch()` / `color-mix()` /
@@ -208,3 +309,109 @@ export const hasComparisonFunction = (value: string): boolean =>
  * so this target's consumers and tests keep their import.
  */
 export { bakeColor, bakeColorValue, bakeSoft, foldConstantCalc } from '../../resolve/color-bake.js';
+
+/**
+ * The px one `rem` is rewritten to on this target: the web's (and every
+ * design system's authoring) default root font size. Lynx's own rem is the
+ * engine's 14px default page font size (measured, signalxjs/lynx#1183).
+ */
+export const LYNX_REM_PX = 16;
+
+/**
+ * A `rem` length: an optionally signed number (integer, decimal or leading
+ * dot, optional exponent) followed by `rem`, standing alone as a token — not
+ * the tail of an identifier (`--gap-2rem`, `.zx-a-size-2rem`, `p2rem`) and
+ * not followed by more identifier characters. Case-insensitive, as CSS units
+ * are.
+ */
+const REM_LENGTH = /(?<![\w.+-])([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)rem(?![\w-])/gi;
+
+/**
+ * `url(…)` and quoted strings: text a unit rewrite must never touch. A quoted
+ * url is consumed as its string, so a `)` inside it (a data URI's
+ * `filter='url(%23a)'`) cannot end the span early; strings stop at a newline
+ * as CSS strings do, so a stray quote cannot swallow the rest of the sheet.
+ */
+const OPAQUE_SPAN = /url\(\s*(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|[^)'"]*)\s*\)|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/gi;
+
+/** A px count without binary-float noise: 0.875 × 16 is 14, not 13.999…. */
+const formatPx = (px: number): string => {
+    const rounded = Number(px.toFixed(4));
+    return `${Object.is(rounded, -0) ? 0 : rounded}px`;
+};
+
+/**
+ * Rewrite every `rem` length in emitted lynx CSS to `px` at
+ * {@link LYNX_REM_PX} (signalxjs/lynx#1183: lynx resolves 1rem = 14px).
+ *
+ * Runs over finished stylesheet text — both emitters apply it last, so
+ * token values, recipe declarations, `calc()` operands, raw lynx css and
+ * keyframes bodies are all covered by one pass and no emission path can
+ * forget it. `url()` and quoted strings are skipped. Returns the text and
+ * how many lengths it rewrote, so the caller can record the translation.
+ */
+export function remToPx(css: string): { css: string; count: number } {
+    let count = 0;
+    const rewrite = (text: string): string => text.replace(REM_LENGTH, (_whole, num: string) => {
+        count++;
+        return formatPx(Number(num) * LYNX_REM_PX);
+    });
+    let out = '';
+    let last = 0;
+    for (const match of css.matchAll(OPAQUE_SPAN)) {
+        out += rewrite(css.slice(last, match.index)) + match[0];
+        last = match.index + match[0].length;
+    }
+    out += rewrite(css.slice(last));
+    return { css: out, count };
+}
+
+/**
+ * The logical sizing properties and the physical property each one IS on
+ * lynx. Lynx ignores the logical spellings (measured, signalxjs/lynx#1250 —
+ * daisy's divider, whose thickness is only `block-size`/`inline-size`, drew
+ * no rule at all) and has no writing modes, so the block axis is always the
+ * vertical one: `block-size` is `height`, `inline-size` is `width`.
+ */
+export const LOGICAL_SIZE_PROPERTIES: Readonly<Record<string, string>> = {
+    'block-size': 'height',
+    'inline-size': 'width',
+    'min-block-size': 'min-height',
+    'min-inline-size': 'min-width',
+    'max-block-size': 'max-height',
+    'max-inline-size': 'max-width',
+};
+
+/** The report detail for a rewritten logical sizing property, shared by every emission path. */
+export const LOGICAL_SIZE_DETAIL = 'lynx ignores the logical sizing properties (measured, signalxjs/lynx#1250 — daisy\'s divider drew no rule) and has no writing modes, so the block axis is always vertical; rewritten to the physical property it names there';
+
+/**
+ * A logical sizing property in RAW CSS TEXT (`targets.lynx.css`, keyframes
+ * bodies), in declaration position: anchored so a custom property
+ * (`--divider-inline-size:`) or a longer name (`contain-intrinsic-block-size`)
+ * cannot match.
+ */
+const LOGICAL_SIZE_IN_TEXT = /(^|[{;\s])((?:min-|max-)?(?:block|inline)-size)(\s*:)/gi;
+
+/**
+ * Rewrite every logical sizing declaration in raw lynx CSS text to its
+ * physical property (signalxjs/lynx#1250). Returns the text and how many it
+ * rewrote, so the caller can record the translation.
+ */
+export function logicalSizeToPhysical(css: string): { css: string; count: number } {
+    let count = 0;
+    const rewrite = (text: string): string => text.replace(LOGICAL_SIZE_IN_TEXT, (_whole, head: string, prop: string, colon: string) => {
+        count++;
+        return `${head}${LOGICAL_SIZE_PROPERTIES[prop.toLowerCase()]!}${colon}`;
+    });
+    // `url()` and quoted strings are opaque, as in `remToPx`: a `content`
+    // string or a data URI spelling `inline-size:` is not a declaration.
+    let out = '';
+    let last = 0;
+    for (const match of css.matchAll(OPAQUE_SPAN)) {
+        out += rewrite(css.slice(last, match.index)) + match[0];
+        last = match.index + match[0].length;
+    }
+    out += rewrite(css.slice(last));
+    return { css: out, count };
+}

@@ -127,18 +127,24 @@ describe('state legibility', () => {
 
     it('assertion C is pointed at the parts it claims to be pointed at', () => {
         // An assertion nobody can see the scope of is an assertion nobody can
-        // trust. Name the three components it judges and the reason the rest
+        // trust. Name the five components it judges and the reason the rest
         // are out, so a part rename or a new component shows up here as a
-        // change in scope rather than as silence.
+        // change in scope rather than as silence. Input's is the password
+        // `visibility-trigger` (#281): not a disclosure, but a stateful
+        // trigger with no indicator part, so its own on/off must differ —
+        // which is the right demand of a toggle, too. Table's is the
+        // `sort-trigger` (#286), which hands its direction to
+        // `sort-indicator` the way tree-view's trigger does.
         const inFlow = manifest.components
             .filter((c) => !isOverlayComponent(c))
             .filter((c) => c.parts.some((p) => isTriggerPart(p.name) && p.states?.length))
             .map((c) => c.scope);
-        expect(inFlow.sort()).toEqual(['accordion', 'collapsible', 'tree-view']);
+        expect(inFlow.sort()).toEqual(['accordion', 'chat-log', 'collapsible', 'input', 'table', 'tree-view']);
         // …and the escape hatch is load-bearing for exactly one of them: every
         // design system differentiates tree-view on `branch-indicator` and none
-        // on `branch-trigger`, while collapsible and accordion have no
-        // indicator part to hand the signal to.
+        // on `branch-trigger`, while collapsible's and accordion's
+        // `indicator` (#437) is optional, so every design system still
+        // differentiates their triggers themselves.
         const tree = CASES.find((c) => c.ds === 'basic' && c.scope === 'tree-view')!;
         expect(disclosureFindings(tree)).toEqual([]);
         expect(ownGroups(tree, 'branch-trigger')
@@ -454,7 +460,9 @@ describe('the in-flow disclosure control', () => {
         expect(disclosureFindings(c)).toHaveLength(1);
         expect(messages(disclosureFindings(c))[0]).toContain('collapsible.trigger');
         expect(messages(disclosureFindings(c))[0]).toContain('"open"/"closed"');
-        expect(messages(disclosureFindings(c))[0]).toContain('no indicator part');
+        // Since #437 the scope declares an optional indicator: the message
+        // names it as the other place the signal may live.
+        expect(messages(disclosureFindings(c))[0]).toContain('declares "indicator"');
     });
 
     it('the false green: assertion A clears what assertion C reports', () => {
@@ -508,6 +516,9 @@ describe('the in-flow disclosure control', () => {
         const elsewhere = caseFor(treeView, {
             branch: { states: { open: { background: 'gainsboro' }, closed: {} } },
             'branch-trigger': { base: { display: 'flex' }, states: { open: {}, closed: {} } },
+            // The check box's own states, told apart so only the disclosure
+            // finding is left to assert.
+            'node-checkbox': { states: { checked: { background: 'black' }, indeterminate: { background: 'gray' }, unchecked: {} } },
         });
         expect(componentFindings(elsewhere)).toEqual([]);
         expect(disclosureFindings(elsewhere)).toHaveLength(1);

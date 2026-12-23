@@ -28,10 +28,11 @@ const tertiary: ColorValueFor<'button'> = 'tertiary';
 // @ts-expect-error — a typo is rejected under material's register module
 const typo: ColorValueFor<'button'> = 'primry';
 
-// Material's shadow union is the recommended ramp AND the elevation levels.
+// Material's shadow union is the recommended ramp AND the elevation levels,
+// level0 included (#414).
 export type _shadowRamp = MustBeTrue<Equal<
     ZeroVocabulary['tokens']['shadow'],
-    'xs' | 'sm' | 'md' | 'lg' | 'xl' | 'level1' | 'level2' | 'level3' | 'level4' | 'level5'
+    'xs' | 'sm' | 'md' | 'lg' | 'xl' | 'level0' | 'level1' | 'level2' | 'level3' | 'level4' | 'level5'
 >>;
 // Its easings include the two Material-specific curves.
 export type _easings = MustBeTrue<
@@ -39,10 +40,17 @@ export type _easings = MustBeTrue<
 >;
 
 // ── theme names close on the authoring surface ──
-export type _themesClosed = MustBeTrue<Equal<ZeroThemeName, 'material' | 'material-dark'>>;
+// M3's six schemes: light and dark at standard, medium and high contrast (#414).
+export type _themesClosed = MustBeTrue<Equal<ZeroThemeName,
+    'material' | 'material-dark'
+    | 'material-medium-contrast' | 'material-dark-medium-contrast'
+    | 'material-high-contrast' | 'material-dark-high-contrast'
+>>;
 export type _setThemeClosed = MustBeTrue<Equal<
     Parameters<ThemeController['setTheme']>[0],
-    'material' | 'material-dark' | null
+    'material' | 'material-dark'
+    | 'material-medium-contrast' | 'material-dark-medium-contrast'
+    | 'material-high-contrast' | 'material-dark-high-contrast' | null
 >>;
 
 // ── the property union carries the emitted specials ──
@@ -50,9 +58,10 @@ export type _propertyHasLevels = MustBeTrue<
     '--shadow-level3' extends ZeroVocabulary['property'] ? true : false
 >;
 
-// ── material wires button fully; its filtered role set excludes the tonal
-//    surfaces (9 of 13 roles — harvest-from-compiled, not from declaration) ──
-const buttonVariant: VariantValueFor<'button'> = 'ghost';
+// ── material wires button fully, with M3's style names (#415); its filtered
+//    role set excludes the fills and hairlines (8 of 31 roles —
+//    harvest-from-compiled, not from declaration) ──
+const buttonVariant: VariantValueFor<'button'> = 'tonal';
 const buttonSize: SizeScaleFor<'button'> = 'md';
 // @ts-expect-error — `surface-container` is declared but deliberately not wired on button
 const tonal: ColorValueFor<'button'> = 'surface-container';
@@ -70,10 +79,10 @@ const avatarSize: SizeScaleFor<'avatar'> = 'xl';
 const avatarTypo: ColorValueFor<'avatar'> = 'primry';
 
 // ── the still-unwired axis keeps the visible break. `variant` is deferred
-//    on purpose (docs/architecture.md, "The ledgers"): only button wires it, because its
+//    on purpose (docs/architecture.md, "The ledgers"): only button and toggle wire it, because its
 //    vocabulary is convention rather than contract ──
 // @ts-expect-error — avatar accepts data-variant at runtime; nothing wires it
-const avatarVariant: VariantValueFor<'avatar'> = 'solid';
+const avatarVariant: VariantValueFor<'avatar'> = 'filled';
 // @ts-expect-error — empty declared axes reject every bag entry
 const mintedAxis: AxesFor<'button'> = { density: 'compact' };
 

@@ -23,20 +23,34 @@
  * pair in model form. A confirm dialog reads `value` off the `Dialog.Close`
  * that closed it (`<Dialog.Close value="confirm">`) instead of keeping a
  * flag beside the model.
+ *
+ * Focus and scroll (#277): `initialFocus` names the element focused once the
+ * popup opens (over `autofocus` and the platform's first-focusable rule),
+ * `finalFocus` the one focused after it closes (over the element focused
+ * before it opened — or, when that sat in a popup that has since closed,
+ * such as the `Menu.Item` that opened the dialog, that popup's trigger — and
+ * the Trigger last). A modal locks the document's scroll while it shows
+ * (`preventScroll`, default true). Escape and a backdrop press ask first:
+ * `escapeKeyDown` and `interactOutside` fire before the dismissal, and a
+ * handler that calls `preventDefault()` keeps the dialog open.
  */
 import { component, compound, defineInjectable, defineProvide, effect, watch } from 'sigx';
 import type { Define } from 'sigx';
+import { createAxisMirror, INERT_AXIS_MIRROR, type AxisMirror } from '../../behaviors/axis-mirror.js';
 import { createControllableState, createInertState, type ControllableState } from '../../behaviors/controllable.js';
 import { createId } from '../../behaviors/create-id.js';
-import { createDismissable } from '../../behaviors/dismiss.js';
-import { createFocusRestore } from '../../behaviors/focus.js';
+import { askToPrevent, createDismissable, type InteractOutsideEvent } from '../../behaviors/dismiss.js';
+import { createFocusRestore, restoreFocus } from '../../behaviors/focus.js';
+import { createModalDismiss } from '../../behaviors/modal-dismiss.js';
+import { createScrollLockHold } from '../../behaviors/scroll-lock.js';
 import { isFocusVisible } from '../../behaviors/focus-visible.js';
 import { createPressFeedback } from '../../behaviors/press.js';
 import { createTopLayerExit } from '../../behaviors/top-layer-exit.js';
 import { dataAttr, stateAttr } from '../../contract/data-attrs.js';
 import { renderAsChild } from '../../contract/as-child.js';
+import { mergePartProps } from '../../contract/merge-part-props.js';
 import { htmlAttrs, variantAttrs } from '../../contract/props.js';
-import type { PartProps, WithAsChild, WithClass, WithDisabled, WithHtmlAttrs, WithVariantAxes, WithVisuallyHidden } from '../../contract/props.js';
+import type { PartProps, WithAsChild, WithClass, WithDisabled, WithHtmlAttrs, WithInteractionHandlers, WithLend, WithVariantAxes, WithVisuallyHidden } from '../../contract/props.js';
 import { dialogAnatomy } from './anatomy.js';
 import { mountScope } from '../../behaviors/mount-scope.js';
 
@@ -71,11 +85,25 @@ interface DialogContext {
     /** `alertdialog` tightens the pattern: no backdrop dismiss, Cancel takes initial focus. */
     role(): 'dialog' | 'alertdialog';
     ids: { popup: string; title: string; description: string };
+    /** The rendered Trigger — where a non-modal close restores focus when the element focused before opening cannot take it. */
+    trigger: { el: HTMLElement | null };
+    /** The Trigger's axis attributes, mirrored onto the popup (#514, `mirrorsAxes`). */
+    axes: AxisMirror;
     /** Title/Description report their presence so the popup's ARIA refs never dangle. */
     titlePresent(): boolean;
     descriptionPresent(): boolean;
     setTitlePresent(present: boolean): void;
     setDescriptionPresent(present: boolean): void;
+    /** The element to focus once the popup opens; null leaves the platform's choice. */
+    initialFocus(): HTMLElement | null;
+    /** The element to focus once the popup closes; null leaves the default. */
+    finalFocus(): HTMLElement | null;
+    /** Lock the document's scroll while the modal shows. */
+    preventScroll(): boolean;
+    /** Emit `escapeKeyDown`; true when the app prevented the dismissal. */
+    escapeKeyDown(e: KeyboardEvent): boolean;
+    /** Emit `interactOutside`; true when the app prevented the dismissal. */
+    interactOutside(e: InteractOutsideEvent): boolean;
 }
 
 function makeInert(): DialogContext {
@@ -87,10 +115,17 @@ function makeInert(): DialogContext {
         dismissible: () => true,
         role: () => 'dialog',
         ids: { popup: 'zx-dialog-inert', title: 'zx-dialog-inert-title', description: 'zx-dialog-inert-desc' },
+        trigger: { el: null },
+        axes: INERT_AXIS_MIRROR,
         titlePresent: () => false,
         descriptionPresent: () => false,
         setTitlePresent: () => {},
         setDescriptionPresent: () => {},
+        initialFocus: () => null,
+        finalFocus: () => null,
+        preventScroll: () => true,
+        escapeKeyDown: () => false,
+        interactOutside: () => false,
     };
 }
 
@@ -116,6 +151,35 @@ export type DialogRootProps =
      * goes to the least-destructive action — mark it with `Dialog.Cancel`.
      */
     & Define.Prop<'role', 'dialog' | 'alertdialog', false>
+    /**
+     * The element to focus when the popup opens, over `autofocus` (and
+     * `Dialog.Cancel`'s in `alertdialog` mode) and the platform's
+     * first-focusable rule. Returning null keeps the native choice.
+     */
+    & Define.Prop<'initialFocus', () => HTMLElement | null | undefined, false>
+    /**
+     * The element to focus when the popup closes. Returning null (or an
+     * element that cannot take focus) keeps the default: the element focused
+     * before it opened, the trigger of the closed popup that element sat in
+     * (a `Menu.Item`'s menu), then `Dialog.Trigger`.
+     */
+    & Define.Prop<'finalFocus', () => HTMLElement | null | undefined, false>
+    /**
+     * Lock the document's scroll while a modal dialog shows — `overflow:
+     * hidden` on the root, the scrollbar's width compensated. Default true;
+     * a non-modal dialog never locks.
+     */
+    & Define.Prop<'preventScroll', boolean, false>
+    /**
+     * Fires before Escape dismisses the dialog (only when it would —
+     * `dismissible`). `preventDefault()` keeps it open.
+     */
+    & Define.Event<'escapeKeyDown', KeyboardEvent>
+    /**
+     * Fires before a backdrop press dismisses a modal dialog, with the
+     * `click`. `preventDefault()` keeps it open.
+     */
+    & Define.Event<'interactOutside', InteractOutsideEvent>
     & Define.Slot<'default'>;
 
 const DialogRoot = component<DialogRootProps>(({ props, slots, emit, signal }) => {
@@ -170,16 +234,28 @@ const DialogRoot = component<DialogRootProps>(({ props, slots, emit, signal }) =
             title: `${baseId}-title`,
             description: `${baseId}-desc`,
         },
+        trigger: { el: null },
+        axes: createAxisMirror(),
         titlePresent: () => present.title,
         descriptionPresent: () => present.description,
         setTitlePresent: (p) => { present.title = p; },
         setDescriptionPresent: (p) => { present.description = p; },
+        initialFocus: () => props.initialFocus?.() ?? null,
+        finalFocus: () => props.finalFocus?.() ?? null,
+        preventScroll: () => props.preventScroll ?? true,
+        escapeKeyDown: (e) => askToPrevent(e, (ev) => emit('escapeKeyDown', ev)),
+        interactOutside: (e) => askToPrevent(e, (ev) => emit('interactOutside', ev)),
     };
     defineProvide(useDialogContext, () => ctx);
 
     // `showModal()` restores focus natively on close; `show()` does not —
-    // cover the non-modal path so Escape/Close never strand focus.
-    createFocusRestore(() => state.value && !(props.modal ?? true));
+    // cover the non-modal path so Escape/Close never strand focus. Only
+    // while focus is still the popup's to hand back (#262).
+    createFocusRestore(() => state.value && !(props.modal ?? true), {
+        getSurface: () => document.getElementById(ctx.ids.popup),
+        fallback: () => ctx.trigger.el,
+        target: ctx.finalFocus,
+    });
 
     return () => <>{slots.default?.()}</>;
 }, { name: 'Dialog.Root' });
@@ -192,21 +268,47 @@ export type DialogTriggerProps =
     & WithHtmlAttrs
     & WithVariantAxes<'dialog'>
     & WithAsChild
+    /**
+     * The app's handlers, run after the part's own (`onClick` after the
+     * open, `onKeydown` after the press feedback) and skipped while
+     * `disabled`. They reach an `asChild` element through the bag.
+     */
+    & WithInteractionHandlers
+    /**
+     * Another zero part's asChild bag (#452) — a `Tooltip.Trigger`'s, say —
+     * so lenders chain: tooltip → dialog → a `Button.Root` that renders the
+     * element. Its handlers and ref run before the trigger's own, its IDREF
+     * ARIA joins, and its anatomy is dropped: the trigger keeps its own.
+     */
+    & WithLend
     & Define.Slot<'default', PartProps>;
 
-const DialogTrigger = component<DialogTriggerProps>(({ props, slots, signal }) => {
+const DialogTrigger = component<DialogTriggerProps>(({ props, slots, signal, onUnmounted }) => {
     const dialog = useDialogContext();
+    // The popup renders the same axis attributes (#514).
+    onUnmounted(dialog.axes.publish(() => variantAttrs(props)));
     let el: HTMLElement | null = null;
     const focus = signal({ visible: false });
     const press = createPressFeedback({
+        owner: { scope: SCOPE, part: 'trigger' },
         getElement: () => el,
         isDisabled: () => !!props.disabled,
     });
 
-    const bag = (): PartProps => ({
+    // One ref for the part's life: a ref that changed between renders is
+    // patched as detach(null) + attach(el), which a host chaining this one
+    // through `lend` would feel on every re-render.
+    const setEl = (node: HTMLElement | null): void => { el = node; dialog.trigger.el = node; };
+
+    // A lent bag (#452) merges under the part's own: its anatomy dropped,
+    // its handlers and ref chained first.
+    const bag = (): PartProps => mergePartProps(props.lend, {
         ...htmlAttrs(props),
         'data-scope': SCOPE,
         'data-part': 'trigger',
+        // In the bag so a lent class concatenates; kept off an asChild bag,
+        // where the slot's element owns its class.
+        ...(props.asChild ? {} : { class: props.class }),
         ...variantAttrs(props),
         'data-state': stateAttr(dialog.state.value, 'open', 'closed'),
         'data-disabled': dataAttr(props.disabled),
@@ -214,28 +316,37 @@ const DialogTrigger = component<DialogTriggerProps>(({ props, slots, signal }) =
         'aria-haspopup': 'dialog',
         'aria-expanded': dialog.state.value ? 'true' : 'false',
         'aria-controls': dialog.ids.popup,
-        onClick: () => {
-            if (!props.disabled) dialog.state.value = true;
+        onClick: (e: MouseEvent) => {
+            if (props.disabled) return;
+            dialog.state.value = true;
+            props.onClick?.(e);
         },
-        onFocus: () => { focus.visible = isFocusVisible(el); },
+        onFocus: (e: FocusEvent) => {
+            focus.visible = isFocusVisible(el);
+            if (!props.disabled) props.onFocus?.(e);
+        },
         onBlur: (e: FocusEvent) => {
             press.onBlur(e);
             focus.visible = false;
+            if (!props.disabled) props.onBlur?.(e);
         },
-        onKeydown: press.onKeydown,
+        onKeydown: (e: KeyboardEvent) => {
+            press.onKeydown(e);
+            if (!props.disabled) props.onKeydown?.(e);
+        },
         onKeyup: press.onKeyup,
         onPointerdown: press.onPointerdown,
         onPointerup: press.onPointerup,
         onPointercancel: press.onPointercancel,
         onPointerleave: press.onPointerleave,
-        ref: (node: HTMLElement | null) => { el = node; },
-    });
+        ref: setEl,
+    } satisfies PartProps);
 
     return () => {
         const b = bag();
         if (props.asChild) return renderAsChild(slots.default, b);
         return (
-            <button type="button" class={props.class} {...b} disabled={props.disabled}>
+            <button type="button" {...b} disabled={props.disabled}>
                 {slots.default?.(b)}
             </button>
         );
@@ -250,9 +361,15 @@ export type DialogPopupProps =
     & Omit<WithHtmlAttrs, 'id' | 'role'>
     & Define.Slot<'default'>;
 
-const DialogPopup = component<DialogPopupProps>(({ props, slots, onMounted }) => {
+const DialogPopup = component<DialogPopupProps>(({ props, slots, onMounted, onUnmounted }) => {
     const dialog = useDialogContext();
     let el: HTMLDialogElement | null = null;
+    // Focused before `showModal()` — where the native restore aims, and what
+    // `finalFocus`'s default hands off from. Null outside a modal opening.
+    let previous: HTMLElement | null = null;
+    let modalOpen = false;
+    const scrollLock = createScrollLockHold();
+    onUnmounted(() => scrollLock.release());
 
     // A non-modal <dialog> fires no cancel event, so `dismissible` would be
     // a silent no-op without this fallback. Escape only — a non-modal dialog
@@ -263,6 +380,9 @@ const DialogPopup = component<DialogPopupProps>(({ props, slots, onMounted }) =>
         isOpen: () => dialog.state.value && !dialog.modal() && dialog.dismissible(),
         dismiss: () => dialog.requestClose('escape'),
         outsidePress: false,
+        onEscapeKeyDown: (e) => { dialog.escapeKeyDown(e); },
+        // Non-modal: the page stays live; only keys typed inside are ours.
+        ownsKeyboard: 'within',
     });
 
     // A non-modal dialog open on first render is plain markup: emit `open`
@@ -275,6 +395,44 @@ const DialogPopup = component<DialogPopupProps>(({ props, slots, onMounted }) =>
 
     // Outside Chromium the native close waits for the exit to play (#17).
     const exit = createTopLayerExit();
+
+    // The backdrop press and the Escape close request (#260). An
+    // alertdialog never light-dismisses: the pattern exists to interrupt,
+    // so the answer has to be one of its actions (APG; Radix AlertDialog
+    // behaves the same). Escape stays live via `cancel`, under `dismissible`.
+    const guard = createModalDismiss({
+        getElement: () => el,
+        isModalOpen: () => dialog.modal() && dialog.state.value,
+        backdropDismisses: () => dialog.dismissible() && dialog.role() !== 'alertdialog',
+        escapeDismisses: () => dialog.dismissible(),
+        shouldStayOpen: () => dialog.modal() && dialog.state.value,
+        dismissBackdrop: (e) => {
+            if (!dialog.interactOutside(e)) dialog.requestClose('backdrop');
+        },
+        onEscapeKeyDown: (e) => { dialog.escapeKeyDown(e); },
+    });
+
+    /**
+     * After the element closed, by any path: release the scroll lock, and
+     * for a modal hand focus on — the native restore has already run, so
+     * this only moves it on when `finalFocus` names somewhere else or the
+     * restore found nothing to focus (#277).
+     */
+    const afterClose = (): void => {
+        // A close event that lands after a reopen is stale: the dialog showing
+        // now keeps its lock and its focus.
+        if (el?.open) return;
+        scrollLock.release();
+        if (!modalOpen) return;
+        modalOpen = false;
+        const remembered = previous;
+        previous = null;
+        restoreFocus(remembered, {
+            getSurface: () => el,
+            target: dialog.finalFocus,
+            fallback: () => dialog.trigger.el,
+        });
+    };
 
     const scoped = mountScope();
     onMounted(() => scoped(() => {
@@ -295,8 +453,18 @@ const DialogPopup = component<DialogPopupProps>(({ props, slots, onMounted }) =>
                 // A stale result from the last close must not read as this
                 // one's (`close` reports a non-empty returnValue).
                 node.returnValue = '';
-                if (dialog.modal()) node.showModal();
-                else node.show();
+                if (dialog.modal()) {
+                    const active = document.activeElement;
+                    previous = active instanceof HTMLElement ? active : null;
+                    node.showModal();
+                    modalOpen = true;
+                    if (dialog.preventScroll()) scrollLock.hold();
+                } else {
+                    node.show();
+                }
+                // Over autofocus and the dialog focusing steps, which have
+                // just run; null keeps their choice.
+                dialog.initialFocus()?.focus();
             } else if (!open && node.open) {
                 exit.close(node, () => {
                     if (!dialog.state.value && node.open) node.close();
@@ -311,6 +479,7 @@ const DialogPopup = component<DialogPopupProps>(({ props, slots, onMounted }) =>
         return (
             <dialog
                 {...attrs}
+                {...dialog.axes.attrs()}
                 id={dialog.ids.popup}
                 data-scope={SCOPE}
                 data-part="popup"
@@ -329,6 +498,10 @@ const DialogPopup = component<DialogPopupProps>(({ props, slots, onMounted }) =>
                 class={props.class}
                 ref={(node: HTMLDialogElement | null) => { el = node; }}
                 onClose={() => {
+                    // A close request the platform would not let zero cancel
+                    // (see `modal-dismiss`) reopens while the model says open.
+                    if (guard.reopenIfForced()) return;
+                    afterClose();
                     // Still open in the model means zero did not start this
                     // close: a native close() or a <form method="dialog">.
                     dialog.requestClose('programmatic', el?.returnValue || undefined);
@@ -337,28 +510,26 @@ const DialogPopup = component<DialogPopupProps>(({ props, slots, onMounted }) =>
                     // Native Escape: let the model decide. Prevent the default
                     // close and route through state so non-dismissible dialogs
                     // stay open and controlled parents stay authoritative.
+                    guard.noteCancel(e);
                     e.preventDefault();
-                    if (dialog.dismissible()) dialog.requestClose('escape');
+                    // `escapeKeyDown` answered on the keydown, or — for a
+                    // close request with none (focus on <body>, a back
+                    // gesture) — is asked now.
+                    if (dialog.dismissible() && guard.escapeAllowed()) dialog.requestClose('escape');
                 }}
-                onClick={(e: MouseEvent) => {
-                    // A ::backdrop click targets the <dialog> element itself —
-                    // but so does a click on the dialog's own padding. Geometry
-                    // decides: only a pointer position outside the dialog's box
-                    // can be the backdrop. Modal only — a non-modal dialog has
-                    // no backdrop at all. An alertdialog never light-dismisses:
-                    // the pattern exists to interrupt, so the answer has to be
-                    // one of its actions (APG; Radix AlertDialog behaves the
-                    // same). Escape stays live via `cancel` above.
-                    if (dialog.role() === 'alertdialog') return;
-                    if (!dialog.modal() || !dialog.dismissible()) return;
-                    if (!el || e.target !== el) return;
-                    // A keyboard-synthesized click carries no geometry.
-                    if (e.detail === 0) return;
-                    const rect = el.getBoundingClientRect();
-                    const inside = e.clientX >= rect.left && e.clientX <= rect.right
-                        && e.clientY >= rect.top && e.clientY <= rect.bottom;
-                    if (!inside) dialog.requestClose('backdrop');
-                }}
+                // Escape on a non-dismissible modal never becomes a close
+                // request: Chromium stops letting `cancel` be prevented after
+                // the first one without a fresh user activation.
+                onKeydown={guard.onKeydown}
+                // A ::backdrop click targets the <dialog> element itself — but
+                // so does a click on the dialog's own padding, and one pressed
+                // on text inside and released over the backdrop. Geometry
+                // decides, at both ends of the press: only a press that starts
+                // AND ends outside the dialog's box is the backdrop. Modal
+                // only — a non-modal dialog has no backdrop at all.
+                onPointerdown={guard.onPointerdown}
+                onPointercancel={guard.onPointercancel}
+                onClick={guard.onClick}
             >
                 {slots.default?.()}
             </dialog>
@@ -446,6 +617,22 @@ export type DialogCloseProps =
     & WithClass
     & WithHtmlAttrs
     & WithAsChild
+    /**
+     * The app's handlers, skipped while `disabled` and passed to an
+     * `asChild` element through the bag. `onClick` runs BEFORE the close,
+     * and `event.preventDefault()` in it vetoes the close (a "save, then
+     * close" that fails can keep the dialog open). `onKeydown`, `onFocus` and
+     * `onBlur` run after the part's own handling.
+     */
+    & WithInteractionHandlers
+    /**
+     * Another zero part's asChild bag (#452) — a `Tooltip.Trigger`'s, say.
+     * Its handlers and ref run before the close's own, its IDREF ARIA
+     * joins, and its anatomy is dropped: the close keeps its own. Lent on
+     * to a `Button.Root` in turn, the close closes BEFORE the Button's own
+     * `onClick` runs: veto in this part's `onClick`, not the Button's.
+     */
+    & WithLend
     & Define.Slot<'default', PartProps>;
 
 const DialogClose = component<DialogCloseProps>(({ props, slots, signal }) => {
@@ -453,41 +640,63 @@ const DialogClose = component<DialogCloseProps>(({ props, slots, signal }) => {
     let el: HTMLElement | null = null;
     const focus = signal({ visible: false });
     const press = createPressFeedback({
+        owner: { scope: SCOPE, part: 'close' },
         getElement: () => el,
         isDisabled: () => !!props.disabled,
     });
 
-    const bag = (): PartProps => ({
+    // One ref for the part's life: a ref that changed between renders is
+    // patched as detach(null) + attach(el), which a host chaining this one
+    // through `lend` would feel on every re-render.
+    const setEl = (node: HTMLElement | null): void => { el = node; };
+
+    // A lent bag (#452) merges under the part's own: its anatomy dropped,
+    // its handlers and ref chained first.
+    const bag = (): PartProps => mergePartProps(props.lend, {
         ...htmlAttrs(props),
         'data-scope': SCOPE,
         'data-part': 'close',
+        // In the bag so a lent class concatenates; kept off an asChild bag,
+        // where the slot's element owns its class.
+        ...(props.asChild ? {} : { class: props.class }),
         // The native spelling rides along too: an asChild <button> keeps
         // `<form method="dialog">` semantics without re-threading it.
         value: props.value,
         'data-disabled': dataAttr(props.disabled),
         'data-focus-visible': dataAttr(focus.visible),
-        onClick: () => {
-            if (!props.disabled) dialog.requestClose('close', props.value);
+        onClick: (e: MouseEvent) => {
+            if (props.disabled) return;
+            // The app's first, so its preventDefault() can veto the close.
+            props.onClick?.(e);
+            if (e.defaultPrevented) return;
+            dialog.requestClose('close', props.value);
         },
-        onFocus: () => { focus.visible = isFocusVisible(el); },
+        onFocus: (e: FocusEvent) => {
+            focus.visible = isFocusVisible(el);
+            if (!props.disabled) props.onFocus?.(e);
+        },
         onBlur: (e: FocusEvent) => {
             press.onBlur(e);
             focus.visible = false;
+            if (!props.disabled) props.onBlur?.(e);
         },
-        onKeydown: press.onKeydown,
+        onKeydown: (e: KeyboardEvent) => {
+            press.onKeydown(e);
+            if (!props.disabled) props.onKeydown?.(e);
+        },
         onKeyup: press.onKeyup,
         onPointerdown: press.onPointerdown,
         onPointerup: press.onPointerup,
         onPointercancel: press.onPointercancel,
         onPointerleave: press.onPointerleave,
-        ref: (node: HTMLElement | null) => { el = node; },
-    });
+        ref: setEl,
+    } satisfies PartProps);
 
     return () => {
         const b = bag();
         if (props.asChild) return renderAsChild(slots.default, b);
         return (
-            <button type="button" class={props.class} {...b} disabled={props.disabled}>
+            <button type="button" {...b} disabled={props.disabled}>
                 {slots.default?.(b)}
             </button>
         );
@@ -501,6 +710,22 @@ export type DialogCancelProps =
     & WithClass
     & WithHtmlAttrs
     & WithAsChild
+    /**
+     * The app's handlers, skipped while `disabled` and passed to an
+     * `asChild` element through the bag. `onClick` runs BEFORE the close,
+     * and `event.preventDefault()` in it vetoes the close (a "save, then
+     * close" that fails can keep the dialog open). `onKeydown`, `onFocus` and
+     * `onBlur` run after the part's own handling.
+     */
+    & WithInteractionHandlers
+    /**
+     * Another zero part's asChild bag (#452) — a `Tooltip.Trigger`'s, say.
+     * Its handlers and ref run before the cancel's own, its IDREF ARIA
+     * joins, and its anatomy is dropped: the cancel keeps its own. Lent on
+     * to a `Button.Root` in turn, the cancel closes BEFORE the Button's own
+     * `onClick` runs: veto in this part's `onClick`, not the Button's.
+     */
+    & WithLend
     & Define.Slot<'default', PartProps>;
 
 /**
@@ -514,39 +739,61 @@ const DialogCancel = component<DialogCancelProps>(({ props, slots, signal }) => 
     let el: HTMLElement | null = null;
     const focus = signal({ visible: false });
     const press = createPressFeedback({
+        owner: { scope: SCOPE, part: 'cancel' },
         getElement: () => el,
         isDisabled: () => !!props.disabled,
     });
 
-    const bag = (): PartProps => ({
+    // One ref for the part's life: a ref that changed between renders is
+    // patched as detach(null) + attach(el), which a host chaining this one
+    // through `lend` would feel on every re-render.
+    const setEl = (node: HTMLElement | null): void => { el = node; };
+
+    // A lent bag (#452) merges under the part's own: its anatomy dropped,
+    // its handlers and ref chained first.
+    const bag = (): PartProps => mergePartProps(props.lend, {
         ...htmlAttrs(props),
         'data-scope': SCOPE,
         'data-part': 'cancel',
+        // In the bag so a lent class concatenates; kept off an asChild bag,
+        // where the slot's element owns its class.
+        ...(props.asChild ? {} : { class: props.class }),
         'data-disabled': dataAttr(props.disabled),
         'data-focus-visible': dataAttr(focus.visible),
         autofocus: dialog.role() === 'alertdialog' ? true : undefined,
-        onClick: () => {
-            if (!props.disabled) dialog.requestClose('cancel');
+        onClick: (e: MouseEvent) => {
+            if (props.disabled) return;
+            // The app's first, so its preventDefault() can veto the close.
+            props.onClick?.(e);
+            if (e.defaultPrevented) return;
+            dialog.requestClose('cancel');
         },
-        onFocus: () => { focus.visible = isFocusVisible(el); },
+        onFocus: (e: FocusEvent) => {
+            focus.visible = isFocusVisible(el);
+            if (!props.disabled) props.onFocus?.(e);
+        },
         onBlur: (e: FocusEvent) => {
             press.onBlur(e);
             focus.visible = false;
+            if (!props.disabled) props.onBlur?.(e);
         },
-        onKeydown: press.onKeydown,
+        onKeydown: (e: KeyboardEvent) => {
+            press.onKeydown(e);
+            if (!props.disabled) props.onKeydown?.(e);
+        },
         onKeyup: press.onKeyup,
         onPointerdown: press.onPointerdown,
         onPointerup: press.onPointerup,
         onPointercancel: press.onPointercancel,
         onPointerleave: press.onPointerleave,
-        ref: (node: HTMLElement | null) => { el = node; },
-    });
+        ref: setEl,
+    } satisfies PartProps);
 
     return () => {
         const b = bag();
         if (props.asChild) return renderAsChild(slots.default, b);
         return (
-            <button type="button" class={props.class} {...b} disabled={props.disabled}>
+            <button type="button" {...b} disabled={props.disabled}>
                 {slots.default?.(b)}
             </button>
         );

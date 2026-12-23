@@ -35,13 +35,26 @@
  * panel renders docked (`open` in markup) and the design system's compiled
  * CSS hides whichever half the viewport disagrees with until the runtime
  * catches up on mount.
+ *
+ * Focus and scroll (#277), as Dialog: `initialFocus` / `finalFocus` name
+ * where focus goes on open and after close, a modal sheet locks the
+ * document's scroll while it shows (`preventScroll`, default true — the
+ * sheet regime only, never inline or docked), and `escapeKeyDown` /
+ * `interactOutside` fire before an Escape or scrim dismissal, which a
+ * handler's `preventDefault()` cancels.
+ *
+ * A dismissible modal sheet swipes back to its edge (#293): the panel is the
+ * handle, `createSwipe` publishes the drag, and the close reports `swipe`.
  */
 import { component, compound, defineInjectable, defineProvide, effect, watch } from 'sigx';
 import type { Define } from 'sigx';
+import { createAxisMirror, INERT_AXIS_MIRROR, type AxisMirror } from '../../behaviors/axis-mirror.js';
 import { createControllableState, createInertState, type ControllableState } from '../../behaviors/controllable.js';
 import { createId } from '../../behaviors/create-id.js';
-import { createDismissable } from '../../behaviors/dismiss.js';
-import { createFocusRestore } from '../../behaviors/focus.js';
+import { askToPrevent, createDismissable, type InteractOutsideEvent } from '../../behaviors/dismiss.js';
+import { createFocusRestore, restoreFocus } from '../../behaviors/focus.js';
+import { createModalDismiss } from '../../behaviors/modal-dismiss.js';
+import { createScrollLockHold } from '../../behaviors/scroll-lock.js';
 import { breakpointQuery, useMediaQuery } from '../../behaviors/media-query.js';
 import { isFocusVisible } from '../../behaviors/focus-visible.js';
 import { createPressFeedback } from '../../behaviors/press.js';
@@ -50,15 +63,23 @@ import { dataAttr, stateAttr } from '../../contract/data-attrs.js';
 import { renderAsChild } from '../../contract/as-child.js';
 import type { LayoutProp } from '../../contract/layout-attrs.js';
 import { htmlAttrs, variantAttrs } from '../../contract/props.js';
-import type { PartProps, WithAsChild, WithClass, WithDisabled, WithHtmlAttrs, WithVariantAxes, WithVisuallyHidden } from '../../contract/props.js';
+import type { PartProps, WithAsChild, WithClass, WithDisabled, WithHtmlAttrs, WithInteractionHandlers, WithVariantAxes, WithVisuallyHidden } from '../../contract/props.js';
 import type { ZeroBreakpointName } from '../../contract/vocabulary.js';
 import { drawerAnatomy } from './anatomy.js';
 import { mountScope } from '../../behaviors/mount-scope.js';
+import { createSwipe, type SwipeDirection } from '../../behaviors/swipe.js';
 
 const SCOPE = drawerAnatomy.scope;
 
-/** Which reading edge the panel sits on — the logical pair. */
-export type DrawerPlacement = 'start' | 'end';
+/**
+ * Which edge the panel sits on: `start` / `end` are the reading edges (the
+ * logical pair, so RTL mirrors them), `top` / `bottom` the block edges — a
+ * sheet across the viewport's width, which never mirrors (#291).
+ */
+export type DrawerPlacement = 'start' | 'end' | 'top' | 'bottom';
+
+/** A block-edge placement: sheet-only — it has no docked regime. */
+const isBlockPlacement = (p: DrawerPlacement | undefined): boolean => p === 'top' || p === 'bottom';
 
 /**
  * The responsive form of `modal`: a modal sheet strictly below the named
@@ -72,10 +93,19 @@ export interface DrawerModalRange {
 /**
  * What closed the drawer — Dialog's reasons without `cancel`: `close` the
  * `Drawer.Close` part, `escape` the native `cancel` or the inline dismiss
- * layer, `backdrop` a scrim click, and `programmatic` every close zero did
- * not initiate (a model write, a native `close()`, a `<form method="dialog">`).
+ * layer, `backdrop` a scrim click, `swipe` the sheet dragged back to its
+ * edge (#293), and `programmatic` every close zero did not initiate (a model
+ * write, a native `close()`, a `<form method="dialog">`).
  */
-export type DrawerCloseReason = 'close' | 'escape' | 'backdrop' | 'programmatic';
+export type DrawerCloseReason = 'close' | 'escape' | 'backdrop' | 'swipe' | 'programmatic';
+
+/** The swipe that takes a sheet back to its edge: toward its placement. */
+const SWIPE_TOWARD: Record<DrawerPlacement, SwipeDirection> = {
+    start: 'start',
+    end: 'end',
+    top: 'up',
+    bottom: 'down',
+};
 
 /** The `close` event's detail — why the drawer closed, and with what value. */
 export interface DrawerCloseDetail {
@@ -89,6 +119,8 @@ export interface DrawerCloseDetail {
 
 interface DrawerContext {
     state: ControllableState<boolean>;
+    /** The Trigger's axis attributes, mirrored onto the popup (#514, `mirrorsAxes`). */
+    axes: AxisMirror;
     /** Close for a reason: the one write path every zero-owned close takes. */
     requestClose(reason: DrawerCloseReason, value?: string): void;
     modal(): boolean;
@@ -106,6 +138,16 @@ interface DrawerContext {
     /** Title reports its presence so the panel's ARIA ref never dangles. */
     titlePresent(): boolean;
     setTitlePresent(present: boolean): void;
+    /** The element to focus once the panel opens; null leaves the platform's choice. */
+    initialFocus(): HTMLElement | null;
+    /** The element to focus once the panel closes; null leaves the default. */
+    finalFocus(): HTMLElement | null;
+    /** Lock the document's scroll while the sheet shows. */
+    preventScroll(): boolean;
+    /** Emit `escapeKeyDown`; true when the app prevented the dismissal. */
+    escapeKeyDown(e: KeyboardEvent): boolean;
+    /** Emit `interactOutside`; true when the app prevented the dismissal. */
+    interactOutside(e: InteractOutsideEvent): boolean;
 }
 
 function makeInert(): DrawerContext {
@@ -113,6 +155,7 @@ function makeInert(): DrawerContext {
     return {
         state,
         requestClose: () => { state.value = false; },
+        axes: INERT_AXIS_MIRROR,
         modal: () => true,
         dock: undefined,
         dockQuery: undefined,
@@ -124,6 +167,11 @@ function makeInert(): DrawerContext {
         ids: { panel: 'zx-drawer-inert', title: 'zx-drawer-inert-title' },
         titlePresent: () => false,
         setTitlePresent: () => {},
+        initialFocus: () => null,
+        finalFocus: () => null,
+        preventScroll: () => true,
+        escapeKeyDown: () => false,
+        interactOutside: () => false,
     };
 }
 
@@ -155,14 +203,46 @@ export type DrawerRootProps =
     /**
      * `true` (default) a modal sheet, `false` inline, or `{ below: bp }` —
      * a sheet below the breakpoint, docked open inline at or above it. The
-     * form is read once, at setup.
+     * form is read once, at setup. Docking is for the reading edges only: a
+     * `top` / `bottom` drawer given a breakpoint warns and stays a sheet.
      */
     & Define.Prop<'modal', boolean | DrawerModalRange, false>
     & Define.Prop<'dismissible', boolean, false>
-    /** Which reading edge the panel sits on. Default `start`. */
+    /**
+     * Which edge the panel sits on — a reading edge (`start` / `end`) or a
+     * block edge (`top` / `bottom`, a sheet only). Default `start`.
+     */
     & Define.Prop<'placement', DrawerPlacement, false>
     /** Accessible name of the panel when no `Drawer.Title` renders. */
     & Define.Prop<'label', string, false>
+    /**
+     * The element to focus when the panel opens (sheet or inline — never on
+     * docking), over `autofocus` and the platform's first-focusable rule.
+     * Returning null keeps the native choice.
+     */
+    & Define.Prop<'initialFocus', () => HTMLElement | null | undefined, false>
+    /**
+     * The element to focus when the panel closes. Returning null (or an
+     * element that cannot take focus) keeps the default: the element focused
+     * before it opened, the trigger of the closed popup that element sat in,
+     * then `Drawer.Trigger`.
+     */
+    & Define.Prop<'finalFocus', () => HTMLElement | null | undefined, false>
+    /**
+     * Lock the document's scroll while the modal sheet shows. Default true;
+     * an inline or docked panel never locks.
+     */
+    & Define.Prop<'preventScroll', boolean, false>
+    /**
+     * Fires before Escape dismisses the drawer (only when it would —
+     * `dismissible`). `preventDefault()` keeps it open.
+     */
+    & Define.Event<'escapeKeyDown', KeyboardEvent>
+    /**
+     * Fires before a scrim press dismisses the sheet, with the `click`.
+     * `preventDefault()` keeps it open.
+     */
+    & Define.Event<'interactOutside', InteractOutsideEvent>
     & Define.Slot<'default'>;
 
 const DrawerRoot = component<DrawerRootProps>(({ props, slots, emit, signal }) => {
@@ -176,7 +256,18 @@ const DrawerRoot = component<DrawerRootProps>(({ props, slots, emit, signal }) =
     // Read once: the breakpoint names both the media query subscription and
     // the rendered attribute, and neither can be re-pointed after setup.
     const range = props.modal;
-    const dock = typeof range === 'object' && range !== null ? range.below : undefined;
+    const requestedDock = typeof range === 'object' && range !== null ? range.below : undefined;
+    // A block-edge drawer is sheet-only (#291): docking means pinned open
+    // beside the content, which a top or bottom panel has no column for. The
+    // placement is read here with the form, so the regime is fixed at setup.
+    const blockEdge = isBlockPlacement(props.placement);
+    if (requestedDock !== undefined && blockEdge) {
+        console.warn(
+            `[zero] Drawer.Root placement="${props.placement}" cannot dock: modal={{ below: '${requestedDock}' }} `
+            + 'applies to the start/end placements only. The drawer stays a modal sheet at every width.',
+        );
+    }
+    const dock = blockEdge ? undefined : requestedDock;
     // `initial: true` is the server's answer: it cannot see the viewport, so
     // it renders the docked markup and the compiled CSS covers a narrow one.
     const dockQuery = dock === undefined ? undefined : breakpointQuery({ above: dock });
@@ -230,7 +321,10 @@ const DrawerRoot = component<DrawerRootProps>(({ props, slots, emit, signal }) =
 
     const ctx: DrawerContext = {
         state,
+        axes: createAxisMirror(),
         requestClose,
+        // A block-edge drawer that asked to dock is a sheet (see `dock`):
+        // with no breakpoint left, the object form is simply `!== false`.
         modal: () => (dock === undefined ? props.modal !== false : !docked()),
         dock,
         dockQuery,
@@ -245,13 +339,23 @@ const DrawerRoot = component<DrawerRootProps>(({ props, slots, emit, signal }) =
         },
         titlePresent: () => present.title,
         setTitlePresent: (p) => { present.title = p; },
+        initialFocus: () => props.initialFocus?.() ?? null,
+        finalFocus: () => props.finalFocus?.() ?? null,
+        preventScroll: () => props.preventScroll ?? true,
+        escapeKeyDown: (e) => askToPrevent(e, (ev) => emit('escapeKeyDown', ev)),
+        interactOutside: (e) => askToPrevent(e, (ev) => emit('interactOutside', ev)),
     };
     defineProvide(useDrawerContext, () => ctx);
 
     // `showModal()` restores focus natively on close; `show()` does not —
     // cover the inline path so Escape/Close never strand focus.
     // Docked is neither: nothing opened it, so there is nothing to restore.
-    createFocusRestore(() => state.value && !ctx.modal() && !docked());
+    // Only while focus is still the panel's to hand back (#262).
+    createFocusRestore(() => state.value && !ctx.modal() && !docked(), {
+        getSurface: () => document.getElementById(ctx.ids.panel),
+        fallback: () => ctx.trigger.el,
+        target: ctx.finalFocus,
+    });
 
     return () => <>{slots.default?.()}</>;
 }, { name: 'Drawer.Root' });
@@ -264,14 +368,23 @@ export type DrawerTriggerProps =
     & WithHtmlAttrs
     & WithVariantAxes<'drawer'>
     & WithAsChild
+    /**
+     * The app's handlers, run after the part's own (`onClick` after the
+     * open, `onKeydown` after the press feedback) and skipped while
+     * `disabled`. They reach an `asChild` element through the bag.
+     */
+    & WithInteractionHandlers
     & Define.Slot<'default', PartProps>;
 
-const DrawerTrigger = component<DrawerTriggerProps>(({ props, slots, signal }) => {
+const DrawerTrigger = component<DrawerTriggerProps>(({ props, slots, signal, onUnmounted }) => {
     const drawer = useDrawerContext();
+    // The panel renders the same axis attributes (#514).
+    onUnmounted(drawer.axes.publish(() => variantAttrs(props)));
     let el: HTMLElement | null = null;
     const sheetOpen = (): boolean => drawer.state.value && !drawer.docked();
     const focus = signal({ visible: false });
     const press = createPressFeedback({
+        owner: { scope: SCOPE, part: 'trigger' },
         getElement: () => el,
         isDisabled: () => !!props.disabled,
     });
@@ -291,15 +404,24 @@ const DrawerTrigger = component<DrawerTriggerProps>(({ props, slots, signal }) =
         'aria-haspopup': 'dialog',
         'aria-expanded': sheetOpen() ? 'true' : 'false',
         'aria-controls': drawer.ids.panel,
-        onClick: () => {
-            if (!props.disabled) drawer.state.value = true;
+        onClick: (e: MouseEvent) => {
+            if (props.disabled) return;
+            drawer.state.value = true;
+            props.onClick?.(e);
         },
-        onFocus: () => { focus.visible = isFocusVisible(el); },
+        onFocus: (e: FocusEvent) => {
+            focus.visible = isFocusVisible(el);
+            if (!props.disabled) props.onFocus?.(e);
+        },
         onBlur: (e: FocusEvent) => {
             press.onBlur(e);
             focus.visible = false;
+            if (!props.disabled) props.onBlur?.(e);
         },
-        onKeydown: press.onKeydown,
+        onKeydown: (e: KeyboardEvent) => {
+            press.onKeydown(e);
+            if (!props.disabled) props.onKeydown?.(e);
+        },
         onKeyup: press.onKeyup,
         onPointerdown: press.onPointerdown,
         onPointerup: press.onPointerup,
@@ -338,9 +460,14 @@ export type DrawerPanelProps =
     & Omit<WithHtmlAttrs, 'id'>
     & Define.Slot<'default'>;
 
-const DrawerPanel = component<DrawerPanelProps>(({ props, slots, onMounted }) => {
+const DrawerPanel = component<DrawerPanelProps>(({ props, slots, onMounted, onUnmounted }) => {
     const drawer = useDrawerContext();
     let el: HTMLDialogElement | null = null;
+    // Focused before the sheet's `showModal()` — Dialog's bookkeeping.
+    let previous: HTMLElement | null = null;
+    let sheetOpened = false;
+    const scrollLock = createScrollLockHold();
+    onUnmounted(() => scrollLock.release());
 
     // A non-modal <dialog> fires no cancel event, so `dismissible` would be
     // a silent no-op without this fallback. Escape only — an inline drawer
@@ -350,6 +477,9 @@ const DrawerPanel = component<DrawerPanelProps>(({ props, slots, onMounted }) =>
         isOpen: () => drawer.state.value && !drawer.modal() && !drawer.docked() && drawer.dismissible(),
         dismiss: () => drawer.requestClose('escape'),
         outsidePress: false,
+        onEscapeKeyDown: (e) => { drawer.escapeKeyDown(e); },
+        // Non-modal: the page stays live; only keys typed inside are ours.
+        ownsKeyboard: 'within',
     });
 
     // An inline drawer open on first render is plain markup: emit `open` so
@@ -365,8 +495,54 @@ const DrawerPanel = component<DrawerPanelProps>(({ props, slots, onMounted }) =>
     // Outside Chromium the native close waits for the exit to play (#17).
     const exit = createTopLayerExit();
 
+    // The scrim press and the Escape close request — Dialog's guards (#260).
+    const guard = createModalDismiss({
+        getElement: () => el,
+        isModalOpen: () => drawer.modal() && !drawer.docked() && drawer.state.value,
+        backdropDismisses: () => drawer.dismissible(),
+        escapeDismisses: () => drawer.dismissible(),
+        shouldStayOpen: () => drawer.modal() && !drawer.docked() && drawer.state.value,
+        dismissBackdrop: (e) => {
+            if (!drawer.interactOutside(e)) drawer.requestClose('backdrop');
+        },
+        onEscapeKeyDown: (e) => { drawer.escapeKeyDown(e); },
+    });
+
+    /**
+     * After the sheet closed by a close (not a regime switch): release the
+     * scroll lock and hand focus on — Dialog's `afterClose`.
+     */
+    const afterClose = (): void => {
+        scrollLock.release();
+        if (!sheetOpened) return;
+        sheetOpened = false;
+        const remembered = previous;
+        previous = null;
+        restoreFocus(remembered, {
+            getSurface: () => el,
+            target: drawer.finalFocus,
+            fallback: () => drawer.trigger.el,
+        });
+    };
+
     const scoped = mountScope();
     onMounted(() => scoped(() => {
+        // Swipe to dismiss (#293) — the modal sheet only, never inline or
+        // docked furniture, and only a dismissible one: toward the edge the
+        // panel sits on. The gesture is the whole panel; content that can
+        // still scroll the way the drag goes keeps it (see `swipe.ts`).
+        const swipe = el
+            ? createSwipe({
+                el,
+                direction: () => SWIPE_TOWARD[drawer.placement()],
+                enabled: () => drawer.modal() && !drawer.docked() && drawer.state.value && drawer.dismissible(),
+                onDismiss: () => {
+                    drawer.requestClose('swipe');
+                    // A controlled model that stayed open: back to the edge.
+                    if (drawer.state.value) swipe?.reset();
+                },
+            })
+            : null;
         // Up through showModal() — the one open state a regime switch has to
         // take down with close() rather than by the attribute.
         let sheet = false;
@@ -390,6 +566,11 @@ const DrawerPanel = component<DrawerPanelProps>(({ props, slots, onMounted }) =>
                     // of the native restore to a trigger that just hid.
                     const active = document.activeElement as HTMLElement | null;
                     sheet = false;
+                    // Not a close: no focus hand-off, but the lock goes with
+                    // the modal regime.
+                    sheetOpened = false;
+                    previous = null;
+                    scrollLock.release();
                     node.close();
                     node.setAttribute('open', '');
                     if (active && node.contains(active)) active.focus({ preventScroll: true });
@@ -419,12 +600,22 @@ const DrawerPanel = component<DrawerPanelProps>(({ props, slots, onMounted }) =>
                 // A stale result from the last close must not read as this
                 // one's (`close` reports a non-empty returnValue).
                 node.returnValue = '';
+                // A swipe that closed the sheet left its offset for the exit
+                // to start from; the next opening starts from the edge.
+                swipe?.reset();
                 if (drawer.modal()) {
+                    const active = document.activeElement;
+                    previous = active instanceof HTMLElement ? active : null;
                     node.showModal();
                     sheet = true;
+                    sheetOpened = true;
+                    if (drawer.preventScroll()) scrollLock.hold();
                 } else {
                     node.show();
                 }
+                // Over autofocus and the dialog focusing steps, which have
+                // just run; null keeps their choice.
+                drawer.initialFocus()?.focus();
             } else if (!open && node.open) {
                 exit.close(node, () => {
                     if (drawer.state.value || drawer.docked() || !node.open) return;
@@ -441,6 +632,7 @@ const DrawerPanel = component<DrawerPanelProps>(({ props, slots, onMounted }) =>
         return (
             <dialog
                 {...attrs}
+                {...drawer.axes.attrs()}
                 id={drawer.ids.panel}
                 data-scope={SCOPE}
                 data-part="panel"
@@ -471,6 +663,10 @@ const DrawerPanel = component<DrawerPanelProps>(({ props, slots, onMounted }) =>
                     // reopen outran it) is stale, and closing now would take
                     // down the wrong opening.
                     if (el?.open) return;
+                    // A close request the platform would not let zero cancel
+                    // (see `modal-dismiss`) reopens while the model says open.
+                    if (guard.reopenIfForced()) return;
+                    afterClose();
                     // Still open in the model means zero did not start this
                     // close: a native close() or a <form method="dialog">.
                     drawer.requestClose('programmatic', el?.returnValue || undefined);
@@ -493,24 +689,23 @@ const DrawerPanel = component<DrawerPanelProps>(({ props, slots, onMounted }) =>
                     // Native Escape: let the model decide. Prevent the default
                     // close and route through state so non-dismissible drawers
                     // stay open and controlled parents stay authoritative.
+                    guard.noteCancel(e);
                     e.preventDefault();
-                    if (drawer.dismissible()) drawer.requestClose('escape');
+                    if (drawer.dismissible() && guard.escapeAllowed()) drawer.requestClose('escape');
                 }}
-                onClick={(e: MouseEvent) => {
-                    // A ::backdrop click targets the <dialog> element itself —
-                    // but so does a click on the panel's own padding. Geometry
-                    // decides: only a pointer position outside the panel's box
-                    // can be the scrim. Modal only — an inline drawer has no
-                    // backdrop at all.
-                    if (!drawer.modal() || !drawer.dismissible()) return;
-                    if (!el || e.target !== el) return;
-                    // A keyboard-synthesized click carries no geometry.
-                    if (e.detail === 0) return;
-                    const rect = el.getBoundingClientRect();
-                    const inside = e.clientX >= rect.left && e.clientX <= rect.right
-                        && e.clientY >= rect.top && e.clientY <= rect.bottom;
-                    if (!inside) drawer.requestClose('backdrop');
-                }}
+                // Escape on a non-dismissible sheet never becomes a close
+                // request: Chromium stops letting `cancel` be prevented after
+                // the first one without a fresh user activation.
+                onKeydown={guard.onKeydown}
+                // A ::backdrop click targets the <dialog> element itself — but
+                // so does a click on the panel's own padding, and one pressed
+                // on text inside and released over the scrim. Geometry
+                // decides, at both ends of the press: only a press that starts
+                // AND ends outside the panel's box is the scrim. Modal only —
+                // an inline drawer has no backdrop at all.
+                onPointerdown={guard.onPointerdown}
+                onPointercancel={guard.onPointercancel}
+                onClick={guard.onClick}
             >
                 {slots.default?.()}
             </dialog>
@@ -563,6 +758,14 @@ export type DrawerCloseProps =
     & WithClass
     & WithHtmlAttrs
     & WithAsChild
+    /**
+     * The app's handlers, skipped while `disabled` and passed to an
+     * `asChild` element through the bag. `onClick` runs BEFORE the close,
+     * and `event.preventDefault()` in it vetoes the close (a "save, then
+     * close" that fails can keep the drawer open). `onKeydown`, `onFocus` and
+     * `onBlur` run after the part's own handling.
+     */
+    & WithInteractionHandlers
     & Define.Slot<'default', PartProps>;
 
 const DrawerClose = component<DrawerCloseProps>(({ props, slots, signal }) => {
@@ -570,6 +773,7 @@ const DrawerClose = component<DrawerCloseProps>(({ props, slots, signal }) => {
     let el: HTMLElement | null = null;
     const focus = signal({ visible: false });
     const press = createPressFeedback({
+        owner: { scope: SCOPE, part: 'close' },
         getElement: () => el,
         isDisabled: () => !!props.disabled,
     });
@@ -586,15 +790,26 @@ const DrawerClose = component<DrawerCloseProps>(({ props, slots, signal }) => {
         // panel does not close, so a Close there would be a dead control.
         ...dockAttrs(drawer),
         'data-focus-visible': dataAttr(focus.visible),
-        onClick: () => {
-            if (!props.disabled) drawer.requestClose('close', props.value);
+        onClick: (e: MouseEvent) => {
+            if (props.disabled) return;
+            // The app's first, so its preventDefault() can veto the close.
+            props.onClick?.(e);
+            if (e.defaultPrevented) return;
+            drawer.requestClose('close', props.value);
         },
-        onFocus: () => { focus.visible = isFocusVisible(el); },
+        onFocus: (e: FocusEvent) => {
+            focus.visible = isFocusVisible(el);
+            if (!props.disabled) props.onFocus?.(e);
+        },
         onBlur: (e: FocusEvent) => {
             press.onBlur(e);
             focus.visible = false;
+            if (!props.disabled) props.onBlur?.(e);
         },
-        onKeydown: press.onKeydown,
+        onKeydown: (e: KeyboardEvent) => {
+            press.onKeydown(e);
+            if (!props.disabled) props.onKeydown?.(e);
+        },
         onKeyup: press.onKeyup,
         onPointerdown: press.onPointerdown,
         onPointerup: press.onPointerup,

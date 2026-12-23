@@ -24,6 +24,35 @@ describe('defineAnatomy', () => {
         expect(() => JSON.stringify(json)).not.toThrow();
     });
 
+    it('emits and builds domain-flag selectors under the x- key (#457)', () => {
+        const row = defineAnatomy('acme-row', {
+            root: { element: 'div', flags: ['selected'], domainFlags: ['unread', 'has-attachment'] },
+        });
+        const root = row.toJSON().parts[0]!;
+        expect(root.domainFlags).toEqual(['unread', 'has-attachment']);
+        expect(root.selectors['x-unread']).toBe('[data-x-unread]');
+        expect(root.selectors['x-has-attachment']).toBe('[data-x-has-attachment]');
+        // The bare name is not a key: it would collide with states and flags.
+        expect(root.selectors.unread).toBeUndefined();
+        expect(row.selector('root', { flags: ['selected'], domainFlags: ['unread'] }))
+            .toBe('[data-scope="acme-row"][data-part="root"][data-selected][data-x-unread]');
+    });
+
+    it('emits runtimeProperties only when there are some, like models (#456)', () => {
+        // Absent, never empty: the manifest schema holds the key to
+        // `minItems: 1` (validated in zero-kit's schemas suite).
+        expect(a.toJSON()).not.toHaveProperty('runtimeProperties');
+        expect(defineAnatomy('demo', { root: { element: 'div' } }, { runtimeProperties: [] }).toJSON())
+            .not.toHaveProperty('runtimeProperties');
+        const declared = ['--demo-count'] as const;
+        const withRuntime = defineAnatomy('demo', { root: { element: 'div' } }, { runtimeProperties: declared });
+        expect(withRuntime.runtimeProperties).toEqual(['--demo-count']);
+        const json = withRuntime.toJSON();
+        expect(json.runtimeProperties).toEqual(['--demo-count']);
+        // A copy: the JSON is a snapshot, not a view onto the declaration.
+        expect(json.runtimeProperties).not.toBe(declared);
+    });
+
     describe('pseudo parts', () => {
         const withPseudo = defineAnatomy('demo', {
             popup: { element: 'dialog', states: ['open', 'closed'] },
@@ -54,8 +83,8 @@ describe('defineAnatomy', () => {
 describe('anatomy registry', () => {
     it('contains every component', () => {
         expect(Object.keys(anatomies).sort()).toEqual([
-            'accordion', 'alert', 'avatar', 'badge', 'box', 'breadcrumbs', 'button', 'card', 'carousel', 'center', 'chat', 'checkbox', 'collapsible',
-            'combobox', 'container', 'countdown', 'dialog', 'diff', 'divider', 'drawer', 'empty-state', 'field', 'file-upload', 'grid', 'indicator', 'input', 'join', 'kbd', 'menu',
+            'accordion', 'alert', 'app-shell', 'avatar', 'avatar-group', 'badge', 'box', 'breadcrumbs', 'button', 'card', 'carousel', 'center', 'chat', 'chat-log', 'checkbox', 'checkbox-group', 'chip', 'chip-group', 'collapsible',
+            'combobox', 'container', 'countdown', 'dialog', 'diff', 'divider', 'drawer', 'empty-state', 'field', 'fieldset', 'file-upload', 'grid', 'hover-card', 'indicator', 'input', 'join', 'kbd', 'menu', 'menubar',
             'nav-list', 'navbar', 'number-input', 'pagination', 'popover', 'progress', 'radial-progress', 'radio-group',
             'rating-group', 'select', 'skeleton', 'slider', 'spacer', 'spinner', 'stack', 'stats', 'status', 'steps', 'swap', 'switch', 'table', 'tabs',
             'textarea', 'timeline', 'toast', 'toggle', 'toggle-group', 'tooltip',
@@ -112,7 +141,8 @@ describe('anatomy registry', () => {
         // Adding one to the runtime without declaring it here is the drift
         // this pins: the DOM half is asserted by `expectAnatomy`.
         expect([...new Set(declared)].sort()).toEqual([
-            'alert.root', 'avatar.fallback', 'avatar.image', 'tabs.panel', 'tree-view.branch-content',
+            'alert.root', 'avatar.fallback', 'avatar.image', 'breadcrumbs.ellipsis', 'breadcrumbs.item',
+            'chat-log.jump-trigger', 'steps.content', 'tabs.panel', 'tree-view.branch-content',
         ]);
     });
 
@@ -156,6 +186,61 @@ describe('anatomy registry', () => {
         }
     });
 
+    it('no zero anatomy declares a domain flag — the shared vocabularies stay closed (#457)', () => {
+        // Domain flags are the ECOSYSTEM's namespace. A fact zero's own
+        // components need belongs in FLAG_VOCABULARY, where every skin sees it.
+        for (const anatomy of Object.values(anatomies)) {
+            for (const [name, part] of Object.entries(anatomy.parts)) {
+                expect(part.domainFlags, `${anatomy.scope}.${name}`).toBeUndefined();
+            }
+        }
+    });
+
+    // The one declared runtime property outside its own scope's prefix, and
+    // why. A row whose scope stops declaring the name fails as stale.
+    const RUNTIME_PREFIX_EXCEPTIONS: Record<string, Record<string, string>> = {
+        'radial-progress': {
+            '--progress-percent': "shares Progress's percent so one recipe idiom serves both",
+        },
+    };
+
+    it('every declared runtime property carries its own scope\'s prefix, bar the listed exceptions (#537)', () => {
+        const used = new Set<string>();
+        for (const anatomy of Object.values(anatomies)) {
+            const list = anatomy.runtimeProperties;
+            if (list === undefined) continue;
+            // Absent, never empty, and no name twice — the manifest schema's
+            // shape, failed here at the anatomy rather than downstream.
+            expect(list.length, `${anatomy.scope}: empty runtimeProperties — omit it`).toBeGreaterThan(0);
+            expect(new Set(list).size, `${anatomy.scope}: a runtime property listed twice`).toBe(list.length);
+            for (const name of list) {
+                expect(name, `${anatomy.scope}: "${name}"`).toMatch(/^--[a-z0-9]+(?:-[a-z0-9]+)*$/);
+                const exception = RUNTIME_PREFIX_EXCEPTIONS[anatomy.scope]?.[name];
+                if (exception !== undefined) {
+                    used.add(`${anatomy.scope} ${name}`);
+                    continue;
+                }
+                expect(name.startsWith(`--${anatomy.scope}-`), `${anatomy.scope}: "${name}" does not start with "--${anatomy.scope}-"`).toBe(true);
+            }
+        }
+        const rows = Object.entries(RUNTIME_PREFIX_EXCEPTIONS).flatMap(([scope, names]) => Object.keys(names).map((n) => `${scope} ${n}`));
+        expect(rows.filter((row) => !used.has(row)), 'stale exception rows').toEqual([]);
+    });
+
+    it('each declaring anatomy\'s toJSON carries its runtimeProperties (#537)', () => {
+        const declaring = Object.values(anatomies).filter((a) => a.runtimeProperties !== undefined);
+        expect(declaring.map((a) => a.scope).sort()).toEqual([
+            'accordion', 'collapsible', 'countdown', 'diff', 'input', 'progress', 'radial-progress', 'slider', 'table', 'tabs',
+            'textarea', 'toast',
+        ]);
+        for (const anatomy of declaring) {
+            expect(anatomy.toJSON().runtimeProperties, anatomy.scope).toEqual([...anatomy.runtimeProperties!]);
+        }
+        for (const anatomy of Object.values(anatomies).filter((a) => a.runtimeProperties === undefined)) {
+            expect(anatomy.toJSON(), anatomy.scope).not.toHaveProperty('runtimeProperties');
+        }
+    });
+
     it('all states come from the governed vocabulary', () => {
         // Flags have been governed from the start; this is the symmetric half
         // (#317 item 3). A state outside the vocabulary is either a synonym —
@@ -187,10 +272,13 @@ describe('anatomy registry', () => {
         }
         // Every part the runtime stamps `data-placement` on, and no other:
         // the six anchored-position popups, toast's viewport/root pair, and
-        // the content-tier parts that anchor along an axis (#334).
+        // the content-tier parts that anchor along an axis (#334), and
+        // input's adornment and affix, which name the control edge they sit
+        // at (#281, #467),
+        // and divider's label, the rule edge it is set at (#298).
         // The DOM half is asserted by expectAnatomy in each component's tests.
         expect(declared.sort()).toEqual([
-            'chat.root', 'combobox.popup', 'drawer.panel', 'indicator.item', 'menu.popup', 'menu.sub-popup',
+            'chat.root', 'combobox.popup', 'divider.label', 'drawer.panel', 'hover-card.popup', 'indicator.item', 'input.adornment', 'input.affix', 'menu.popup', 'menu.sub-popup',
             'popover.popup', 'select.popup', 'timeline.content', 'toast.root', 'toast.viewport', 'tooltip.popup',
         ]);
     });
@@ -232,6 +320,80 @@ describe('anatomy registry', () => {
         }
         expect(carrying).toContain('timeline.marker');
         expect(carrying).toContain('steps.item');
+        expect(carrying).toContain('stats.item');
+    });
+
+    it('an absorbable part is an asChild part with no element-bound declarations, never a parent', () => {
+        // `absorbable` (#452/#493): the part may lend its asChild bag to a
+        // host through `lend`, and then renders no element of its own — so
+        // it cannot contain another part, and `hiddenIn`, `layout` and
+        // `pseudo` would each describe an element that is not there.
+        type Part = { absorbable?: unknown; asChild?: unknown; parent?: string; hiddenIn?: unknown; layout?: unknown; pseudo?: unknown };
+        const absorbable: string[] = [];
+        for (const anatomy of Object.values(anatomies)) {
+            const parts: Record<string, Part> = anatomy.parts;
+            const parents = new Set(Object.values(parts).map((p) => p.parent).filter((p) => p !== undefined));
+            for (const [name, part] of Object.entries(parts)) {
+                if (!('absorbable' in part)) continue;
+                const at = `${anatomy.scope}.${name}`;
+                absorbable.push(at);
+                expect(part.absorbable, `${at}: absorbable is presence-only — true or omitted`).toBe(true);
+                expect(part.asChild, `${at}: an absorbable part lends its asChild bag, so it must support asChild`).toBe(true);
+                expect(parents.has(name), `${at}: an absorbed part renders no element, so no part can sit inside it`).toBe(false);
+                expect(part.hiddenIn, `${at}: absorbable with hiddenIn`).toBeUndefined();
+                expect(part.layout, `${at}: absorbable with layout`).toBeUndefined();
+                expect(part.pseudo, `${at}: absorbable with pseudo`).toBeUndefined();
+            }
+        }
+        expect(absorbable.sort()).toEqual([
+            // Non-native mode only (#453): a <summary> cannot be lent.
+            'collapsible.trigger',
+            'dialog.cancel', 'dialog.close', 'dialog.trigger',
+            'hover-card.trigger',
+            'menu.context-trigger', 'menu.trigger',
+            'popover.close', 'popover.trigger',
+            'tooltip.trigger',
+        ]);
+        // The responsive Drawer's trigger hides itself through its own
+        // anatomy when docked (`data-l-dock-above`), so it cannot be lent in
+        // v1 (#452 decision F) — nor can its close.
+        for (const [name, part] of Object.entries<Part>(anatomies.drawer.parts)) {
+            expect(part.absorbable, `drawer.${name} must not be absorbable`).toBeUndefined();
+        }
+    });
+
+    it('a part that mirrors the axes is a top-level sibling of its carrier', () => {
+        // `mirrorsAxes` (#514): the runtime copies the carrier's whole axis
+        // surface onto the part, and the compiler anchors axis rules there.
+        // That only means something for a part the carrier can never reach
+        // — top-level, not the carrier, rendering an element of its own —
+        // and a part that has every axis re-carries none on top.
+        type Part = { mirrorsAxes?: unknown; parent?: string; pseudo?: unknown; absorbable?: unknown; carries?: unknown };
+        const mirroring: string[] = [];
+        for (const anatomy of Object.values(anatomies)) {
+            const parts: Record<string, Part> = anatomy.parts;
+            const carrier = 'root' in parts ? 'root' : Object.keys(parts)[0];
+            for (const [name, part] of Object.entries(parts)) {
+                if (!('mirrorsAxes' in part)) continue;
+                const at = `${anatomy.scope}.${name}`;
+                mirroring.push(at);
+                expect(part.mirrorsAxes, `${at}: mirrorsAxes is presence-only — true or omitted`).toBe(true);
+                expect(name, `${at}: the carrier cannot mirror itself`).not.toBe(carrier);
+                expect(part.parent, `${at}: a mirroring part is top-level`).toBeUndefined();
+                expect(part.pseudo, `${at}: mirrorsAxes with pseudo`).toBeUndefined();
+                expect(part.absorbable, `${at}: mirrorsAxes with absorbable`).toBeUndefined();
+                expect(part.carries, `${at}: mirrorsAxes with carries`).toBeUndefined();
+            }
+        }
+        // The fragment-rooted scopes: each popup takes its trigger's axes.
+        expect(mirroring.sort()).toEqual([
+            'dialog.popup',
+            'drawer.panel',
+            'hover-card.popup',
+            'menu.popup',
+            'popover.popup',
+            'tooltip.popup',
+        ]);
     });
 
     it('a paint declaration is consistent with its own part', () => {

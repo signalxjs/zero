@@ -19,6 +19,22 @@ import type { ColorValueFor } from '../../contract/vocabulary.js';
 
 export type ToastRole = 'status' | 'alert';
 
+/**
+ * Where a toast's work stands — rendered as `data-state` on `Toast.Indicator`.
+ * `toaster.promise()` drives it (`loading`, then `complete` or `error`); a
+ * plain toast has none, and its indicator renders nothing.
+ */
+export type ToastStatus = 'loading' | 'complete' | 'error';
+
+/**
+ * What dismissed a toast, as `ToastOptions.onDismiss` reports it: `timeout`
+ * its duration ran out, `close` the `Toast.Close` part, `escape` Escape on
+ * the toast, `swipe` a swipe past the threshold (#293), and `programmatic`
+ * every `dismiss()` zero did not initiate — an app's own call, `dismiss()`
+ * with no id.
+ */
+export type ToastDismissReason = 'timeout' | 'close' | 'escape' | 'swipe' | 'programmatic';
+
 export interface ToastActionData {
     label: string;
     onClick?: () => void;
@@ -37,8 +53,40 @@ export interface ToastOptions {
     duration?: number;
     /** Data for the stock composition's action button. */
     action?: ToastActionData;
+    /** Work status, shown by `Toast.Indicator`; `toaster.promise()` sets it for you. */
+    status?: ToastStatus;
     /** App payload for custom viewport slots. */
     data?: unknown;
+    /**
+     * Runs once when the toast is dismissed, with the reason — before its
+     * exit plays. Not for `remove()`, which is the end of an exit (or a
+     * hard drop), not a dismissal.
+     */
+    onDismiss?: (reason: ToastDismissReason) => void;
+}
+
+/**
+ * One stage of a promise toast: a title alone, or the options of an
+ * ordinary toast (its `id` and `status` are the promise's to set).
+ */
+export type ToastInput = string | Omit<ToastOptions, 'id' | 'status'>;
+
+export interface ToastPromiseOptions<T> {
+    /** Stable identity, as for `create()`. */
+    id?: string;
+    /** Shown while the promise is pending — sticky, with `status: 'loading'`. */
+    loading: ToastInput;
+    /**
+     * Replaces the loading content when the promise resolves (`status: 'complete'`).
+     * A mapper that throws settles the error stage instead: what it threw is
+     * the reason passed to `error` (when `error` is a function).
+     */
+    success: ToastInput | ((value: T) => ToastInput);
+    /**
+     * Replaces the loading content when the promise rejects (`status: 'error'`).
+     * A mapper that throws still settles the error stage, keeping the loading copy.
+     */
+    error: ToastInput | ((error: unknown) => ToastInput);
 }
 
 export interface ToastData {
@@ -51,6 +99,7 @@ export interface ToastData {
     role: ToastRole;
     duration: number;
     action?: ToastActionData;
+    status?: ToastStatus;
     data?: unknown;
 }
 
@@ -68,8 +117,19 @@ export interface Toaster {
     count(): number;
     create(options?: ToastOptions): string;
     update(id: string, options: Partial<ToastOptions>): void;
-    /** Begin a toast's exit (all toasts when no id). Removal follows the exit animation. */
-    dismiss(id?: string): void;
+    /**
+     * One toast for the life of a promise: `loading` while it is pending
+     * (sticky — no auto-dismiss), then updated in place with `success` or
+     * `error` and the default duration restored (unless that stage sets its
+     * own). Returns the toast's id; the promise itself is not changed, and
+     * a rejection is handled here rather than surfacing as unhandled.
+     */
+    promise<T>(promise: PromiseLike<T>, options: ToastPromiseOptions<T>): string;
+    /**
+     * Begin a toast's exit (all toasts when no id). Removal follows the exit
+     * animation. `reason` is what `onDismiss` hears (`programmatic` by default).
+     */
+    dismiss(id?: string, reason?: ToastDismissReason): void;
     /** Drop immediately, no exit — `<Toast.Root>` calls this after the exit plays. */
     remove(id?: string): void;
     /** Suspend auto-dismiss timers, banking the time left on each. */
@@ -96,6 +156,15 @@ export function createToaster(options: ToasterOptions = {}): Toaster {
     const timers = new Map<string, { handle: ReturnType<typeof setTimeout> | null; deadline: number; remaining: number }>();
     let paused = false;
     let serial = 0;
+    // `onDismiss` callbacks by id, outside the signal: a function is not state.
+    // Taken (deleted) when called, so a toast reports one dismissal.
+    const listeners = new Map<string, (reason: ToastDismissReason) => void>();
+    const report = (id: string, reason: ToastDismissReason): void => {
+        const listener = listeners.get(id);
+        if (!listener) return;
+        listeners.delete(id);
+        listener(reason);
+    };
 
     const find = (id: string): ToastData | undefined =>
         state.items.find((t) => t.id === id) ?? pending.find((t) => t.id === id);
@@ -115,7 +184,7 @@ export function createToaster(options: ToasterOptions = {}): Toaster {
             return;
         }
         timers.set(item.id, {
-            handle: setTimeout(() => dismiss(item.id), ms),
+            handle: setTimeout(() => dismiss(item.id, 'timeout'), ms),
             deadline: Date.now() + ms,
             remaining: ms,
         });
@@ -145,6 +214,7 @@ export function createToaster(options: ToasterOptions = {}): Toaster {
 
     const hardRemove = (id: string): void => {
         disarm(id);
+        listeners.delete(id);
         const queuedAt = pending.findIndex((t) => t.id === id);
         if (queuedAt !== -1) {
             pending.splice(queuedAt, 1);
@@ -156,17 +226,19 @@ export function createToaster(options: ToasterOptions = {}): Toaster {
         promote();
     };
 
-    const dismiss = (id?: string): void => {
+    const dismiss = (id?: string, reason: ToastDismissReason = 'programmatic'): void => {
         if (id === undefined) {
+            for (const queued of pending) report(queued.id, reason);
             pending.length = 0;
             state.queued = 0;
             // Snapshot the ids — dismissing an unopened toast mutates the list.
-            for (const itemId of state.items.map((t) => t.id)) dismiss(itemId);
+            for (const itemId of state.items.map((t) => t.id)) dismiss(itemId, reason);
             return;
         }
         const item = find(id);
         if (!item) return;
         disarm(id);
+        report(id, reason);
         // Never shown (still entering, or still queued): nothing to animate.
         if (!item.open) hardRemove(id);
         else item.open = false;
@@ -180,7 +252,9 @@ export function createToaster(options: ToasterOptions = {}): Toaster {
         if (patch.color !== undefined) item.color = patch.color;
         if (patch.role !== undefined) item.role = patch.role;
         if (patch.action !== undefined) item.action = patch.action;
+        if (patch.status !== undefined) item.status = patch.status;
         if (patch.data !== undefined) item.data = patch.data;
+        if (patch.onDismiss !== undefined) listeners.set(id, patch.onDismiss);
         if (patch.duration !== undefined) {
             item.duration = patch.duration;
             if (state.items.some((t) => t.id === id)) arm(item, patch.duration);
@@ -201,8 +275,10 @@ export function createToaster(options: ToasterOptions = {}): Toaster {
             role: options.role ?? 'status',
             duration: options.duration ?? defaultDuration,
             action: options.action,
+            status: options.status,
             data: options.data,
         };
+        if (options.onDismiss) listeners.set(item.id, options.onDismiss);
         if (state.items.length >= max) {
             pending.push(item);
             state.queued = pending.length;
@@ -212,17 +288,61 @@ export function createToaster(options: ToasterOptions = {}): Toaster {
         return item.id;
     };
 
+    const stage = (input: ToastInput): Omit<ToastOptions, 'id' | 'status'> =>
+        typeof input === 'string' ? { title: input } : input;
+
+    const promise = <T>(pending: PromiseLike<T>, options: ToastPromiseOptions<T>): string => {
+        const id = create({ ...stage(options.loading), id: options.id, status: 'loading', duration: Infinity });
+        // Gone before it settled (dismissed, or cleared): nothing to update.
+        const settle = (status: ToastStatus, input: ToastInput): void => {
+            if (!find(id)) return;
+            const next = stage(input);
+            update(id, { ...next, duration: next.duration ?? defaultDuration, status });
+        };
+        // The stage mappers are user code: one that throws must not turn the
+        // handled rejection back into an unhandled one. A throwing `success`
+        // mapper settles the error stage, handing what it threw to `error` as
+        // the reason; a throwing
+        // `error` mapper still settles the error stage, keeping the loading
+        // copy, since there is nothing left to map.
+        const fail = (reason: unknown): void => {
+            let input: ToastInput = {};
+            try {
+                input = typeof options.error === 'function' ? options.error(reason) : options.error;
+            } catch {
+                // Nothing to map: the status alone moves to error.
+            }
+            settle('error', input);
+        };
+        pending.then(
+            (value) => {
+                let input: ToastInput;
+                try {
+                    input = typeof options.success === 'function' ? options.success(value) : options.success;
+                } catch (thrown) {
+                    fail(thrown);
+                    return;
+                }
+                settle('complete', input);
+            },
+            fail,
+        );
+        return id;
+    };
+
     return {
         toasts: () => state.items,
         count: () => state.items.length + state.queued,
         create,
         update,
+        promise,
         dismiss,
         remove: (id?: string) => {
             if (id === undefined) {
                 pending.length = 0;
                 state.queued = 0;
                 for (const t of state.items) disarm(t.id);
+                listeners.clear();
                 state.items = [];
                 return;
             }
@@ -243,7 +363,7 @@ export function createToaster(options: ToasterOptions = {}): Toaster {
             paused = false;
             for (const [id, timer] of timers) {
                 timer.deadline = Date.now() + timer.remaining;
-                timer.handle = setTimeout(() => dismiss(id), timer.remaining);
+                timer.handle = setTimeout(() => dismiss(id, 'timeout'), timer.remaining);
             }
         },
     };

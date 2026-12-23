@@ -16,12 +16,14 @@ export type {
     ShadowKey,
     SpaceKey,
     TrackingKey,
+    TypeRoleDecl,
     TypographyDecl,
     WeightKey,
     RolesDecl,
     Scale,
     ScopeVocabulary,
     SizeKey,
+    StructuralMap,
     SystemTokens,
     TextKey,
     ThemeColors,
@@ -31,17 +33,25 @@ export type {
     TokensInput,
 } from './tokens.js';
 export { defineTokens } from './tokens.js';
+export type { ResolvedStructural } from './structural.js';
+export { resolveStructural, structuralToken, structuralTokenMap } from './structural.js';
 export { compileTokensCss } from './targets/web/tokens-css.js';
 export { compileBreakpointsCss } from './targets/web/breakpoints-css.js';
 
 export type { TypeScale } from './scale.js';
+export type { TypeRoleField } from './type-roles.js';
+export { TYPE_ROLE_FIELDS, typeRoleProperties, withTypeRoles } from './type-roles.js';
 export { generateTypeScale } from './scale.js';
 export type { DerivePaletteOptions, DeriveThemePairOptions, Harmony, Oklch, RoleSeed } from './palette.js';
 export { clampChroma, contrastRatio, derivePalette, deriveThemePair, formatOklch, solveContentLightness } from './palette.js';
 
 export { LAYOUT_SCOPES, layoutCss, layoutRecipes, layoutScopes } from './layout-recipes.js';
+export type { DocumentCssOptions, DocumentGround } from './document-css.js';
+export { documentCss } from './document-css.js';
 export type { TableStackPart } from './table-stack.js';
 export { tableStackAt, tableStackCss } from './table-stack.js';
+export type { PopupArrowOptions } from './popup-arrow.js';
+export { popupArrow, popupArrowHost } from './popup-arrow.js';
 
 export type { FitReport } from './fit.js';
 export { explainFit, fitRecipes, fitRecipesToVocabulary } from './fit.js';
@@ -91,6 +101,10 @@ export {
 } from './targets/web/components-dts.js';
 export type { ComponentsEmitOptions } from './targets/web/components-dts.js';
 export { compileRegisterDts, compileRegisterJs } from './targets/web/register-dts.js';
+// The lynx guard's matcher over a runtime-property set — build one from
+// `runtimePropertiesOf(manifest)` to refuse a fragment's declared names (#456).
+export { runtimePropertyMatcher } from './targets/lynx/capabilities.js';
+export type { RuntimePropertyMatcher } from './targets/lynx/capabilities.js';
 export { axisClaims, defineDesignSystem, compileDesignSystem, externalPackage, offeredFor, undeclaredAxes } from './design-system.js';
 
 export type {
@@ -220,6 +234,7 @@ export type {
     RecommendedSize,
     SizeScale,
     BaseSurfaceToken,
+    StructuralCategory,
     TokenCategory,
     TokenCategoryId,
     TokenCategoryShape,
@@ -238,6 +253,7 @@ export {
     BASE_SURFACE_TOKEN_LIST,
     LAYER_ORDER_STATEMENT,
     TOKEN_CATEGORIES,
+    STRUCTURAL_ROLES,
     TOKEN_KEY_PATTERN,
     AXIS_VALUE_PATTERN,
     TEXT_FIXED_PREFIX,
@@ -246,6 +262,10 @@ export {
     tokenProperty,
     carrierPart,
     carriersOf,
+    axisAnchor,
+    partFlagKeys,
+    domainFlagKey,
+    DOMAIN_FLAG_PREFIX,
     reachesCarrier,
     defaultSwatch,
     resolveRoles,
@@ -258,5 +278,9 @@ export {
     VARIANT_AXES,
     RESERVED_AXES,
     RUNTIME_PROPERTIES,
+    BEHAVIOR_RUNTIME_PROPERTIES,
+    runtimePropertiesOf,
+    POSITION_PROPERTIES,
+    ARROW_PROPERTIES,
     MEDIUM_PROPERTIES,
 } from './contract.js';

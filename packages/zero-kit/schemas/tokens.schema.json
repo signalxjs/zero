@@ -11,7 +11,7 @@
     ],
     "properties": {
         "roles": {
-            "description": "The design system's color role vocabulary. Every role emits --color-<role>, plus -content / -soft per its declaration. Omitted \u2192 the recommended eight (primary, secondary, accent, neutral, info, success, warning, error). Role names must be bare kebab-case identifiers starting with a letter \u2014 they become --color-<role>.",
+            "description": "The design system's color role vocabulary. Every role emits --color-<role>, plus -content / -soft / -soft-content per its declaration. Omitted \u2192 the recommended eight (primary, secondary, accent, neutral, info, success, warning, error). Role names must be bare kebab-case identifiers starting with a letter \u2014 they become --color-<role>.",
             "type": "object",
             "propertyNames": {
                 "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$"
@@ -116,7 +116,7 @@
             }
         },
         "custom": {
-            "description": "DS-declared custom tokens: name \u2192 metadata. Values live per-theme in each theme's `custom`. Names may be spelled with or without the leading `--`.",
+            "description": "DS-declared custom tokens: name \u2192 metadata. Values live in `system.custom` (design-system level, emitted once under :root) and/or in each theme's `custom` (which wins). Names may be spelled with or without the leading `--`.",
             "type": "object",
             "additionalProperties": {
                 "type": "object",
@@ -134,7 +134,7 @@
             }
         },
         "contrast": {
-            "description": "Contrast floors over the design system's own tokens, checked in every theme by `sigx zero:validate` beside the role pairs \u2014 how a `custom` colour token is measured. `fg`/`bg` name a declared custom token or a colour token (a role, its -content/-soft, a base surface), with or without `--`; a `color-` prefix always means the colour token. Below `min` is an error.",
+            "description": "Contrast floors over the design system's own tokens, checked in every theme by `sigx zero:validate` beside the role pairs \u2014 how a `custom` colour token is measured. `fg`/`bg` name a declared custom token or a colour token (a role, its -content/-soft/-soft-content, a base surface), with or without `--`; a `color-` prefix always means the colour token. Below `min` is an error.",
             "type": "array",
             "items": {
                 "type": "object",
@@ -243,7 +243,11 @@
                     "type": "boolean"
                 },
                 "soft": {
-                    "description": "Emit a <role>-soft tint (explicit value or softMix derivation). Default true.",
+                    "description": "Emit a <role>-soft tint (explicit value or softMix derivation) and its ink, <role>-soft-content (explicit value, else the role colour; contrast-checked against the tint, #421). Default true.",
+                    "type": "boolean"
+                },
+                "axis": {
+                    "description": "Whether the role is a value of the color axis. Default: inferred \u2014 a role with content: false or soft: false is a fill, every other role an axis value (#425).",
                     "type": "boolean"
                 },
                 "description": {
@@ -303,7 +307,7 @@
             }
         },
         "typography": {
-            "description": "The design system's typographic voice. `fonts` is FAMILIES \u2014 sizes are --text-*, listed in `sizes` or generated from `scale`.",
+            "description": "The design system's typographic voice. `fonts` is FAMILIES \u2014 sizes are --text-*, listed in `sizes` or generated from `scale`; `roles` names composite type roles over the ramps.",
             "type": "object",
             "additionalProperties": false,
             "properties": {
@@ -324,6 +328,66 @@
                 },
                 "scale": {
                     "$ref": "#/$defs/typeScale"
+                },
+                "roles": {
+                    "description": "Composite type roles (#423): name \u2192 { size, leading, weight, tracking, font? }. Each field folds into its ramp under the role's name (--text-<role>, --leading-<role>, --weight-<role>, --tracking-<role>, --font-<role>), and the DS manifest records the role as a unit. A role name must not also be a key of a ramp it folds into.",
+                    "type": "object",
+                    "propertyNames": {
+                        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+                    },
+                    "additionalProperties": {
+                        "$ref": "#/$defs/typeRole"
+                    }
+                }
+            }
+        },
+        "typeRole": {
+            "description": "One composite type role. `leading` is a unitless multiplier like every --leading-* value; `font` is a family stack or a reference to one.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+                "size",
+                "leading",
+                "weight",
+                "tracking"
+            ],
+            "properties": {
+                "size": {
+                    "$ref": "#/$defs/tokenValue"
+                },
+                "leading": {
+                    "$ref": "#/$defs/tokenValue"
+                },
+                "weight": {
+                    "$ref": "#/$defs/tokenValue"
+                },
+                "tracking": {
+                    "$ref": "#/$defs/tokenValue"
+                },
+                "font": {
+                    "$ref": "#/$defs/tokenValue"
+                }
+            }
+        },
+        "typeRoleOverride": {
+            "description": "A per-theme restatement of a declared type role \u2014 only the fields that differ.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "size": {
+                    "$ref": "#/$defs/tokenValue"
+                },
+                "leading": {
+                    "$ref": "#/$defs/tokenValue"
+                },
+                "weight": {
+                    "$ref": "#/$defs/tokenValue"
+                },
+                "tracking": {
+                    "$ref": "#/$defs/tokenValue"
+                },
+                "font": {
+                    "$ref": "#/$defs/tokenValue"
                 }
             }
         },
@@ -346,6 +410,16 @@
                 },
                 "sizes": {
                     "$ref": "#/$defs/scale"
+                },
+                "roles": {
+                    "description": "Per-field overrides of type roles declared in the base tier.",
+                    "type": "object",
+                    "propertyNames": {
+                        "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+                    },
+                    "additionalProperties": {
+                        "$ref": "#/$defs/typeRoleOverride"
+                    }
                 }
             }
         },
@@ -363,10 +437,13 @@
             }
         },
         "systemTokens": {
-            "description": "The closed category set (mirrors TOKEN_CATEGORIES): radius, size, typography, spacing, shadow, motion, border, disabledOpacity.",
+            "description": "The closed category set (mirrors TOKEN_CATEGORIES): radius, size, typography, spacing, shadow, motion, border, disabledOpacity — plus `structural`, the map of structural roles onto the design system's own keys, and `custom`, the design-system-level values of declared custom tokens.",
             "type": "object",
             "additionalProperties": false,
             "properties": {
+                "structural": {
+                    "$ref": "#/$defs/structural"
+                },
                 "radius": {
                     "$ref": "#/$defs/scale"
                 },
@@ -393,8 +470,49 @@
                 },
                 "disabledOpacity": {
                     "$ref": "#/$defs/tokenValue"
+                },
+                "custom": {
+                    "description": "Design-system-level values for declared `custom` tokens (#424): name \u2192 value, emitted once under :root. A theme may omit a token set here, or override it in its own `custom`. Every key must be declared in tokens.custom (`sigx zero:validate` enforces it). Declared once: systemDark and a theme's `system` carry no `custom`.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/$defs/tokenValue"
+                    }
                 }
             }
+        },
+        "structural": {
+            "description": "Which key of this design system's own scale plays each structural role (#422) — the names the anatomy's token hints, @sigx/zero/css's structural fallbacks and the layout Box read. An unmapped role resolves to the key of the same name. Each value must be a key the category declares in system, and a role mapped elsewhere may not also be declared under its own name (`sigx zero:validate` enforces both). Declared once: a theme cannot remap a role.",
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "radius": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "selector": { "$ref": "#/$defs/structuralKey" },
+                        "field": { "$ref": "#/$defs/structuralKey" },
+                        "box": { "$ref": "#/$defs/structuralKey" }
+                    }
+                },
+                "text": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                        "xs": { "$ref": "#/$defs/structuralKey" },
+                        "sm": { "$ref": "#/$defs/structuralKey" },
+                        "md": { "$ref": "#/$defs/structuralKey" },
+                        "lg": { "$ref": "#/$defs/structuralKey" },
+                        "xl": { "$ref": "#/$defs/structuralKey" },
+                        "2xl": { "$ref": "#/$defs/structuralKey" },
+                        "3xl": { "$ref": "#/$defs/structuralKey" }
+                    }
+                }
+            }
+        },
+        "structuralKey": {
+            "description": "A key the category declares under system.",
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
         },
         "themeSystem": {
             "description": "systemTokens as an override tier: same shape, but typography may not declare a `scale`. (The TypeScript type additionally narrows keys to those the design system declared \u2014 a cross-field constraint JSON Schema cannot express; `sigx zero:validate` enforces it.)",
@@ -457,7 +575,7 @@
                     "maximum": 1
                 },
                 "colors": {
-                    "description": "Color token name \u2192 CSS color. Keys are declared role names, their -content / -soft derivatives, and the fixed base surfaces (base-100/200/300/base-content). Completeness against the role declaration is checked by `sigx zero:validate`, not here.",
+                    "description": "Color token name \u2192 CSS color. Keys are declared role names, their -content / -soft / -soft-content derivatives, and the fixed base surfaces (base-100/200/300/base-content). Completeness against the role declaration is checked by `sigx zero:validate`, not here.",
                     "type": "object",
                     "propertyNames": {
                         "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
@@ -473,7 +591,7 @@
                     "$ref": "#/$defs/themeSystem"
                 },
                 "custom": {
-                    "description": "Values for the design system's declared `custom` tokens.",
+                    "description": "Values for the design system's declared `custom` tokens. Required for each declared token that has no `system.custom` value; overrides that value where it has one.",
                     "type": "object",
                     "additionalProperties": {
                         "$ref": "#/$defs/cssText"

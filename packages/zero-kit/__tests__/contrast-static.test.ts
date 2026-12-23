@@ -17,9 +17,9 @@
  * back in (recorded in the PR).
  */
 import { describe, it, expect } from 'vitest';
-import { anatomies } from '@sigx/zero/anatomy';
+import { anatomies, defineAnatomy } from '@sigx/zero/anatomy';
 import {
-    auditDesignSystem, indicatorChains, paintSpecs, uncoveredPaintParts,
+    FRAGMENT_VERSION, auditDesignSystem, indicatorChains, mergeManifests, paintSpecs, uncoveredPaintParts,
 } from '@sigx/zero-kit';
 import type {
     AuditRuleId, ContrastCell, DesignSystemInput, ManifestComponent, RecipeInput, TokensInput, UnmeasuredReason,
@@ -46,6 +46,9 @@ const ALLOWED_UNMEASURED: Record<string, UnmeasuredReason[]> = {
     // `+active` is `filter: brightness(0.92)`; the control fills carry daisy's
     // noise texture as a second background layer; the star preview brightens.
     daisyui: ['filter-or-blend', 'gradient-or-image'],
+    // M3's floating label (#416) reads its field's `data-placeholder` (#469)
+    // and answers "holds a text field" through `:has()`, which the matcher
+    // evaluates against the probe chain's own nodes — every cell measured.
     material: [],
     brutalist: [],
     // The half star is a hard-stop gradient on `::before`.
@@ -91,6 +94,16 @@ describe('the six skins clear the floors statically', () => {
         expect(select.some((c) => c.part === 'item' && c.axes?.color === 'error')).toBe(true);
     });
 
+    it("#469: material's floating-label cells are measured — the field label and the select value", () => {
+        const result = auditDesignSystem(materialDS, manifest, { rules: CONTRAST });
+        for (const theme of result.contrast.themes) {
+            const cells = theme.cells.filter((c) => (c.scope === 'field' && c.part === 'label') || (c.scope === 'select' && c.part === 'value'));
+            expect(cells.length, theme.name).toBeGreaterThan(0);
+            const unmeasured = cells.filter((c) => c.verdict === 'unmeasured').map((c) => `${c.key}: ${c.reason} ${c.detail ?? ''}`);
+            expect(unmeasured, theme.name).toEqual([]);
+        }
+    }, MATRIX_TIMEOUT);
+
     it('a theme filter measures only that theme', () => {
         const result = auditDesignSystem(basicDS, manifest, { rules: CONTRAST, themes: ['basic-dark'] });
         expect(result.contrast.themes.map((t) => t.name)).toEqual(['basic-dark']);
@@ -121,6 +134,7 @@ describe('the cell product is the browser spec\'s', () => {
             'select/item-indicator': ['root', 'popup=open', 'item'],
             'combobox/item-indicator': ['root', 'popup=open', 'item'],
             'tree-view/branch-indicator': ['root', 'tree', 'branch', 'branch-trigger'],
+            'tree-view/node-checkbox': ['root', 'tree', 'item'],
             'rating-group/item': ['root', 'control'],
             'spinner/root': [],
             'status/root': [],
@@ -129,8 +143,22 @@ describe('the cell product is the browser spec\'s', () => {
             'carousel/indicator': ['root', 'indicator-group'],
             'diff/handle': ['root'],
             'radial-progress/root': [],
+            'pagination/first-trigger': ['root'],
             'pagination/prev-trigger': ['root'],
             'pagination/next-trigger': ['root'],
+            'pagination/last-trigger': ['root'],
+            'tabs/indicator': ['root', 'list'],
+            'table/sort-indicator': ['root', 'table', 'row', 'header-cell', 'sort-trigger'],
+            // Positioned presence surfaces pin open like popups (#292): a
+            // toast's `closed` is its enter/exit frame, never a resting look.
+            'toast/indicator': ['viewport=open', 'root=open'],
+            // #437: the optional marks. A trigger's `open` is a resting
+            // look, never pinned; collapsible's mark reaches its trigger
+            // through `paint.host` (the trigger is absorbable, so never a
+            // declared parent).
+            'toggle-group/item-indicator': ['root', 'item'],
+            'collapsible/indicator': ['root', 'trigger'],
+            'accordion/indicator': ['root', 'item', 'trigger'],
         };
         const derived = Object.fromEntries(indicatorChains(manifest.components).map(({ spec, ancestors }) => [`${spec.scope}/${spec.part}`, ancestors]));
         expect(derived).toEqual(hand);
@@ -143,13 +171,18 @@ describe('the cell product is the browser spec\'s', () => {
             .map(({ scope, part, ...rest }) => [`${scope}/${part}`, rest]));
         expect(facts).toEqual({
             'menu/item-indicator': { host: 'checkbox-item' },
+            'collapsible/indicator': { host: 'trigger' },
             'select/indicator': { glyph: '▾' },
             'select/item-indicator': { glyph: '✓', only: 'selected' },
             'combobox/item-indicator': { glyph: '✓', only: 'selected' },
             'tree-view/branch-indicator': { glyph: '›' },
+            'tree-view/node-checkbox': { host: 'item' },
             'rating-group/item': { glyph: '★' },
+            'pagination/first-trigger': { glyph: '«' },
             'pagination/prev-trigger': { glyph: '‹' },
             'pagination/next-trigger': { glyph: '›' },
+            'pagination/last-trigger': { glyph: '»' },
+            'table/sort-indicator': { glyph: '▲' },
         });
     });
 
@@ -238,6 +271,34 @@ describe('contrast/text', () => {
         expect(find(cells, (c) => c.part === 'sub-trigger' && c.state === 'open' && c.flag === 'highlighted').verdict).toBe('fail');
         expect(find(cells, (c) => c.part === 'sub-trigger' && !c.state && c.flag === 'highlighted').verdict).toBe('pass');
         expect(find(cells, (c) => c.part === 'sub-trigger' && c.state === 'open' && !c.flag).verdict).toBe('pass');
+    });
+
+    it('#457: a domain flag is crossed like a shared one, keyed x-<name>, and measured on data-x-<name>', () => {
+        const rowManifest = mergeManifests(manifest, {
+            version: FRAGMENT_VERSION,
+            package: '@acme/zero-row',
+            components: [defineAnatomy('acme-row', {
+                'root': { element: 'div', states: ['active', 'inactive'], flags: ['disabled'], domainFlags: ['unread'], tokens: ['text'] },
+            }).toJSON() as ManifestComponent],
+        });
+        const ds = fixture([{
+            component: 'acme-row',
+            parts: {
+                root: {
+                    base: { color: 'var(--color-base-content)', background: 'var(--color-base-100)' },
+                    // Unread paints near-white ink on the page: only the flag's cells fail.
+                    states: { 'x-unread': { color: '#f4f4f4' }, active: {}, inactive: {}, disabled: {} },
+                },
+            },
+        }]);
+        const cells = auditDesignSystem(ds, rowManifest, { rules: CONTRAST }).contrast.themes[0]!.cells
+            .filter((c) => c.scope === 'acme-row');
+        const unread = cells.filter((c) => c.flag === 'x-unread');
+        // Bare, and crossed with each state — the shared-flag product.
+        expect(unread.map((c) => c.state ?? '')).toEqual(['', 'active', 'inactive']);
+        expect(unread.every((c) => c.key.includes('/x-unread'))).toBe(true);
+        expect(unread.every((c) => c.verdict === 'fail')).toBe(true);
+        expect(find(cells, (c) => !c.state && !c.flag).verdict).toBe('pass');
     });
 
     it('#207: a disabled label answers to the 2:1 floor on the pair BEFORE its fade', () => {
@@ -391,6 +452,20 @@ describe('contrast/unmeasured — never a silent pass', () => {
         // `info` never counts against the design system.
         expect(result.summary.errors).toBe(0);
         expect(result.summary.info).toBe(1);
+    });
+
+    it("reads a manifest-declared runtime property as runtime-property, not unresolved-var (#456)", () => {
+        // The matrix hands the cascade `runtimePropertiesOf(manifest)`, so a
+        // name a component declares (as a fragment's do) is known to be the
+        // runtime's to write.
+        const declaring = {
+            components: manifest.components.map((c) => (c.scope === 'kbd' ? { ...c, runtimeProperties: ['--kbd-ink'] } : c)),
+        };
+        const recipe: RecipeInput = { component: 'kbd', parts: { root: { base: { color: 'var(--kbd-ink)' } } } };
+        const reasons = (m: typeof manifest) => [...new Set(auditDesignSystem(fixture([recipe]), m, { rules: CONTRAST })
+            .contrast.themes[0]!.cells.filter((c) => c.scope === 'kbd').map((c) => c.reason))];
+        expect(reasons(declaring)).toEqual(['runtime-property']);
+        expect(reasons(manifest)).toEqual(['unresolved-var']);
     });
 
     it('the chained cell budget is a ceiling, tripped rather than silently applied', () => {

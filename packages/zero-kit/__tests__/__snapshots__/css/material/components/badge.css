@@ -12,13 +12,17 @@
         gap: 0.375em;
         background: var(--badge-fill);
         color: var(--badge-ink);
-        border-radius: var(--radius-selector);
-        padding: var(--space-2xs) var(--space-xs);
-        font-family: var(--font-sans);
-        font-size: var(--text-xs);
-        font-weight: var(--weight-medium);
-        letter-spacing: var(--tracking-wide);
-        line-height: var(--leading-normal);
+        box-sizing: border-box;
+        min-block-size: 1rem;
+        min-inline-size: 1rem;
+        justify-content: center;
+        border-radius: var(--radius-full);
+        padding-inline: var(--space-2xs);
+        font-family: var(--font-label-small);
+        font-size: var(--text-label-small);
+        line-height: var(--leading-label-small);
+        font-weight: var(--weight-label-small);
+        letter-spacing: var(--tracking-label-small);
         white-space: nowrap;
         text-decoration: none;
     }
@@ -77,11 +81,6 @@
     [data-scope="badge"][data-part="root"][data-color="warning"] {
         --badge-fill: var(--color-warning);
         --badge-ink: var(--color-warning-content);
-    }
-
-    [data-scope="badge"][data-part="root"][data-color="accent"] {
-        --badge-fill: var(--color-accent);
-        --badge-ink: var(--color-accent-content);
     }
 
     [data-scope="badge"][data-part="root"][data-size="xs"] {
@@ -144,11 +143,6 @@
         --badge-dot-ring: var(--color-warning-content);
     }
 
-    [data-scope="badge"][data-part="dot"][data-color="accent"] {
-        --badge-dot: var(--color-accent);
-        --badge-dot-ring: var(--color-accent-content);
-    }
-
     @scope ([data-scope="badge"][data-part="root"][data-color="primary"]) to ([data-scope="badge"][data-part="root"]) {
         [data-scope="badge"][data-part="dot"] {
             --badge-dot: var(--color-primary);
@@ -202,13 +196,6 @@
         [data-scope="badge"][data-part="dot"] {
             --badge-dot: var(--color-warning);
             --badge-dot-ring: var(--color-warning-content);
-        }
-    }
-
-    @scope ([data-scope="badge"][data-part="root"][data-color="accent"]) to ([data-scope="badge"][data-part="root"]) {
-        [data-scope="badge"][data-part="dot"] {
-            --badge-dot: var(--color-accent);
-            --badge-dot-ring: var(--color-accent-content);
         }
     }
 

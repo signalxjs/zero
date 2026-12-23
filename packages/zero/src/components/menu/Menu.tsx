@@ -17,7 +17,11 @@
  * enabled item; inside, ArrowDown/Up move focus through enabled items,
  * Home/End jump, typeahead matches item text, Enter/Space activate (Enter on
  * an asChild `<a href>` item keeps its default, so the link navigates),
- * Escape closes (native popover) and focus returns to the trigger.
+ * Escape closes (native popover) and focus returns to the trigger. Tab and
+ * Shift+Tab close the whole chain (root and every open submenu) and let the
+ * browser move focus onward — it is not pulled back to the trigger; focus
+ * leaving the menu any other way (a pointer, an AT) closes it too. `loop`
+ * (default true) wraps ArrowDown/ArrowUp at the ends, at every level.
  *
  * Stateful items follow the APG menu-button pattern's checkbox/radio roles:
  * ```tsx
@@ -59,9 +63,32 @@
  * point and the submenu's near edge. `closeDelay` still bounds it — a
  * pointer that lingers closes the submenu, and the item under it then
  * takes hover.
+ *
+ * `Menu.Shortcut` is the visible shortcut hint inside an item — decorative
+ * (`aria-hidden`); the item's `keyshortcuts` prop renders
+ * `aria-keyshortcuts`, which is what AT announces. The item binds no key
+ * itself: pass the same string to `createHotkeys` (or `<Hotkeys>`).
+ *
+ * Inside a `Menubar.Root` the root's `value` names the menu, its open state
+ * follows the bar's model and its Trigger becomes a roving `menuitem` of the
+ * bar (see `Menubar`); outside one, `value` is unused.
+ *
+ * `Menu.Arrow`, rendered inside the root `Menu.Popup`, is pointed at the
+ * trigger's centre by the position strategy (`--arrow-x`/`--arrow-y`).
+ * Submenus take no arrow: an arrow inside a `Menu.SubPopup` renders but is
+ * never positioned, and no recipe places it.
+ *
+ * Dismissal asks first (#277): `escapeKeyDown` fires before Escape closes
+ * the menu (not a submenu — Escape there closes only the submenu, which the
+ * root does not own), and `interactOutside` before a press outside it
+ * light-dismisses it or focus moving outside it closes it. A handler that
+ * calls `preventDefault()` keeps the menu open — for a press, the native
+ * close happens and the popup shows again from its `toggle`, with no
+ * `openChange`.
  */
-import { component, compound, defineInjectable, defineProvide, effect, watch } from 'sigx';
+import { component, compound, defineInjectable, defineProvide, effect, untrack, watch } from 'sigx';
 import type { Define } from 'sigx';
+import { createAxisMirror, INERT_AXIS_MIRROR, type AxisMirror } from '../../behaviors/axis-mirror.js';
 import { createControllableState, createInertState, type ControllableState } from '../../behaviors/controllable.js';
 import { createId } from '../../behaviors/create-id.js';
 import { createListController, type ListItem } from '../../behaviors/list.js';
@@ -69,21 +96,36 @@ import { createRovingKeydown } from '../../behaviors/roving.js';
 import { createTypeahead } from '../../behaviors/typeahead.js';
 import { createAnchorPosition, pointAnchor, type Placement, type PositionAnchor, type PositionStrategy } from '../../behaviors/position.js';
 import { createFocusRestore } from '../../behaviors/focus.js';
+import { askToPrevent, createLightDismissGuard, type InteractOutsideEvent, type LightDismissGuard } from '../../behaviors/dismiss.js';
 import { isFocusVisible } from '../../behaviors/focus-visible.js';
 import { createPressFeedback } from '../../behaviors/press.js';
 import { createPointerGrace, pointInTriangle, safeTriangle, type Point, type PointerGrace } from '../../behaviors/safe-triangle.js';
 import { createTopLayerExit } from '../../behaviors/top-layer-exit.js';
 import { dataAttr, stateAttr } from '../../contract/data-attrs.js';
 import { renderAsChild } from '../../contract/as-child.js';
+import { mergePartProps } from '../../contract/merge-part-props.js';
 import { htmlAttrs, variantAttrs } from '../../contract/props.js';
-import type { PartProps, WithAsChild, WithClass, WithDisabled, WithHtmlAttrs, WithVariantAxes } from '../../contract/props.js';
+import type { PartProps, WithAsChild, WithClass, WithDisabled, WithHtmlAttrs, WithInteractionHandlers, WithLend, WithVariantAxes } from '../../contract/props.js';
 import { menuAnatomy } from './anatomy.js';
 import { mountScope } from '../../behaviors/mount-scope.js';
+import { derivedModel } from '../../behaviors/derived-model.js';
+import { inertMenubarContext, useMenubarContext, type MenubarContext } from '../menubar/context.js';
 
 const SCOPE = menuAnatomy.scope;
 
 interface MenuContext {
     state: ControllableState<boolean>;
+    /** The Trigger's axis attributes, mirrored onto the popup (#514, `mirrorsAxes`). */
+    axes: AxisMirror;
+    /**
+     * The enclosing `Menubar.Root`'s context, or the inert fallback
+     * (`bar.inert`) for a menu outside any bar. Captured by the root: the
+     * root hides the bar from its own subtree, so a menu nested inside
+     * never mistakes itself for a bar menu.
+     */
+    bar: MenubarContext;
+    /** This menu's identity in its bar — the root's `value`, else a generated id. */
+    value(): string;
     list: ReturnType<typeof createListController>;
     ids: { trigger: string; popup: string };
     /**
@@ -93,6 +135,15 @@ interface MenuContext {
      */
     triggerPresent(): boolean;
     setTriggerPresent(present: boolean): void;
+    /** The rendered Menu.Trigger — focus landing on it does not close the menu. */
+    setTriggerEl(el: HTMLElement | null): void;
+    /**
+     * Tab/Shift+Tab: close this level and every ancestor, leaving focus
+     * where the browser's own Tab puts it (APG menu button).
+     */
+    closeChain(): void;
+    /** Whether ArrowDown/ArrowUp wrap at the ends — the root's `loop`, at every level. */
+    loop(): boolean;
     keydown(e: KeyboardEvent, value: string): void;
     /** A typeahead search is running in this list — Space continues it instead of activating. */
     searching(): boolean;
@@ -118,10 +169,17 @@ interface MenuContext {
     openAt(x: number, y: number): void;
     setPopup(el: HTMLElement | null): void;
     /**
+     * The rendered `Menu.Arrow`, which the position strategy points at the
+     * anchor. The root popup's only — a submenu level ignores it.
+     */
+    setArrow(el: HTMLElement | null): void;
+    /**
      * This level's safe-triangle hover grace (#19): an open child submenu
      * starts it, the level's items consult it before taking hover.
      */
     grace: PointerGrace;
+    /** The root's veto on a native Escape / light dismiss (#277); a submenu level shares it. */
+    dismissGuard: LightDismissGuard;
 }
 
 const pointOf = (e: PointerEvent): Point => ({ x: e.clientX, y: e.clientY });
@@ -149,10 +207,16 @@ function graceHover(grace: PointerGrace, hover: () => void) {
 function makeInert(): MenuContext {
     return {
         state: createInertState<boolean>(false),
+        axes: INERT_AXIS_MIRROR,
+        bar: inertMenubarContext(),
+        value: () => '',
         list: createListController(),
         ids: { trigger: 'zx-menu-inert-trigger', popup: 'zx-menu-inert' },
         triggerPresent: () => false,
         setTriggerPresent: () => {},
+        setTriggerEl: () => {},
+        closeChain: () => {},
+        loop: () => true,
         keydown: () => {},
         searching: () => false,
         takeOpenFocus: () => 'first',
@@ -161,7 +225,9 @@ function makeInert(): MenuContext {
         setAnchor: () => {},
         openAt: () => {},
         setPopup: () => {},
+        setArrow: () => {},
         grace: createPointerGrace(),
+        dismissGuard: { keepOpen: () => false },
     };
 }
 
@@ -170,34 +236,94 @@ export const useMenuContext = defineInjectable<MenuContext>(() => makeInert());
 // ── Root ──
 
 export type MenuRootProps =
+    /**
+     * Identity inside a `Menubar.Root`: the bar's `value` names the open
+     * menu by it. Defaults to a generated id; outside a bar it is unused.
+     */
+    & Define.Prop<'value', string, false>
     & Define.Model<boolean>
     & Define.Prop<'defaultOpen', boolean, false>
     & Define.Event<'openChange', boolean>
     & Define.Event<'select', string>
     & Define.Prop<'closeOnSelect', boolean, false>
+    /** ArrowDown/ArrowUp wrap from the last item to the first and back — default true, at every level. */
+    & Define.Prop<'loop', boolean, false>
     & Define.Prop<'placement', Placement, false>
     & Define.Prop<'offset', number, false>
+    /** Margin, px, the popup keeps from the viewport edges when flipping and shifting (default 8). */
+    & Define.Prop<'collisionPadding', number, false>
+    /** Cross-axis offset, px, from a `-start`/`-end` alignment (default 0). */
+    & Define.Prop<'alignOffset', number, false>
+    /** Minimum distance, px, between a `Menu.Arrow` and the popup's corners (default 8). */
+    & Define.Prop<'arrowPadding', number, false>
     & Define.Prop<'positionStrategy', PositionStrategy, false>
+    /**
+     * Fires before Escape closes the menu (the root level — a submenu's
+     * Escape closes only the submenu). `preventDefault()` keeps it open.
+     */
+    & Define.Event<'escapeKeyDown', KeyboardEvent>
+    /**
+     * Fires before a press outside the menu light-dismisses it (the
+     * `pointerdown`) or focus moving outside it closes it (the `focusin`).
+     * `preventDefault()` keeps it open.
+     */
+    & Define.Event<'interactOutside', InteractOutsideEvent>
     & Define.Slot<'default'>;
 
-const MenuRoot = component<MenuRootProps>(({ props, slots, emit, signal }) => {
-    const state = createControllableState<boolean>(
+const MenuRoot = component<MenuRootProps>(({ props, slots, emit, signal, onUnmounted }) => {
+    const bar = useMenubarContext();
+    const inBar = !bar.inert;
+    const baseId = createId('zx-menu');
+    const value = (): string => props.value ?? baseId;
+    const own = createControllableState<boolean>(
         () => props.model,
         props.defaultOpen ?? false,
         (v) => emit('openChange', v),
     );
+    // Inside a bar the bar's `value` is the one source of truth: this menu
+    // is open while the bar names it. Opening names it; closing clears the
+    // bar only while it still names THIS menu — a switch to a sibling has
+    // already moved it on.
+    const state: ControllableState<boolean> = inBar
+        ? derivedModel<boolean>(
+            () => bar.state.value === value(),
+            (open) => {
+                if (open) bar.state.value = value();
+                else if (bar.state.value === value()) bar.state.value = '';
+            },
+        )
+        : own;
+    if (inBar) watch(() => state.value, (open) => emit('openChange', open));
+    // A Menu.Root nested inside this one is not a bar menu.
+    defineProvide(useMenubarContext, () => inertMenubarContext());
     const list = createListController();
-    const baseId = createId('zx-menu');
     // Written from Trigger one microtask after its setup — a write made
     // during the render pass is invisible to the already-rendered popup.
     const present = signal({ trigger: false });
     let anchor: PositionAnchor | null = null;
     let popup: HTMLElement | null = null;
+    let arrow: HTMLElement | null = null;
+    let triggerEl: HTMLElement | null = null;
     let openFocus: 'first' | 'last' = 'first';
+    // A close that must not hand focus back: focus already went (or is
+    // going) where the user sent it. Re-armed on every open.
+    let skipRestore = false;
+    let tabClose: ReturnType<typeof setTimeout> | null = null;
+    const loop = (): boolean => props.loop ?? true;
+
+    const closeWithoutRestore = (): void => {
+        if (!state.value) return;
+        skipRestore = true;
+        state.value = false;
+        // A controlled owner that keeps it open must not leave the flag
+        // armed for some later, ordinary close.
+        if (state.value) skipRestore = false;
+    };
 
     const roving = createRovingKeydown({
         list,
         orientation: () => 'vertical',
+        loop,
         onMove: () => {},
     });
     const typeahead = createTypeahead({
@@ -211,18 +337,61 @@ const MenuRoot = component<MenuRootProps>(({ props, slots, emit, signal }) => {
         isOpen: () => state.value,
         placement: () => props.placement ?? 'bottom-start',
         offset: () => props.offset ?? 4,
+        collisionPadding: () => props.collisionPadding,
+        alignOffset: () => props.alignOffset,
+        getArrow: () => arrow,
+        arrowPadding: () => props.arrowPadding,
         strategy: props.positionStrategy,
     });
 
     const ctx: MenuContext = {
         state,
+        axes: createAxisMirror(),
+        bar,
+        value,
         list,
         ids: { trigger: `${baseId}-trigger`, popup: `${baseId}-popup` },
         triggerPresent: () => present.trigger,
         setTriggerPresent: (p) => { present.trigger = p; },
-        keydown(e, value) {
-            roving(e, value);
-            if (!e.defaultPrevented) typeahead(e, value);
+        setTriggerEl: (el) => { triggerEl = el; },
+        closeChain() {
+            // Not now: closing inside the keydown hides the popover while it
+            // still holds focus, and the native hide hands focus back to the
+            // opener before Tab's default action runs — Tab would then move
+            // on from the trigger, and Shift+Tab would skip it. Unprevented,
+            // Tab moves focus first; the close follows a task later (and a
+            // focusin outside the menu may already have made it).
+            if (tabClose != null) clearTimeout(tabClose);
+            tabClose = setTimeout(() => {
+                tabClose = null;
+                closeWithoutRestore();
+            }, 0);
+        },
+        loop,
+        keydown(e, item) {
+            if (e.key === 'Tab') {
+                ctx.closeChain();
+                return;
+            }
+            if (inBar && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+                // A submenu level forwards its inline-end arrow here (and a
+                // sub-trigger its inline-start one): across a horizontal bar
+                // it steps to the adjacent menu; down a vertical one the
+                // inline-start arrow closes back to the trigger.
+                const forward = e.key === (bar.rtl() ? 'ArrowLeft' : 'ArrowRight');
+                if (bar.orientation() === 'horizontal') {
+                    e.preventDefault();
+                    bar.step(value(), forward ? 1 : -1);
+                    return;
+                }
+                if (!forward) {
+                    e.preventDefault();
+                    state.value = false;
+                    return;
+                }
+            }
+            roving(e, item);
+            if (!e.defaultPrevented) typeahead(e, item);
         },
         searching: () => typeahead.searching(),
         takeOpenFocus() {
@@ -242,11 +411,89 @@ const MenuRoot = component<MenuRootProps>(({ props, slots, emit, signal }) => {
             else state.value = true;
         },
         setPopup: (el) => { popup = el; },
+        // An arrow mounted while the menu is open (conditional render) is
+        // placed a microtask later, once it is in the document — not at the
+        // next scroll or resize: the strategy otherwise runs only on
+        // open/close and its own listeners.
+        setArrow: (el) => {
+            if (arrow === el) return;
+            arrow = el;
+            queueMicrotask(() => pos.update());
+        },
         grace: createPointerGrace(),
+        dismissGuard: createLightDismissGuard({
+            getElement: () => popup,
+            isOpen: () => state.value,
+            // The trigger's own click toggles; a bar's other triggers are
+            // the bar's business (a switch).
+            getExtraTargets: () => [
+                triggerEl,
+                ...(inBar ? bar.list.items().map((i) => i.el()) : []),
+            ],
+            onEscapeKeyDown: (e) => emit('escapeKeyDown', e),
+            onInteractOutside: (e) => emit('interactOutside', e),
+        }),
     };
     defineProvide(useMenuContext, () => ctx);
 
-    createFocusRestore(() => state.value);
+    // Focus goes back only while it is still the popup's: an outside
+    // pointerdown on an input, or a Tab out, keeps it where it went (#262).
+    createFocusRestore(() => state.value, {
+        getSurface: () => popup,
+        fallback: () => (anchor instanceof HTMLElement ? anchor : null),
+        // A bar menu restores on its own terms, below.
+        skip: () => skipRestore || inBar,
+    });
+
+    // In a bar, focus goes back to THIS menu's trigger — never to what was
+    // focused when it opened, which after a switch is an item of the
+    // sibling menu, now hidden — and only when the bar closed outright
+    // (Escape, a selection): a switch hands focus to the next menu itself.
+    if (inBar && typeof document !== 'undefined') {
+        watch(
+            () => state.value,
+            (open, wasOpen) => {
+                if (open || !wasOpen || skipRestore || bar.state.value !== '') return;
+                // Ours to move: on nothing, inside the popup — or on a sibling
+                // trigger, where the platform's own hide put it (a switch
+                // hides the previous menu first, so THIS popover recorded
+                // that menu's trigger as the element to hand focus back to).
+                const active = document.activeElement;
+                const onBar = bar.list.items().some((i) => i.el() === active);
+                if (active && active !== document.body && !popup?.contains(active) && !onBar) return;
+                triggerEl?.focus();
+            },
+        );
+    }
+
+    // Focus leaving the menu tree — to anything but the trigger, whose own
+    // click toggles — closes the whole chain. Submenu popups are DOM
+    // descendants of the root popup, so one `contains` covers every level.
+    watch(
+        () => state.value,
+        (open, _prev, onCleanup) => {
+            if (!open) return;
+            skipRestore = false;
+            if (typeof document === 'undefined') return;
+            const onFocusin = (e: FocusEvent): void => {
+                const target = e.target as Node | null;
+                if (!target || !popup) return;
+                if (popup.contains(target) || triggerEl?.contains(target)) return;
+                // Focus on another trigger of the same bar is the bar's
+                // business: a switch, or a pointer on its way to a click.
+                if (inBar && bar.list.items().some((i) => i.el()?.contains(target))) return;
+                if (askToPrevent(e, (ev) => emit('interactOutside', ev))) return;
+                closeWithoutRestore();
+            };
+            document.addEventListener('focusin', onFocusin);
+            onCleanup(() => document.removeEventListener('focusin', onFocusin));
+        },
+        { immediate: true },
+    );
+
+    onUnmounted(() => {
+        if (tabClose != null) clearTimeout(tabClose);
+    });
 
     return () => <>{slots.default?.()}</>;
 }, { name: 'Menu.Root' });
@@ -260,15 +507,35 @@ export type MenuTriggerProps =
     & Omit<WithHtmlAttrs, 'id'>
     & WithVariantAxes<'menu'>
     & WithAsChild
+    /**
+     * The app's handlers, run after the part's own (`onClick` after the
+     * open or close, `onKeydown` after the menu-button keys) and skipped
+     * while `disabled` (the Trigger's own or its menubar's). They reach an
+     * `asChild` element through the bag.
+     */
+    & WithInteractionHandlers
+    /**
+     * Another zero part's asChild bag (#452) — a `Tooltip.Trigger`'s, say —
+     * so lenders chain: tooltip → menu → a `Button.Root` that renders the
+     * element. Its handlers and ref run before the trigger's own, its IDREF
+     * ARIA joins, and its anatomy is dropped: the trigger keeps its own.
+     */
+    & WithLend
     & Define.Slot<'default', PartProps>;
 
-const MenuTrigger = component<MenuTriggerProps>(({ props, slots, signal, onUnmounted }) => {
+const MenuTrigger = component<MenuTriggerProps>(({ props, slots, signal, onMounted, onUnmounted }) => {
     const menu = useMenuContext();
+    // The popup renders the same axis attributes (#514).
+    onUnmounted(menu.axes.publish(() => variantAttrs(props)));
+    const bar = menu.bar;
+    const inBar = !bar.inert;
     let el: HTMLElement | null = null;
     const focus = signal({ visible: false });
+    const disabled = (): boolean => !!props.disabled || bar.disabled();
     const press = createPressFeedback({
+        owner: { scope: SCOPE, part: 'trigger' },
         getElement: () => el,
-        isDisabled: () => !!props.disabled,
+        isDisabled: disabled,
     });
     // Deferred past the render pass — see the note on `present` in Root.
     let alive = true;
@@ -278,54 +545,170 @@ const MenuTrigger = component<MenuTriggerProps>(({ props, slots, signal, onUnmou
         menu.setTriggerPresent(false);
     });
 
-    const bag = (): PartProps => ({
+    // In a bar the trigger is a `menuitem` of the bar's roving row.
+    if (inBar) {
+        const item: ListItem = {
+            id: `menubar-trigger-${menu.ids.trigger}`,
+            get value() { return menu.value(); },
+            disabled,
+            el: () => el,
+            textValue: () => el?.textContent?.trim() ?? menu.value(),
+        };
+        const unregister = bar.list.register(item);
+        onMounted(() => bar.tabStop.changed());
+        onUnmounted(() => {
+            unregister();
+            bar.tabStop.changed();
+        });
+    }
+    const isTabStop = (): boolean => {
+        const last = bar.focused();
+        return bar.tabStop.isTabStop(menu.value(), last !== '' ? [last] : []);
+    };
+
+    const open = (end: 'first' | 'last'): void => {
+        menu.setAnchor(el);
+        if (menu.state.value) {
+            // Already open (focus came back to the trigger): just go in.
+            const items = menu.list.enabledItems();
+            items[end === 'last' ? items.length - 1 : 0]?.el()?.focus();
+            return;
+        }
+        menu.setOpenFocus(end);
+        menu.state.value = true;
+    };
+
+    // A bar trigger's click follows the pointer's story, not a blind toggle:
+    // a menu open BEFORE the pointer came (a click on its own open trigger)
+    // closes, while one the pointer's hover just switched to stays open —
+    // the popover's light dismiss may already have closed either by the
+    // time `click` fires, so the decision is taken at pointerdown.
+    let hoverOpened = false;
+    let pointerGesture = false;
+    let closeOnClick = false;
+
+    const ownClick = (): void => {
+        const pointer = pointerGesture;
+        const close = closeOnClick;
+        pointerGesture = closeOnClick = false;
+        if (disabled()) return;
+        // Re-claim the anchor on every open: a context-trigger open may
+        // have moved it to a point — last opener wins.
+        menu.setAnchor(el);
+        if (inBar && pointer) {
+            const open = !close;
+            menu.state.value = open;
+            // The popover's light dismiss answers the same gesture: it
+            // hides a menu the press landed outside of (this trigger is
+            // outside its own popup) and reports it in a `toggle` task
+            // that lands AFTER this click. Restate the decision once
+            // that report is in, or a menu meant to stay open would
+            // close under the pointer.
+            if (open) setTimeout(() => { if (!disabled() && el?.isConnected) menu.state.value = true; }, 0);
+            return;
+        }
+        menu.state.value = !menu.state.value;
+    };
+
+    const ownKeydown = (e: KeyboardEvent): void => {
+        press.onKeydown(e);
+        if (disabled()) return;
+        if (inBar) {
+            // Horizontal bar: ArrowDown/ArrowUp open on the first/last
+            // item. Vertical: the inline-end arrow opens, Up/Down rove.
+            const vertical = bar.orientation() === 'vertical';
+            if (!vertical && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+                e.preventDefault();
+                open(e.key === 'ArrowUp' ? 'last' : 'first');
+                return;
+            }
+            if (vertical && e.key === (bar.rtl() ? 'ArrowLeft' : 'ArrowRight')) {
+                e.preventDefault();
+                open('first');
+                return;
+            }
+            bar.keydown(e, menu.value());
+            return;
+        }
+        // ArrowDown on a closed trigger opens the menu on its first
+        // item, ArrowUp on its last (APG menu button).
+        if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !menu.state.value) {
+            e.preventDefault();
+            open(e.key === 'ArrowUp' ? 'last' : 'first');
+        }
+    };
+
+    // One ref for the part's life: a ref that changed between renders is
+    // patched as detach(null) + attach(el), which a host chaining this one
+    // through `lend` would feel on every re-render.
+    const setEl = (node: HTMLElement | null): void => { el = node; menu.setAnchor(node); menu.setTriggerEl(node); };
+
+    // A lent bag (#452) merges under the trigger's own: its anatomy dropped,
+    // its handlers and ref chained first. The menubar's `role="menuitem"`
+    // and roving `tabIndex` are the trigger's own, so they hold.
+    const bag = (): PartProps => mergePartProps(props.lend, {
         ...htmlAttrs(props),
         id: menu.ids.trigger,
         'data-scope': SCOPE,
         'data-part': 'trigger',
+        // In the bag so a lent class concatenates; kept off an asChild bag,
+        // where the slot's element owns its class.
+        ...(props.asChild ? {} : { class: props.class }),
         ...variantAttrs(props),
         'data-state': stateAttr(menu.state.value, 'open', 'closed'),
-        'data-disabled': dataAttr(props.disabled),
+        'data-disabled': dataAttr(disabled()),
         'data-focus-visible': dataAttr(focus.visible),
+        role: inBar ? 'menuitem' : undefined,
+        tabIndex: inBar ? (isTabStop() ? 0 : -1) : undefined,
         'aria-haspopup': 'menu',
         'aria-expanded': menu.state.value ? 'true' : 'false',
         'aria-controls': menu.ids.popup,
-        onClick: () => {
-            if (props.disabled) return;
-            // Re-claim the anchor on every open: a context-trigger open may
-            // have moved it to a point — last opener wins.
-            menu.setAnchor(el);
-            menu.state.value = !menu.state.value;
+        onClick: (e: MouseEvent) => {
+            ownClick();
+            if (!disabled()) props.onClick?.(e);
         },
         onKeydown: (e: KeyboardEvent) => {
-            press.onKeydown(e);
-            // ArrowDown on a closed trigger opens the menu on its first
-            // item, ArrowUp on its last (APG menu button).
-            if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !menu.state.value && !props.disabled) {
-                e.preventDefault();
-                menu.setAnchor(el);
-                menu.setOpenFocus(e.key === 'ArrowUp' ? 'last' : 'first');
-                menu.state.value = true;
-            }
+            ownKeydown(e);
+            if (!disabled()) props.onKeydown?.(e);
         },
         onKeyup: press.onKeyup,
-        onFocus: () => { focus.visible = isFocusVisible(el); },
+        onFocus: (e: FocusEvent) => {
+            focus.visible = isFocusVisible(el);
+            if (inBar) bar.setFocused(menu.value());
+            if (!disabled()) props.onFocus?.(e);
+        },
         onBlur: (e: FocusEvent) => {
             press.onBlur(e);
             focus.visible = false;
+            if (!disabled()) props.onBlur?.(e);
         },
-        onPointerdown: press.onPointerdown,
+        onPointerenter: () => {
+            // While any menu of the bar is open, hovering another trigger
+            // switches to its menu.
+            if (!inBar || disabled() || bar.state.value === '' || menu.state.value) return;
+            hoverOpened = true;
+            open('first');
+        },
+        onPointerdown: (e: PointerEvent) => {
+            pointerGesture = true;
+            closeOnClick = menu.state.value && !hoverOpened;
+            hoverOpened = false;
+            press.onPointerdown(e);
+        },
         onPointerup: press.onPointerup,
         onPointercancel: press.onPointercancel,
-        onPointerleave: press.onPointerleave,
-        ref: (node: HTMLElement | null) => { el = node; menu.setAnchor(node); },
-    });
+        onPointerleave: (e: PointerEvent) => {
+            hoverOpened = false;
+            press.onPointerleave(e);
+        },
+        ref: setEl,
+    } satisfies PartProps);
 
     return () => {
         const b = bag();
         if (props.asChild) return renderAsChild(slots.default, b);
         return (
-            <button type="button" class={props.class} {...b} disabled={props.disabled}>
+            <button type="button" {...b} disabled={disabled()}>
                 {slots.default?.(b)}
             </button>
         );
@@ -339,6 +722,12 @@ export type MenuContextTriggerProps =
     & WithClass
     & WithHtmlAttrs
     & WithAsChild
+    /**
+     * Another zero part's asChild bag (#452). Its handlers and ref run
+     * before the surface's own, its IDREF ARIA joins, and its anatomy is
+     * dropped: the surface keeps its own.
+     */
+    & WithLend
     & Define.Slot<'default', PartProps>;
 
 /**
@@ -348,16 +737,41 @@ export type MenuContextTriggerProps =
  * keyboard has no pointer position). iOS has no native `contextmenu`
  * event; pair with `-webkit-touch-callout: none` and a long-press
  * recognizer of your own until zero grows one.
+ *
+ * The surface is absorbable (#450): lend its bag to a zero component that
+ * takes `lend` — a `Card.Root`, a `Box`, an ecosystem list — and no wrapper
+ * `<div>` renders at all. The host keeps its own anatomy and gains
+ * `aria-haspopup`/`aria-controls` and the handlers; Shift+F10 anchors the
+ * menu to the host's own box, since the ref reaches the host's element:
+ *
+ * ```tsx
+ * <Menu.ContextTrigger asChild>
+ *     {(p) => <Card.Root lend={p}>…</Card.Root>}
+ * </Menu.ContextTrigger>
+ * ```
+ *
+ * To turn the surface off there, disable the host (`aria-disabled`, or
+ * `disabled` on a host that has one): an inert host skips the lent
+ * contextmenu and keydown handlers. `disabled` on the ContextTrigger still works too.
  */
 const MenuContextTrigger = component<MenuContextTriggerProps>(({ props, slots, signal }) => {
     const menu = useMenuContext();
     let el: HTMLElement | null = null;
     const focus = signal({ visible: false });
+    // One ref for the part's life: a ref that changed between renders is
+    // patched as detach(null) + attach(el), which a host chaining this one
+    // through `lend` would feel on every re-render.
+    const setEl = (node: HTMLElement | null): void => { el = node; };
 
-    const bag = (): PartProps => ({
+    // A lent bag (#452) merges under the surface's own: its anatomy dropped,
+    // its handlers and ref chained first.
+    const bag = (): PartProps => mergePartProps(props.lend, {
         ...htmlAttrs(props),
         'data-scope': SCOPE,
         'data-part': 'context-trigger',
+        // In the bag so a lent class concatenates; kept off an asChild bag,
+        // where the slot's element owns its class.
+        ...(props.asChild ? {} : { class: props.class }),
         'data-state': stateAttr(menu.state.value, 'open', 'closed'),
         'data-disabled': dataAttr(props.disabled),
         'data-focus-visible': dataAttr(focus.visible),
@@ -367,7 +781,7 @@ const MenuContextTrigger = component<MenuContextTriggerProps>(({ props, slots, s
         // critical, #326). The open/closed fact stays on `data-state`.
         'aria-haspopup': 'menu',
         'aria-controls': menu.ids.popup,
-        ref: (node: HTMLElement | null) => { el = node; },
+        ref: setEl,
         onContextmenu: (e: MouseEvent) => {
             if (props.disabled) return;
             e.preventDefault();
@@ -426,13 +840,13 @@ const MenuContextTrigger = component<MenuContextTriggerProps>(({ props, slots, s
         // from an open context menu restores focus here.
         onFocus: () => { focus.visible = isFocusVisible(el); },
         onBlur: () => { focus.visible = false; },
-    });
+    } satisfies PartProps);
 
     return () => {
         const b = bag();
         if (props.asChild) return renderAsChild(slots.default, b);
         return (
-            <div class={props.class} {...b}>
+            <div {...b}>
                 {slots.default?.(b)}
             </div>
         );
@@ -474,7 +888,11 @@ const MenuPopup = component<MenuPopupProps>(({ props, slots, onMounted }) => {
                 // 'last' would leak into the next, unrelated open.
                 const end = menu.takeOpenFocus();
                 const items = menu.list.enabledItems();
-                items[end === 'last' ? items.length - 1 : 0]?.el()?.focus();
+                // Untracked: the focus move runs the trigger's blur, and
+                // with a lent tooltip (#495) that reads the tooltip's state —
+                // which would otherwise re-run this effect when the tooltip
+                // shows, mid native hide, and re-show a closing menu.
+                untrack(() => items[end === 'last' ? items.length - 1 : 0]?.el()?.focus());
             } else if (!open && showing) {
                 exit.close(node, () => {
                     if (!menu.state.value && node.matches(':popover-open')) node.hidePopover!();
@@ -488,6 +906,7 @@ const MenuPopup = component<MenuPopupProps>(({ props, slots, onMounted }) => {
         return (
             <div
                 {...attrs}
+                {...menu.axes.attrs()}
                 id={menu.ids.popup}
                 data-scope={SCOPE}
                 data-part="popup"
@@ -503,6 +922,12 @@ const MenuPopup = component<MenuPopupProps>(({ props, slots, onMounted }) => {
                 ref={(node: HTMLElement | null) => { el = node; menu.setPopup(node); }}
                 onToggle={(e: Event) => {
                     const open = (e as ToggleEvent).newState === 'open';
+                    // A light dismiss the app prevented: show again, model
+                    // untouched (#277).
+                    if (!open && menu.dismissGuard.keepOpen() && el?.isConnected && !el.matches(':popover-open')) {
+                        (el as HTMLElement & { showPopover(): void }).showPopover();
+                        return;
+                    }
                     if (menu.state.value !== open) menu.state.value = open;
                 }}
             >
@@ -521,6 +946,8 @@ interface ItemHooks {
 }
 
 interface ItemCoreOpts {
+    /** The part the item renders — its press feedback marks only that. */
+    part: 'item' | 'checkbox-item' | 'radio-item';
     value(): string;
     textValue(): string | undefined;
     disabled(): boolean;
@@ -539,6 +966,7 @@ function useMenuItemCore({ signal, onUnmounted }: ItemHooks, opts: ItemCoreOpts)
     let el: HTMLElement | null = null;
     const focus = signal({ highlighted: false });
     const press = createPressFeedback({
+        owner: { scope: SCOPE, part: opts.part },
         getElement: () => el,
         isDisabled: () => opts.disabled(),
     });
@@ -607,6 +1035,13 @@ function useMenuItemCore({ signal, onUnmounted }: ItemHooks, opts: ItemCoreOpts)
 export type MenuItemProps =
     & Define.Prop<'value', string, true>
     & Define.Prop<'textValue', string, false>
+    /**
+     * The keyboard shortcut the app binds for this item, in
+     * `aria-keyshortcuts` syntax (`"Control+S"`). Announced only — bind the
+     * same string with `createHotkeys` (or `<Hotkeys>`), and pair it with a
+     * visible `Menu.Shortcut`.
+     */
+    & Define.Prop<'keyshortcuts', string, false>
     & WithDisabled
     & WithClass
     /** Not `role`: the item's role is its menu semantics. */
@@ -616,6 +1051,7 @@ export type MenuItemProps =
 
 const MenuItem = component<MenuItemProps>(({ props, slots, signal, onUnmounted }) => {
     const core = useMenuItemCore({ signal, onUnmounted }, {
+        part: 'item',
         value: () => props.value,
         textValue: () => props.textValue,
         disabled: () => !!props.disabled,
@@ -627,6 +1063,7 @@ const MenuItem = component<MenuItemProps>(({ props, slots, signal, onUnmounted }
         ...core.handlers(),
         'data-scope': SCOPE,
         'data-part': 'item',
+        'aria-keyshortcuts': props.keyshortcuts,
         role: 'menuitem',
     });
 
@@ -651,6 +1088,13 @@ export type MenuCheckboxItemProps =
     /** Close the menu when this item toggles — default FALSE (unlike plain items). */
     & Define.Prop<'closeOnSelect', boolean, false>
     & Define.Prop<'textValue', string, false>
+    /**
+     * The keyboard shortcut the app binds for this item, in
+     * `aria-keyshortcuts` syntax (`"Control+S"`). Announced only — bind the
+     * same string with `createHotkeys` (or `<Hotkeys>`), and pair it with a
+     * visible `Menu.Shortcut`.
+     */
+    & Define.Prop<'keyshortcuts', string, false>
     & WithDisabled
     & WithClass
     /** Not `role`: the item's role is its menu semantics. */
@@ -670,6 +1114,7 @@ const MenuCheckboxItem = component<MenuCheckboxItemProps>(({ props, slots, emit,
         (v) => emit('checkedChange', v),
     );
     const core = useMenuItemCore({ signal, onUnmounted }, {
+        part: 'checkbox-item',
         value: () => props.value,
         textValue: () => props.textValue,
         disabled: () => !!props.disabled,
@@ -684,6 +1129,7 @@ const MenuCheckboxItem = component<MenuCheckboxItemProps>(({ props, slots, emit,
         ...core.handlers(),
         'data-scope': SCOPE,
         'data-part': 'checkbox-item',
+        'aria-keyshortcuts': props.keyshortcuts,
         'data-state': stateAttr(checked.value, 'checked', 'unchecked'),
         role: 'menuitemcheckbox',
         'aria-checked': checked.value ? 'true' : 'false',
@@ -749,6 +1195,13 @@ export type MenuRadioItemProps =
     /** Close the menu when this item is chosen — default FALSE, like CheckboxItem. */
     & Define.Prop<'closeOnSelect', boolean, false>
     & Define.Prop<'textValue', string, false>
+    /**
+     * The keyboard shortcut the app binds for this item, in
+     * `aria-keyshortcuts` syntax (`"Control+S"`). Announced only — bind the
+     * same string with `createHotkeys` (or `<Hotkeys>`), and pair it with a
+     * visible `Menu.Shortcut`.
+     */
+    & Define.Prop<'keyshortcuts', string, false>
     & WithDisabled
     & WithClass
     /** Not `role`: the item's role is its menu semantics. */
@@ -761,6 +1214,7 @@ const MenuRadioItem = component<MenuRadioItemProps>(({ props, slots, signal, onU
     const group = useMenuRadioGroupContext();
     const isChecked = (): boolean => group.state.value === props.value;
     const core = useMenuItemCore({ signal, onUnmounted }, {
+        part: 'radio-item',
         value: () => props.value,
         textValue: () => props.textValue,
         disabled: () => !!props.disabled,
@@ -775,6 +1229,7 @@ const MenuRadioItem = component<MenuRadioItemProps>(({ props, slots, signal, onU
         ...core.handlers(),
         'data-scope': SCOPE,
         'data-part': 'radio-item',
+        'aria-keyshortcuts': props.keyshortcuts,
         'data-state': stateAttr(isChecked(), 'checked', 'unchecked'),
         role: 'menuitemradio',
         'aria-checked': isChecked() ? 'true' : 'false',
@@ -849,6 +1304,10 @@ export type MenuSubProps =
     & Define.Event<'openChange', boolean>
     & Define.Prop<'placement', Placement, false>
     & Define.Prop<'offset', number, false>
+    /** Margin, px, the popup keeps from the viewport edges when flipping and shifting (default 8). */
+    & Define.Prop<'collisionPadding', number, false>
+    /** Cross-axis offset, px, from a `-start`/`-end` alignment (default 0). */
+    & Define.Prop<'alignOffset', number, false>
     & Define.Prop<'positionStrategy', PositionStrategy, false>
     /** Hover-intent delays in ms; openDelay 100, closeDelay 300. */
     & Define.Prop<'openDelay', number, false>
@@ -923,6 +1382,7 @@ const MenuSub = component<MenuSubProps>(({ props, slots, emit, onUnmounted }) =>
     const roving = createRovingKeydown({
         list,
         orientation: () => 'vertical',
+        loop: () => parent.loop(),
         onMove: () => {},
     });
     const typeahead = createTypeahead({
@@ -934,17 +1394,37 @@ const MenuSub = component<MenuSubProps>(({ props, slots, emit, onUnmounted }) =>
     // unchanged. Selection bubbles to the root; ArrowLeft steps back out.
     const subCtx: MenuContext = {
         state,
+        // A sub-popup sits inside the root popup, whose mirrored axes reach it.
+        axes: parent.axes,
+        bar: parent.bar,
+        value: parent.value,
         list,
         ids: { trigger: `${baseId}-trigger`, popup: `${baseId}-popup` },
         // The SubPopup labels itself from the sub-trigger unconditionally —
         // a submenu without its trigger cannot open at all.
         triggerPresent: () => true,
         setTriggerPresent: () => {},
+        setTriggerEl: () => {},
+        // Tab closes the chain from the root down: the submenus follow
+        // their parents' state.
+        closeChain: () => parent.closeChain(),
+        loop: () => parent.loop(),
         keydown(e, value) {
+            if (e.key === 'Tab') {
+                parent.closeChain();
+                return;
+            }
             const closeKey = isRtl() ? 'ArrowRight' : 'ArrowLeft';
             if (e.key === closeKey) {
                 e.preventDefault();
                 close(true);
+                return;
+            }
+            // The opening arrow on an item that opens nothing is the
+            // enclosing level's to answer — in a menubar, the root steps to
+            // the adjacent menu (APG); a standalone menu ignores it.
+            if (e.key === (isRtl() ? 'ArrowLeft' : 'ArrowRight')) {
+                parent.keydown(e, value);
                 return;
             }
             roving(e, value);
@@ -962,7 +1442,11 @@ const MenuSub = component<MenuSubProps>(({ props, slots, emit, onUnmounted }) =>
         // popup; submenus anchor to their sub-trigger, so this is inert.
         openAt: () => {},
         setPopup: (el) => { subPopup = el; },
+        // Submenus take no arrow (#279): the root popup's is the only one
+        // the strategy positions, so one rendered here stays inert.
+        setArrow: () => {},
         grace: createPointerGrace(),
+        dismissGuard: parent.dismissGuard,
     };
     defineProvide(useMenuContext, () => subCtx);
 
@@ -1021,6 +1505,8 @@ const MenuSub = component<MenuSubProps>(({ props, slots, emit, onUnmounted }) =>
         isOpen: () => state.value,
         placement: () => props.placement ?? (isRtl() ? 'left-start' : 'right-start'),
         offset: () => props.offset ?? 4,
+        collisionPadding: () => props.collisionPadding,
+        alignOffset: () => props.alignOffset,
         strategy: props.positionStrategy,
     });
 
@@ -1086,6 +1572,7 @@ const MenuSubTrigger = component<MenuSubTriggerProps>(({ props, slots, signal, o
     let el: HTMLElement | null = null;
     const focus = signal({ highlighted: false });
     const press = createPressFeedback({
+        owner: { scope: SCOPE, part: 'sub-trigger' },
         getElement: () => el,
         isDisabled: () => !!props.disabled,
     });
@@ -1328,6 +1815,56 @@ const MenuGroupLabel = component<MenuGroupLabelProps>(({ props, slots, onUnmount
     );
 }, { name: 'Menu.GroupLabel' });
 
+// ── Arrow ──
+
+/** The arrow is decoration: it renders `aria-hidden="true"` whatever the app passes. */
+export type MenuArrowProps = WithClass & WithHtmlAttrs & Define.Slot<'default'>;
+
+/**
+ * A mark on the root popup's edge facing the trigger, pointed at the
+ * trigger's centre (or a context menu's pointer) through
+ * `--arrow-x`/`--arrow-y` (see `Popover.Arrow`). Root popup only — see the
+ * module note on submenus.
+ */
+const MenuArrow = component<MenuArrowProps>(({ props, slots, onUnmounted }) => {
+    const menu = useMenuContext();
+    let el: HTMLElement | null = null;
+    onUnmounted(() => {
+        if (el) menu.setArrow(null);
+    });
+    return () => (
+        <span
+            {...htmlAttrs(props)}
+            data-scope={SCOPE}
+            data-part="arrow"
+            aria-hidden="true"
+            class={props.class}
+            ref={(node: HTMLElement | null) => { el = node; menu.setArrow(node); }}
+        >
+            {slots.default?.()}
+        </span>
+    );
+}, { name: 'Menu.Arrow' });
+
+// ── Shortcut ──
+
+/** The hint is decoration: it renders `aria-hidden="true"` — the item's `keyshortcuts` is what AT announces. */
+export type MenuShortcutProps = WithClass & WithHtmlAttrs & Define.Slot<'default'>;
+
+/**
+ * The visible keyboard-shortcut hint inside an item (`⌘S`, `Ctrl+S`).
+ * Hidden from AT — the item's `keyshortcuts` prop states the shortcut as
+ * `aria-keyshortcuts` instead, so it is announced once, in a form a reader
+ * can parse. Binding the key is `createHotkeys`'s job.
+ */
+const MenuShortcut = component<MenuShortcutProps>(({ props, slots }) => {
+    return () => (
+        <span {...htmlAttrs(props)} data-scope={SCOPE} data-part="shortcut" aria-hidden="true" class={props.class}>
+            {slots.default?.()}
+        </span>
+    );
+}, { name: 'Menu.Shortcut' });
+
 /** Not `role`: the part is a `separator`. */
 export type MenuSeparatorProps = WithClass & Omit<WithHtmlAttrs, 'role'>;
 
@@ -1352,4 +1889,6 @@ export const Menu = compound(MenuRoot, {
     Group: MenuGroup,
     GroupLabel: MenuGroupLabel,
     Separator: MenuSeparator,
+    Arrow: MenuArrow,
+    Shortcut: MenuShortcut,
 });

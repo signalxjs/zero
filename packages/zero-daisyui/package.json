@@ -1,6 +1,6 @@
 {
     "name": "@sigx/zero-daisyui",
-    "version": "0.5.0",
+    "version": "0.17.0",
     "description": "DaisyUI-flavored design system for SignalX Zero — daisy's token values and component look as a pure tokens+recipes skin over @sigx/zero primitives. No Tailwind, no daisyUI plugin required.",
     "type": "module",
     "main": "./dist/index.js",
@@ -51,8 +51,8 @@
     ],
     "sideEffects": false,
     "scripts": {
-        "build": "tsgo -p tsconfig.json && node build.mjs",
-        "typecheck": "tsgo --noEmit"
+        "build": "tsc -p tsconfig.json && node build.mjs",
+        "typecheck": "tsc --noEmit"
     },
     "author": "Andreas Ekdahl",
     "license": "MIT",
@@ -71,7 +71,7 @@
     "devDependencies": {
         "@sigx/zero": "workspace:^",
         "@sigx/zero-kit": "workspace:^",
-        "typescript": "^6.0.3"
+        "typescript": "^7.0.2"
     },
     "publishConfig": {
         "access": "public"

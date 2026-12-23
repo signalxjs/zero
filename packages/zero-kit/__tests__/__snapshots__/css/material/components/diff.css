@@ -9,7 +9,7 @@
         display: grid;
         overflow: hidden;
         background: var(--color-base-100);
-        border-radius: var(--radius-box);
+        border-radius: var(--radius-extra-large);
     }
 
     [data-scope="diff"][data-part="before"] {
@@ -40,6 +40,12 @@
     [data-scope="diff"][data-part="handle"][data-focus-visible] {
         outline: 3px solid var(--color-secondary);
         outline-offset: 2px;
+    }
+
+    [data-scope="diff"][data-part="handle"][data-disabled] {
+        --diff-accent: var(--color-base-content);
+        opacity: var(--disabled-opacity);
+        cursor: not-allowed;
     }
 
     [data-scope="diff"][data-part="handle"][data-pressed] {
@@ -96,10 +102,6 @@
 
     [data-scope="diff"][data-part="root"][data-color="warning"] {
         --diff-accent: var(--color-warning);
-    }
-
-    [data-scope="diff"][data-part="root"][data-color="accent"] {
-        --diff-accent: var(--color-accent);
     }
 
     [data-scope="diff"][data-part="root"][data-size="xs"] {

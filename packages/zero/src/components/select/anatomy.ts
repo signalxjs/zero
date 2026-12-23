@@ -4,21 +4,24 @@ import { PLACEMENT_VOCABULARY } from '../../contract/data-attrs.js';
 export const selectAnatomy = defineAnatomy('select', {
     root: {
         element: 'div',
-        flags: ['disabled', 'invalid', 'required'],
+        flags: ['disabled', 'invalid', 'required', 'readonly'],
         tokens: ['color'],
     },
     trigger: {
         element: 'button',
         parent: 'root',
         states: ['open', 'closed'],
-        flags: ['disabled', 'invalid', 'focus-visible', 'placeholder', 'pressed', 'press-animating'],
+        // `clearable` (#387): stamped on the trigger, value and indicator
+        // exactly while the clear-trigger renders, so a skin can reserve its
+        // width without reaching up with `:has()`.
+        flags: ['disabled', 'invalid', 'readonly', 'focus-visible', 'placeholder', 'pressed', 'press-animating', 'clearable'],
         tokens: ['color', 'radius-field', 'size', 'text'],
         asChild: true,
     },
     value: {
         element: 'span',
         parent: 'trigger',
-        flags: ['placeholder'],
+        flags: ['placeholder', 'clearable'],
         tokens: ['color', 'text'],
     },
     indicator: {
@@ -26,8 +29,23 @@ export const selectAnatomy = defineAnatomy('select', {
         paint: { glyph: '▾' },
         parent: 'trigger',
         states: ['open', 'closed'],
+        flags: ['clearable'],
         tokens: ['color'],
     },
+    // Clears the selection (#280): a real button in the tab order, a SIBLING
+    // of the trigger inside the root — never inside it, since a button in a
+    // button is invalid and the trigger's name must not absorb it. Rendered
+    // only while something is selected (and the select is editable), so it
+    // has no state of its own.
+    'clear-trigger': {
+        element: 'button',
+        parent: 'root',
+        flags: ['focus-visible'],
+        tokens: ['color'],
+    },
+    // Anchor-positioned: carries `data-placement` plus the published
+    // POSITION_PROPERTIES — `--anchor-width`/`--anchor-height`,
+    // `--available-width`/`--available-height`, `--transform-origin`.
     popup: {
         element: 'div',
         parent: 'root',
@@ -71,6 +89,15 @@ export const selectAnatomy = defineAnatomy('select', {
         paint: { glyph: '✓', only: 'selected' },
         parent: 'item',
         flags: ['selected'],
+        tokens: ['color'],
+    },
+    // A visual rule between runs of options (#280). ARIA's listbox owns only
+    // options and groups, so it is `role="separator"` hidden from the
+    // accessibility tree — and it never registers as an option: navigation,
+    // typeahead and each option's position in the set walk straight past it.
+    separator: {
+        element: 'div',
+        parent: 'popup',
         tokens: ['color'],
     },
     // Windowing (#96): under `virtual` the options near the scroll position

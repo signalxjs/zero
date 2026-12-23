@@ -3,6 +3,8 @@
  * into the artifacts a DS package ships — per-component CSS files, a
  * combined index, and theme metadata for the runtime registry.
  */
+import type { TypeRoleField } from './type-roles.js';
+import { typeRoleProperties, typeRolesOf } from './type-roles.js';
 import type { ManifestComponent, RoleDecl, ZeroManifest } from './contract.js';
 import { DEFAULT_ROLES, defaultSwatch, resolveRoles, resolveSizes } from './contract.js';
 import type { CompiledComponentApi, DesignSystemApi } from './api.js';
@@ -10,6 +12,7 @@ import type { DesignSystemDerivation } from './extend.js';
 import { deriveComponentApi, scopeApi } from './api.js';
 import type { CustomTokenDecl, RolesDecl, ScopeVocabulary, SystemTokens, TokensInput } from './tokens.js';
 import { compileTokensCss } from './targets/web/tokens-css.js';
+import { structuralTokenMap } from './structural.js';
 import type { RecipeHooks, RecipeInput } from './recipes.js';
 import { resolveRecipeForTarget } from './recipes.js';
 import { compileRecipeCss } from './targets/web/recipe-css.js';
@@ -197,10 +200,27 @@ export interface CompiledDesignSystem {
         scopes: Record<string, ScopeVocabulary>;
         custom: Record<string, CustomTokenDecl>;
         breakpoints: Record<string, string>;
+        /**
+         * The declared composite type roles (#423): role → the custom
+         * property each field binds (`{ size: '--text-title-medium', … }`),
+         * in declaration order ({} when none are declared). The values live
+         * in `system.typography.roles`; this is the unit tooling reads — a
+         * generator styling "title-medium" sets all of them, never a mix.
+         */
+        typeRoles: Record<string, Partial<Record<TypeRoleField, string>>>;
         /** DS-level values per category id, e.g. `{ radius: { field: '0.5rem' } }`. */
         system: Record<string, unknown>;
         /** Overrides applied to dark-scheme themes. */
         systemDark: Record<string, unknown>;
+        /**
+         * Every structural token by its recommended name → the token that
+         * plays it here, resolved through `system.structural` (#422):
+         * `{ 'radius-box': 'radius-medium', 'text-md': 'text-md', … }`. The
+         * anatomy's `radius-*` token hints are recommended names, so this is
+         * how a reader turns `card.root`'s `radius-box` into the token this
+         * design system's cards actually read.
+         */
+        structural: Record<string, string>;
         /**
          * Every custom property this design system emits, flat and sorted —
          * what editor completion, the docs site and cross-platform emitters
@@ -506,8 +526,12 @@ export function compileDesignSystem<R extends RolesDecl, T extends SystemTokens>
             ),
             custom: ds.tokens.custom ?? {},
             breakpoints: ds.tokens.breakpoints ?? {},
+            typeRoles: Object.fromEntries(
+                Object.entries(typeRolesOf(ds.tokens.system)).map(([name, role]) => [name, typeRoleProperties(name, role)]),
+            ),
             system: (ds.tokens.system ?? {}) as Record<string, unknown>,
             systemDark: (ds.tokens.systemDark ?? {}) as Record<string, unknown>,
+            structural: structuralTokenMap(ds.tokens.system),
             properties: emittedProperties(tokensCss),
         },
     };

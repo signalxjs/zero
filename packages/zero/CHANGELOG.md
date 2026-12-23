@@ -4,6 +4,1593 @@
 
 ### Added
 
+- **`AppShell`, the app frame (#459, #542).** A new layout scope,
+  `app-shell` (subpath `@sigx/zero/app-shell`): `AppShell.Root` claims the
+  viewport (`100dvh`, capped by a sized parent) and never scrolls itself,
+  `AppShell.Body` is the row under the app bar, `AppShell.Main` renders
+  `<main>`, and `AppShell.Region` renders a named, always-focusable
+  `<section aria-label={label} tabindex="0">` that is the scroll box.
+  `label` is required. Geometry only — no axes, no layout attributes, no
+  `asChild`. It complements the Navbar + Drawer + NavList composition
+  (#133) rather than replacing it. New exports: `AppShell`,
+  `appShellAnatomy`, `AppShellRootProps`, `AppShellBodyProps`,
+  `AppShellMainProps`, `AppShellRegionProps`.
+
+- **Table and Textarea declare their runtime properties (#538).** Table
+  lists `--table-column-width` (on each `<col>`) and `--table-cell-align`
+  (on the cells that name a column), Textarea its autosize bounds
+  `--textarea-min-rows` / `--textarea-max-rows`, as `runtimeProperties`, so
+  `manifest.json` gains the key on both. Like every runtime property they
+  are web-only: a lynx build reads them only inside `targets.web`. Nothing
+  either component renders changes. The parity suite now checks the reverse
+  direction too: every custom property a component directory writes inline
+  must be declared by that directory's anatomy.
+
+- **Overlay popups mirror their trigger's axes (#514).** Dialog, Drawer,
+  Popover, Tooltip, Menu and HoverCard take their axis props on the
+  Trigger, and the popup (Drawer's panel) is a top-layer sibling no
+  selector rooted there can reach. The popup now renders every axis
+  attribute the Trigger does (`data-color`, `data-size`, `data-variant`,
+  each custom `data-<axis>`, each `data-mod-*`), kept in step with the
+  Trigger's props and present in server markup, so a design system can
+  vary the surface per use (`<Dialog.Trigger variant="full-screen">`).
+  There is no second prop surface: a popup rendered without its Trigger
+  carries none. The anatomy declares it as `PartSpec.mirrorsAxes: true` on
+  the six popups, `manifest.json` carries the key, and `expectAnatomy`
+  accepts the named axes on a mirroring part. New
+  `createAxisMirror()` / `INERT_AXIS_MIRROR` (and the `AxisMirror` /
+  `AxisAttrs` types) on `./behaviors` and `./behaviors/core`, for an
+  ecosystem overlay doing the same.
+
+- **Tabs publish the active label's extent; Navbar knows when content is
+  scrolled under it (#530).** `Tabs.TabLabel` renders an optional
+  `tabs.tab-label` span (`parent: 'tab'`) around a tab's text. When the
+  active tab holds one, `Tabs.Indicator` also publishes that label's inline
+  extent as `--tabs-indicator-content-inset-inline-start` and
+  `--tabs-indicator-content-inline-size` (px, in the same list coordinates
+  as the full-tab quartet, RTL-correct); without a label the pair repeats
+  the tab's own extent. Both names join the tabs anatomy's
+  `runtimeProperties`. `scrolled` joins the shared flag vocabulary:
+  `Navbar.Root` carries `data-scrolled` while the document scroller, or the
+  container its new `scrollContainer` prop names (an element, a `{ current }`
+  ref or a getter), is scrolled past zero. It is set after mount only, so
+  server markup never carries it. New export type `NavbarScrollContainer`
+  and `TabsTabLabelProps`.
+- **Zero's own anatomies declare their runtime properties (#537).**
+  Progress and RadialProgress (`--progress-percent`, shared so one recipe
+  idiom serves both), Slider (`--slider-percent`), Diff (`--diff-percent`),
+  Countdown (`--countdown-value`), Accordion and Collapsible (the panel
+  height/width pair), Tabs (the four `--tabs-indicator-*`) and Toast (the
+  `--toast-*` quartet) list them as `runtimeProperties`, so `manifest.json`
+  gains the key on those nine components. Nothing a component renders
+  changes, and no skin's CSS does. The suite holds each name to its scope's
+  prefix and to a write in the scope's own sources.
+
+- **Domain flags for ecosystem components (#457).** A fragment part
+  declares `domainFlags: ['unread']` and renders `data-x-unread=""`, so a
+  component can say a fact of its own domain (a mail row's unread, a
+  stepper item's optional) without claiming a word of the closed shared
+  flag vocabulary. New exports, on the root, `./contract` and the DOM-free
+  `./contract/core`: `DOMAIN_FLAG_PREFIX` (`'data-x-'`), `domainFlagKey`
+  (`unread` → `x-unread`, the key in `selectors`, recipes and the contrast
+  matrix) and `domainFlagAttrs({ unread })` (presence-only, throws on a
+  non-kebab name). `PartSpec.domainFlags`, with `toJSON()` emitting
+  `selectors['x-<name>'] = '[data-x-<name>]'` and `selector(part,
+  { domainFlags })`. `expectAnatomy` fails an undeclared `data-x-*` or one
+  with a value, and `manifest.json` records `attributeSpec.domainFlagPrefix`.
+  A domain flag carries no accessibility meaning: the component still
+  exposes the fact as text or ARIA. `FRAGMENT_VERSION` stays 1: the key is
+  additive and optional, so, as with `carries`, `absorbable`, `models` and
+  `runtimeProperties`, an older kit rejects a fragment that uses it through
+  the schema.
+
+- **`defineAnatomy` declares `runtimeProperties` (#456).** A component
+  whose runtime writes CSS custom properties inline lists them in the third
+  argument, beside `models` (`runtimeProperties: ['--ext-stepper-count']`,
+  typed `` `--${string}`[] ``). `Anatomy.runtimeProperties` keeps the
+  declaration, and `toJSON()` emits `runtimeProperties` on the component only
+  when the list is non-empty, as it does `models`. The kit's `mergeManifests`
+  holds an ecosystem fragment's names to its scope's prefix; a recipe then
+  reads them bare, web-only. Zero's own anatomies do not declare theirs yet:
+  they are still listed in the kit's `RUNTIME_PROPERTIES`.
+
+- **`Input.Outline`, an outline a floated label can notch, and the
+  slider's handle geometry (#468, part of #413).** `Input.Outline`
+  (optional, inside `Input.Control`) renders `input.outline`, an
+  `aria-hidden` `<fieldset>`, holding `input.notch`, an empty `<legend>`.
+  The runtime publishes the input's visible label's layout inline size on
+  it as `--input-label-inline-size` (px, before transforms; `Input.Label`
+  or an adopted `Field.Label`; `0px` for a visually hidden label or none),
+  so a design system whose label floats onto the border sizes the notch
+  from it and the engine really cuts the border — no surface colour painted
+  behind the label. The slider root now also publishes `--slider-fraction`
+  (the highest value, unitless 0–1) and, while a range model has several
+  thumbs, `--slider-start-fraction` (the lowest), so a skin can cut the
+  track around a handle. Input's and Slider's anatomies declare the new
+  names as `runtimeProperties` (#537). Material uses both; the other five
+  skins leave the outline undisplayed.
+
+- **`Input.Affix`, prefix and suffix text as its own part (#467, part of
+  #413).** `input.affix` (`placement="start" | "end"` → `data-placement`,
+  the same press-to-focus as the adornment) holds text such as `https://`,
+  `.com` or `kg`; `Input.Adornment` is now for icons. Design systems lay the
+  two out differently — Material centres an icon and moves a resting label
+  past a leading one, but sets affix text on the input's text line, leaves
+  the label alone and shows it once the label floats — and no longer have to
+  guess which one they hold from the content. All six shipped skins style
+  the new part. Move text written in an `Input.Adornment` to `Input.Affix`.
+
+- **`Field.Root` carries `data-placeholder` while its control is empty
+  (#469, part of #413).** A `Field.Root` holding an Input, Textarea,
+  NumberInput, Combobox or Select mirrors that control's own
+  `data-placeholder` onto its root, from mount on, so a skin can style a
+  `Field.Label` (a floating label) from its own field instead of a `:has()`
+  into the control. A control reports it through the new optional
+  `empty()` on `FieldValidityReport`; a field around a control with no
+  notion of empty, or with no control, never carries it. Server markup
+  carries none, since the control reports itself after the root renders.
+
+- **`Chip` and `ChipGroup` (#544, part of #413).** Two new components
+  for Material's assist, filter, input and suggestion chips, and for any
+  tag, filter pill or entity token. A chip mixes up to three behaviours.
+  `Chip.Action` is a button, or a link through `asChild`. A `selectable`
+  chip is a toggle: `aria-pressed`, with `on | off` on `root` and `action`,
+  and it binds its own `selected` model. A `removable` chip has a trailing
+  `Chip.Remove`, which is out of the tab order, and Backspace/Delete on the
+  action also emit `remove`. `ChipGroup.Root` is a `role="group"` with one
+  roving tab stop across the chips' actions. The arrows are orientation-
+  and RTL-aware, skip disabled chips and wrap by default. With `selectable`
+  it owns one value model, a `string`, or a `string[]` under `multiple`
+  (ToggleGroup's rule), and posts it through a hidden `<select>` while
+  `name` is set. Removing a chip inside a group first hands focus to the
+  next enabled chip, else the previous one, so focus never falls to
+  `<body>` when the app drops the chip. New anatomies: `chip` (`root`,
+  `action`, `icon`, `label`, `remove`) and `chip-group` (`root`,
+  `hidden-input`). Subpath exports `@sigx/zero/chip` and
+  `@sigx/zero/chip-group`.
+- **`Combobox.Root` `filterItems` (#458).** Hand-written `Combobox.Item`s
+  are filtered by the query when it is set: each item's label (`textValue`,
+  else its text) is matched with the default case-insensitive
+  contains-match, or with a `filter` function, which on the hand-written
+  root is given the label. An item that does not match stays registered, so
+  its tag, input text and posted option keep their label, but it renders
+  nothing, and the highlight, the arrows, `aria-activedescendant` and
+  `Combobox.Empty` follow what is shown. Off by default, and ignored in data
+  mode (`items`), which always filters. A listbox item now remembers the
+  text it last rendered, so a hidden item still matches by it.
+
+- **`createHotkeys` and `<Hotkeys>` bind keyboard shortcuts (#460).**
+  Keys use `aria-keyshortcuts` syntax (`"Control+S Meta+S"`, `"j"`,
+  `"Shift+?"`), so the string `Menu.Item keyshortcuts` announces is the
+  string that binds it. `createHotkeys(bindings, { enabled, target })` runs
+  from setup and listens on `document` (or `target()`) while mounted;
+  `<Hotkeys bindings enabled target>` (`@sigx/zero/hotkeys`) is the same
+  as a renderless component, not a scope. A keydown fires nothing from an
+  editable target (text inputs, textarea, select, contenteditable, the
+  `combobox`/`textbox`/`searchbox` roles), mid IME composition, when it
+  was already handled, when its modifiers differ from the binding's (Shift
+  is lenient for a symbol such as `?`), or while a modal `<dialog>` or an
+  open Menu, Select, Popover or Combobox popup owns the keyboard. A
+  keydown from inside an open non-modal Dialog or Drawer is theirs too;
+  the rest of the page stays live. `parseHotkey`, `matchesHotkey`,
+  `isEditableTarget`, `keyboardOwnedElsewhere` and `matchesKeyCombo` (the
+  `Toast.Viewport hotkey` form, which Toast now imports) are exported.
+  `createDismissable` takes `ownsKeyboard` (`true` or `'within'`) to say
+  which layers count.
+
+- **Slider stop state and a per-thumb value part (#490).** `slider.mark`
+  carries `data-state="active"` while it sits on the span `Slider.Range`
+  fills (min → value for one value, lowest → highest for several, ends
+  included) and `inactive` off it. `Slider.ThumbValue`, placed inside a
+  `Slider.Thumb`, renders the new `thumb-value` part (`parent: 'thumb'`)
+  with that thumb's value through `getValueText` (the plain number without
+  one; the slot receives `{ value, index, text }`). It is `aria-hidden`,
+  carries `data-pressed` while its thumb is dragged (a track press
+  included) and `data-focus-visible` while the thumb has keyboard focus.
+  The six bundled skins ink an active stop apart from the rest, above the
+  filled span, and show the value as a bubble over the thumb while it is
+  dragged or focused; zero-material paints in-range stops on-primary and
+  its bubble is M3's value indicator. A new part is an anatomy change: a
+  design system that styles `slider.mark` should style its two states.
+
+- **`--color-<role>-soft-content` in the token contract (#421, part of
+  #413).** The colour grammar gains a fourth suffix: the readable ink on a
+  role's soft tint, which is the role colour unless a theme sets it. The
+  manifest's `tokens.colors.convention` carries `softContentSuffix:
+  '-soft-content'`.
+
+- **Optional indicator parts: a check in a toggle item, a chevron in a
+  disclosure trigger (#437).** `ToggleGroup.ItemIndicator`, placed inside a
+  `ToggleGroup.Item`, renders the new `toggle-group.item-indicator` part —
+  an empty, `aria-hidden` span whose `data-state` mirrors its item's
+  `on|off`. `Collapsible.Indicator` and `Accordion.Indicator`, placed inside
+  the trigger, render each scope's new `indicator` part with `open|closed`.
+  All three are paint parts the design system draws (a check before the
+  label, a chevron that turns), so a skin whose item or trigger already
+  spends both pseudo-elements still has a slot; none renders unless the app
+  places it. `collapsible.indicator` declares `parent: 'root'` and
+  `paint: { host: 'trigger' }`, because the trigger is absorbable and can
+  never be a declared parent. New prop types: `ToggleGroupItemIndicatorProps`,
+  `CollapsibleIndicatorProps`, `AccordionIndicatorProps`.
+
+### Changed
+
+- **`data-x-*` is reserved for domain flags (#457).** `htmlAttrs` throws on
+  an app's `data-x-*` (a forged domain flag would make the skin paint a
+  fact the part never said), `mergePartProps` drops the lender's, and
+  `variantAttrs` and `expectAnatomy`'s `axes` refuse an axis named `x-…`.
+
+- **Stack/Row/Col take `grow` (part of #459).** `stack.root`'s layout
+  attributes gain `grow`, so `<Row grow>` or `<Col grow>` nested in another
+  stack takes the room its parent has left. A growing `Stack.Item` wrapper
+  could not do this, because it cannot hand its height on to the stack
+  inside it. A boolean like the item's: `false` renders no attribute. The
+  design systems give a growing root or item `min-block-size: 0`, keyed on
+  `grow` only, so a region inside it scrolls and a non-growing header keeps
+  its content height. The README documents the pattern.
+
+- **`Stack.Item grow` grows from zero (#454).** The design systems now
+  compile `grow` to `flex-grow: 1` plus `flex-basis: 0`, like Tailwind's
+  `flex-1`, so a truncated grow item gives way to a fixed sibling instead
+  of squeezing it. Several `grow` siblings now split the free space
+  equally rather than in proportion to their content. The README
+  documents the pattern.
+
+- **The `radius-*` token hints name structural roles (#422).** Documented on
+  `TokenHint` and in `css/base.css`: a design system may play a role with a
+  key of its own through `@sigx/zero-kit`'s `system.structural`, and its
+  compiled manifest's `tokens.structural` records the token that does.
+  No runtime change.
+
+### Fixed
+
+- **The README no longer says Combobox filters hand-written items (#458).**
+  Filtering by default applies in data mode (`items`); hand-written items
+  are the consumer's to filter unless `filterItems` is set.
+
+- **A pointer press no longer leaves a slider thumb `data-focus-visible`
+  (#490).** The press cancels its default, so Chromium matched
+  `:focus-visible` on the thumb's scripted focus and a drag kept the
+  keyboard ring.
+
+## [0.17.0] - 2026-09-29
+
+### Added
+
+- **The overlay triggers take `lend` (#495).** `Menu.Trigger`,
+  `Popover.Trigger`, `Popover.Close`, `Dialog.Trigger`, `Dialog.Close`,
+  `Dialog.Cancel` and `HoverCard.Trigger` are hosts, so they lend and host
+  alike: `<Tooltip.Trigger asChild>{(t) => <Menu.Trigger asChild lend={t}>{(m)
+  => <Button.Root lend={m}>…</Button.Root>}</Menu.Trigger>}</Tooltip.Trigger>`
+  is one Button with the menu button's ARIA and keys and a hover label. A
+  lent Menubar trigger keeps `role="menuitem"` and the roving `tabIndex`. A
+  closer lent to a Button closes before the Button's `onClick`: veto on the
+  closer's `onClick`; an inert (`loading`, disabled) Button closes nothing.
+  Every host puts its own `class` in the merged bag, so a lent `class`
+  concatenates rather than replacing it (`Tooltip.Trigger` and
+  `Button.Root` included), and passes one ref for the part's life, so a
+  chain never detaches and re-attaches its lenders' refs on a re-render.
+  Focus handed back by the menu's native Escape close lands on the Button
+  mid-hide, when no popover may show: the tooltip shows once the hide is
+  done, and `Menu.Popup` moves focus into the menu untracked, so the
+  tooltip's state never re-runs the menu's show.
+- **`Collapsible.Root` `native={false}` (#453).** A composable mode for a
+  disclosure whose trigger sits inside another part's layout (a Card
+  header): the root renders a `<div>`, the trigger a `<button
+  aria-expanded aria-controls>` anywhere inside it, with `asChild` and
+  `lend`, and the panel `hidden="until-found"` while closed. Find-in-page
+  and text fragments still open it (`beforematch` writes the model; a
+  disabled root refuses), and the close plays as in native mode.
+  `collapsible.trigger` is now `absorbable` and a lend host, in this mode
+  only: `asChild` or `lend` on a native trigger throws. The default stays
+  the native `<details>`/`<summary>`, and the anatomy's `element` records
+  it. `expectAnatomy` no longer counts `hidden="until-found"` as `hidden`
+  (it keeps the box, so it is not what `hiddenIn` means), and the six
+  bundled skins collapse the until-found panel, grow it on open and reset
+  the UA button paint on a button trigger.
+
+### Fixed — zero-daisyui lynx targets (#522, signalxjs/lynx#1292, #1294, #1299)
+
+- **tree-view:** on lynx the rows transition `background` only, so a row
+  selected live paints its label and chevron with the selected ink
+  (Lynx's animator never propagates a transitioned `color` to children).
+- **file-upload:** on lynx `item-size` and `item-remove` take
+  `flex-shrink: 0`, so only the name ellipsizes in a narrow row.
+- **table:** on lynx `sort-indicator` takes `flex-shrink: 0`, so an xl
+  sort header no longer breaks its label mid-word.
+
+## [0.16.0] - 2026-09-28
+
+### Added — composing zero parts (#452, #492)
+
+- **`mergePartProps(outer, own)`**, for component authors. It merges a lent
+  part's asChild bag into a host's own props. The host keeps its anatomy.
+  The lender's runtime-written `data-*` is dropped, and paint or `hidden`
+  set on it throws. Handlers and refs chain, lender first, and an inert
+  host skips the lender's activation handlers. The same two refs always
+  chain to the same function, so a re-rendering host never sees its ref
+  detach and re-attach. IDREF-list ARIA is joined.
+  `id`, `role` and other `aria-*` fill in, and a conflict throws.
+  `tabIndex` takes the lower value, and `class` is concatenated. It is
+  DOM-free and also exported from `@sigx/zero/contract/core`.
+- **`WithLend`**, the `lend={p}` prop type, next to `WithAsChild`.
+- **`Menu.ContextTrigger`, `Box` and `Card.Root` take `lend` (#450).**
+  `<Menu.ContextTrigger asChild>{(p) => <Card.Root lend={p}>…</Card.Root>}`
+  renders no `context-trigger` wrapper: the card stays the item its layout
+  placed, keeps its own anatomy, and gains `aria-haspopup`/`aria-controls`
+  and the surface's handlers. Shift+F10 anchors the menu to the card's own
+  box. To switch the surface off, disable the host (`aria-disabled`): an
+  inert host skips the lent `contextmenu` and `keydown`.
+- **`createPressFeedback` `owner`.** With `{ scope, part }` set, a press on
+  an element whose `data-scope`/`data-part` differ does nothing. Every zero
+  part passes its own.
+- **`PartSpec.absorbable` (#493).** A presence-only anatomy
+  key marking a part that may lend its asChild bag to a host part through
+  `lend`. Lent, the part renders no `[data-scope][data-part]` element of
+  its own: the host keeps its anatomy, so the lent part's states and flags
+  are never painted and its recipe does not apply. Declared on
+  `tooltip.trigger`, `menu.trigger`, `menu.context-trigger`,
+  `popover.trigger`, `popover.close`, `dialog.trigger`, `dialog.close`,
+  `dialog.cancel` and `hover-card.trigger` — not on the Drawer's trigger or
+  close. An absorbable part requires `asChild: true`, is never another
+  part's `parent`, and declares no `hiddenIn`, `layout` or `pseudo`; the
+  anatomy suite holds zero's own parts to that. The key reaches
+  `manifest.json` through `toJSON()`.
+- **`Button.Root` and `Tooltip.Trigger` take `lend` (#494).** A tooltip
+  lent to a Button is one element that keeps `button.root`, its paint,
+  press feedback, `loading` and `focusableWhenDisabled`:
+  `<Tooltip.Trigger asChild>{(p) => <Button.Root lend={p} aria-label="Archive"
+  onClick={archive}>…</Button.Root>}</Tooltip.Trigger>`. The tooltip's
+  handlers and ref run first and its `aria-describedby` joins the Button's.
+  An inert Button skips the lent click and keydown; a `loading` or
+  `disabled focusableWhenDisabled` Button still shows the tooltip on hover
+  and keyboard focus. `Tooltip.Trigger`
+  is a host too, so lenders chain. The README's Patterns section teaches
+  the rule: a raw element spreads the bag, a zero component takes
+  `lend={p}`.
+
+### Changed
+
+- The reserved-attribute error from `htmlAttrs`, and the `ReservedByZero`
+  type error, now add: to hand a part's bag to a zero component, use
+  `lend={p}`.
+
+## [0.15.0] - 2026-09-28
+
+### Added
+
+- **`Combobox.Root` `autoHighlight` (#448).** Typing highlights the first
+  enabled visible option, and again whenever the query changes, so Enter
+  picks the best match instead of committing the raw text under
+  `allowCustom`. It applies only while the query is non-empty, so an empty
+  field or an `openOnClick` open still leaves Enter to the form. A query
+  that matches nothing leaves no highlight, so `allowCustom` commits the
+  text. `inlineComplete` takes precedence.
+
+- **Triggers take `onClick`/`onKeydown`/`onFocus`/`onBlur` (#486).** Button's
+  handler quartet, now the exported `WithInteractionHandlers` prop fragment,
+  is declared on `Tooltip.Trigger`, `Dialog.Trigger`, `Popover.Trigger`,
+  `Drawer.Trigger`, `Menu.Trigger` and `HoverCard.Trigger`, and on
+  `Dialog.Close`, `Dialog.Cancel`, `Popover.Close` and `Drawer.Close`.
+  Before, `<Tooltip.Trigger onClick>` was a type error and would have been
+  dropped at runtime. The part's own handling runs first, so a trigger's
+  `onClick` sees the surface already open. A closer's `onClick` runs before
+  the close, and `event.preventDefault()` in it vetoes the close. No app
+  handler runs while the part is disabled, on an asChild element too, and
+  the handlers are in the asChild bag. `Menu.ContextTrigger`,
+  `Menu.SubTrigger` and `Menu.Item` are left to #452.
+
+### Added — `NavList.Link` navigates by state (#451)
+
+- **`onClick` on `NavList.Link`.** It is declared like Button's, and an
+  `asChild` element receives it too.
+- **Two modes.** With an `href` the link stays an `<a href>`, and `onClick`
+  runs without preventing the navigation, so an SPA router can intercept it.
+  Without an `href` it renders `<button type="button">`: a native tab stop,
+  Enter/Space activation, and the button role, for an app that navigates by
+  a signal or store. Both keep `aria-current="page"` and `data-state`.
+- **Anatomy.** `nav-list.link` still declares `a` as its default element.
+  All six skins reset the button chrome in the `link` recipe.
+
+### Fixed
+
+- **`ReservedByZero` is exported** from `@sigx/zero`, `@sigx/zero/contract`
+  and `@sigx/zero/contract/core` (#447). `WithHtmlAttrs` types its reserved
+  `data-*` names with it, so a package that emits declarations for a part
+  typed with `WithHtmlAttrs` failed with TS2883: the inferred component type
+  could not be named. `@sigx/zero-ext-example`'s Stepper now forwards html
+  attributes through `WithHtmlAttrs`, and its declaration build holds the fix.
+
+### Added — `data-placeholder` on the text controls (#416)
+
+- Input's and NumberInput's `root` and `control`, Textarea's `root`, and
+  Combobox's `root` and `control` carry `data-placeholder` while the field is
+  empty. For a combobox that means no query and nothing chosen; a
+  trigger-mode combobox never sets it, since its Textarea flags itself. It is the flag
+  Select already sets for "nothing chosen", and what a floating label reads to
+  rest inside its field. It tracks the element's text, so a keystroke a `lazy`
+  or `debounce` model has not taken yet already clears it.
+- **Anatomy.** `input.root`, `input.control`, `number-input.root`,
+  `number-input.control`, `textarea.root`, `combobox.root` and
+  `combobox.control` declare the `placeholder` flag. The native elements do
+  not: re-rendering them per keystroke would drop a pending `debounce`, and
+  `:placeholder-shown` only matches when a `placeholder` attribute is set.
+
+## [0.14.0] - 2026-09-28
+
+### Changed — the combobox tag keyboard (#411)
+
+- **Tags take real focus.** Under `multiple`, `Combobox.Tag` is focusable but
+  out of the Tab order (`tabIndex=-1`, `aria-keyshortcuts="Backspace Delete"`).
+  From the input, the reading-start arrow at caret 0 focuses the last tag.
+  On a tag:
+  - the arrows move between tags, and past the last one back to the input;
+  - Home goes to the first tag, End to the input;
+  - Backspace removes the tag and focuses the previous one;
+  - Delete removes it and focuses the tag taking its place;
+  - Escape and ArrowDown/Up return to the input (the arrows open the list);
+  - a printable key returns to the input, where the character lands.
+
+  Arrows swap under `rtl`. The typed query survives the trip. Under
+  `readonly` the tags are still reachable, but nothing is removed.
+- **Backspace on an empty input takes two presses.** It used to remove the
+  last tag immediately. Now the first press focuses the tag and the second
+  removes it.
+- **`Combobox.TagRemove` left the Tab order.** It is a pointer affordance,
+  like the trigger.
+- **Anatomy.** `combobox.tag` gains the `focus-visible` flag, and all six
+  skins draw their focus ring on it.
+
+## [0.11.0] - 2026-09-27
+
+### Added — a governed `clearable` flag for the select (#387)
+
+- **Contract.** `clearable` joins `FLAG_VOCABULARY` (and the zero-kit copy).
+  `select.trigger`, `select.value` and `select.indicator` declare it.
+- **Runtime.** `Select.ClearTrigger` announces itself to the root while it is
+  mounted. The trigger, value and indicator carry `data-clearable` exactly
+  while it renders: one is mounted, something is selected and the select is
+  editable. This holds wherever the button is composed, not only as a direct
+  child of the root.
+- **Skins.** All six skins made room for the button with
+  `[data-part="root"]:has(> [data-part="clear-trigger"]) &`. That rule is now
+  a `clearable` state on the same part, with the same declarations. The web
+  CSS changes only in that selector.
+- **zero-daisyui, lynx target.** lynx has no `:has()`, so the room was
+  dropped there and at `lg`/`xl` the value ran under the × chip and its focus
+  ring (signalxjs/lynx#1191). The chevron's clearable room is now restated
+  physically (`margin-left: calc(1.5rem + var(--space-xs))`: the chip plus the
+  gap it keeps from the chevron, the same at every size). The value clips to
+  one line with an ellipsis instead of running on.
+
+## [0.10.0] - 2026-09-27
+
+### Fixed — zero-daisyui select clear-trigger on lynx (#382)
+
+- **Lynx target only.** The clear-trigger (×) stretched to the field's full
+  height, at an offset fixed to the md trigger, so its focus ring was a tall
+  pill that covered half the chevron at `lg`/`xl` (signalxjs/lynx#1184). It
+  is now a 1.5rem square chip, centred in the field and placed per size one
+  `--space-xs` short of the chevron, whose box is pinned to `1em` so the
+  × ↔ ▾ spacing no longer depends on the glyph. Its focus ring is drawn
+  inset, inside the chip.
+- The web CSS is unchanged.
+
+### Added — swipe to dismiss for Toast and Drawer (#293)
+
+- **`createSwipe({ el, direction, enabled, threshold, velocity, onDismiss,
+  onSwipingChange })`** — the one headless swipe-to-dismiss gesture, on
+  `@sigx/zero/behaviors`. Directions are `up` · `down` · `left` · `right`
+  or the logical `start` · `end`, resolved against the reading direction at
+  the press. Past a 10px slop the part carries `data-swiping` and the drag
+  offset as `--swipe-x` / `--swipe-y` (clamped to the dismiss axis, resisted
+  the other way); a release past 50px or faster than 0.11px/ms dismisses and
+  keeps the offset for the exit, anything shorter clears both. Presses on
+  interactive descendants, secondary buttons, a selection in the part, and
+  content that can still scroll the way the drag goes never start one.
+  Client-only: call it in a mount hook through `mountScope()`.
+- **Contract: `swiping` joins `FLAG_VOCABULARY`**, declared by `toast.root`
+  and `drawer.panel`.
+- **Toast**: `Toast.Viewport swipeDirection` (default from the placement —
+  `end` / `start` for the side slots, `down` / `up` for the centred pair;
+  `false` turns it off). A swipe holds the queue's timers.
+  `toast({ onDismiss })` reports why a toast went — new
+  `ToastDismissReason`: `timeout` · `close` · `escape` · `swipe` ·
+  `programmatic` — and `Toaster.dismiss(id, reason?)` takes the reason.
+- **Drawer**: a modal, dismissible sheet swipes back toward its placement
+  edge; `DrawerCloseReason` gains `swipe`.
+
+### Added — Drawer top and bottom placement (#291)
+
+- **`Drawer.Root placement="top" | "bottom"`** — the block edges, beside
+  the reading edges `start` / `end`: a sheet across the viewport's width
+  (the bottom sheet), which no writing direction mirrors. `DrawerPlacement`
+  widens to `'start' | 'end' | 'top' | 'bottom'`, and the panel anatomy's
+  `placements` to match (all four already in `PLACEMENT_VOCABULARY`).
+- **Sheet-only.** The docked regime is for the reading edges: a block-edge
+  drawer given `modal={{ below }}` warns in the console and stays a modal
+  sheet at every width (no `data-l-dock-above`, no media query).
+- `measure` stays an inline-size cap — a top or bottom sheet is full width
+  unless it narrows it; the sheet's height is the design system's. All six
+  skins pin the block edges with `inset-block-*`; the four that slide
+  (daisyUI, material, HeroUI, Carbon) travel on the block axis, and reduced
+  motion drops it. `--drawer-travel` in those skins is now the whole
+  `x y` translate pair.
+
+## [0.9.0] - 2026-09-27
+
+### Added — Overlay focus targets, modal scroll lock, preventable dismissal (#277)
+
+- **`initialFocus` / `finalFocus`** on `Dialog.Root`, `Drawer.Root` and
+  `Popover.Root`: functions returning the element to focus once the popup
+  opens (over `autofocus` and the platform's first-focusable rule — for
+  Popover, in place of the first tabbable) and once it closes. Returning
+  null keeps the default.
+- **Focus hand-off out of a closed popup.** When the element focused before
+  an overlay opened can no longer take focus because it sits in a popup
+  that has since closed — a `Menu.Item` that opened a dialog — focus goes to
+  the trigger that controls that popup (followed through `aria-controls`,
+  outwards through submenus), before the overlay's own Trigger. A modal
+  Dialog or Drawer applies it after the native restore finds nothing to
+  focus. `createFocusRestore` gains a `target` option.
+- **Modal scroll lock.** `preventScroll` on `Dialog.Root` and `Drawer.Root`
+  (default `true`, modal only — never a non-modal dialog, an inline or a
+  docked drawer) sets `overflow: hidden` on `<html>` while the modal shows
+  and pads `padding-inline-end` by the scrollbar's width (not under
+  `scrollbar-gutter: stable`). Ref-counted across overlays; released after
+  the exit completes and on unmount.
+- **Preventable dismissal.** `escapeKeyDown` (the `KeyboardEvent`) and
+  `interactOutside` (the backdrop `click`, the outside `pointerdown`, or —
+  Menu — the `focusin` that left it; the `InteractOutsideEvent` type) on
+  `Dialog.Root`, `Drawer.Root`, `Popover.Root` and `Menu.Root` fire before
+  the dismissal, and `preventDefault()` keeps the overlay open. A prevented
+  Escape never becomes a close request; a prevented popover light dismiss is
+  shown again from its `toggle`, with the model untouched.
+  `createDismissable` gains `onEscapeKeyDown` / `onInteractOutside` hooks.
+
+## [0.8.0] - 2026-09-27
+
+### Added — Breadcrumbs maxItems collapse with an ellipsis part (#295)
+
+- **`maxItems`** on `Breadcrumbs.Root` collapses a longer trail: the items
+  between the leading `itemsBeforeCollapse` (default 1) and the trailing
+  `itemsAfterCollapse` (default 1) render `hidden` with
+  `data-state="closed"`, their separators with them. The `item` part
+  gains the states `open|closed` with `hiddenIn: ['closed']`. The collapse
+  applies once the Root mounts; a server render ships the whole trail.
+- **`model:expanded`** (`defaultExpanded` / `expandedChange`) shows every
+  item while true.
+- **`Breadcrumbs.Ellipsis`** (new part `ellipsis`, an `<li>` with
+  `parent: 'list'`, `open|closed`, `hiddenIn: ['closed']`) is placed by
+  the consumer after the leading items and is open only while a collapse
+  is active. A console warning names a missing or misplaced one.
+- **`Breadcrumbs.EllipsisTrigger`** (new part `ellipsis-trigger`, a button
+  with `asChild`, flags `focus-visible`/`pressed`/`press-animating`)
+  carries `aria-expanded="false"` and is named "Show N more breadcrumbs"
+  (`label={(n) => …}` renames it). Activating it expands the trail and
+  moves focus to the first revealed link.
+- **`useBreadcrumbsContext()`** exposes `hiddenIndices()` and
+  `hiddenCount()`, so an app can compose the trigger with a
+  `Menu.Trigger` and list the hidden crumbs instead.
+- The `separator` part's declared parent is now `list` (was `item`), so
+  the ellipsis can hold its own separator.
+- A non-finite or negative `maxItems` reads as absent (a fractional one
+  floors), and non-finite kept-end counts take their defaults. An app
+  `aria-labelledby` on the Root or the trigger replaces the default
+  `aria-label` instead of sitting beside it.
+
+### Fixed — zero-daisyui focus rings follow the part's radius on lynx (#365)
+
+- **Lynx target only.** Lynx's `outline` ignores `border-radius` and lynx
+  has no `outline-offset`, so every focus ring painted as a square box flush
+  on the part (signalxjs/lynx#1163). The lynx sections of button, switch,
+  slider, toast, tabs, dialog, popover and select now draw the ring as two
+  spread box-shadows, which follow the radius: a 2px gap in the surface the
+  part sits on (base-100, base-200 for the `box` tabs, the toast's own fill),
+  then 2px of the web ring's ink. The switch track and the slider knob keep
+  their depth shading under the ring.
+- **Accordion, lynx target:** the trigger's ring was clipped away by the
+  item card (signalxjs/lynx#1164). It is drawn inset, rounded to the card's
+  inner corners.
+- **Slider, lynx target:** the composed control no longer draws a ring; the
+  thumb carries it, as on the web's composed slider.
+- The web CSS is unchanged.
+
+### Added — `Divider.Label`, the labelled separator, and `decorative` (#298)
+
+- **`Divider.Label`**: a new `label` part (`span`, parent `root`) for a
+  captioned break ("or continue with"). A separator's children are
+  presentational, so the words are the root's NAME: while a Label is
+  rendered the root carries `aria-labelledby` pointing at its id (joined
+  with an app `aria-labelledby`; a bare divider references nothing).
+  `placement` (`start` | `end`) renders `data-placement`, a declared
+  placement set on the part — absent, the label is centred. Vertical
+  dividers take a Label too. `Divider.Root` now accepts children.
+- **`decorative`** on `Divider.Root`: a purely visual rule renders
+  `role="none"`, with no `aria-orientation` and no name (neither
+  `aria-labelledby` nor an app `aria-label`); a Label inside it is ordinary
+  text.
+- New types: `DividerLabelProps`, `DividerLabelPlacement`.
+- Every shipped skin now draws the rule as two border-painted flex segments
+  that part around a label (and keep the line under forced colours).
+
+### Added — Combobox inline autocomplete (#301)
+
+- **`inlineComplete`** on `Combobox.Root` (single mode, not trigger mode)
+  follows the APG list-with-inline-autocomplete pattern. The input renders
+  `aria-autocomplete="both"`. When typing (`insertText`) or a paste
+  (`insertFromPaste`) inserts text at the end of the input, the text
+  completes to the first enabled visible option whose label starts with it.
+  The match is case-insensitive, the default filter's rule. The remainder
+  is inserted selected and that option is highlighted. Deletions, IME
+  compositions and text inserted before the end never complete.
+- `model:inputValue` keeps the typed text, so the list and a server search
+  still filter on it. The completion is only what the input shows.
+- Keys: Backspace/Delete remove just the completion. The first Escape
+  reverts it, and the next follows the existing rules. Enter and Tab commit
+  the highlighted option, and Tab still moves focus. ArrowLeft/ArrowRight/
+  Home/End, or a click in the input, accept the completed text without
+  choosing a value.
+  ArrowUp/ArrowDown drop the completion and walk the list. A blur resyncs as
+  in #265, so an unaccepted completion never posts.
+
+### Added — `Card.Media`, and `Timeline.Title` / `Timeline.Description` (#302)
+
+- **New part `card.media`** (`div`, parent `root`, `asChild`):
+  `Card.Media` is the full-bleed band — a cover image, a video, a map.
+  Through `asChild` it renders the `<figure>` with a caption or the `<img>`
+  itself. The other bands pad themselves and media does not, so all six
+  design systems run it edge to edge, cancel a figure's UA margin, fill it
+  with its image and round the corners it shares with the card. It can
+  open the card or close it. `CardMediaProps` is exported.
+- **New parts `timeline.title` and `timeline.description`** (`div`s,
+  parent `content`): the event and its detail inside `Timeline.Content`.
+  Neither is a heading by default; `Timeline.Title` takes `asChild` for the
+  heading level the outline wants. Every skin sets them apart in its own
+  idiom and lets them follow the content's size ramp.
+  `TimelineTitleProps` is exported.
+- All three are optional: a card or an event without them renders as
+  before. No new state values. The per-item Stats colour this issue also
+  listed shipped with #161.
+
+### Added — Promise toasts with `Toast.Indicator`, and an expanded toast stack (#292)
+
+- **`toaster.promise(p, { id?, loading, success, error })`** shows one toast
+  for the life of a promise and returns its id. The `loading` stage is sticky
+  (`duration: Infinity`) with `status: 'loading'`. When `p` settles, the same
+  toast is updated in place with `success` (`status: 'complete'`) or `error`
+  (`status: 'error'`) and the toaster's default duration is re-armed, unless
+  that stage sets its own. A stage is a title string or ordinary toast
+  options; `success`/`error` may be functions of the value or the reason. The
+  rejection is handled, and so is a stage function that throws (a throwing
+  `success` settles the error stage, passing what it threw to a function
+  `error` as the reason; a throwing `error`
+  still moves the status to `error`). A toast removed before `p` settles
+  stays gone.
+  `ToastOptions`/`ToastData` gain `status`; `ToastStatus`, `ToastInput` and
+  `ToastPromiseOptions` are exported.
+- **New part `toast.indicator`** (`span`, parent `root`, `aria-hidden`,
+  states `loading|complete|error`, declared `paint`): `Toast.Indicator`
+  renders the toast's `status`, and renders nothing while it has none. The
+  stock composition includes it. No new state values: the loading family
+  already had all three.
+- **The viewport gains `data-state`**: `open` while the stack is expanded
+  (the pointer over it or focus inside it, the same holds that pause the
+  timers), `closed` at rest. The new Viewport prop `expand="always"` keeps it
+  open; the default is `'hover'`.
+- **Each root publishes its measured `--toast-height` and `--toast-offset`**
+  (px). The offset is the summed height of the newer toasts in front of it.
+  They sit beside `--toast-index`/`--toast-count`. The heights come from a
+  `ResizeObserver` started in the root's mount scope.
+- **All six design systems style it.** basic and heroui deal a resting stack
+  as a deck of cards (newest in front, older cards a step behind, smaller and
+  faded) and fan it into a column on `open`. A bridge across each gap keeps
+  the pointer in the stack. daisyUI, Material, brutalist and Carbon keep a
+  column. Every skin draws the indicator in its own idiom: a ring while
+  loading (stopped under reduced motion), then a tick or a cross, with
+  forced-colours fallbacks. Material's leading dot steps aside for it.
+- **Size.** `@sigx/zero/toast` goes from 6.1 to 6.52 kB, the full barrel
+  from 67.84 to 68.31 kB and `@sigx/zero/anatomy` from 4.15 to 4.17 kB. The
+  new limits are the measured values.
+
+### Added — `NumberInput` `locale` and `formatOptions` via `Intl.NumberFormat` (#300)
+
+- **`locale`** (BCP 47) and **`formatOptions`** (`Intl.NumberFormatOptions`)
+  on `NumberInput.Root`. With either set, the committed value displays
+  through `Intl.NumberFormat` (and `aria-valuetext` reads it), and typed
+  text parses through the locale's group, decimal and minus symbols, read
+  once per `(locale, formatOptions)` from `formatToParts`: grouping is
+  stripped (any space where the group is one, e.g. `fr-FR`), the decimal
+  maps to `.`, the format's currency/percent/unit literals are optional,
+  and anything else reverts the draft. No bundled parser; ASCII digits
+  only.
+- `style: 'percent'` parses `25%` as `0.25` and defaults `step` to
+  `0.01` (a custom `parse` keeps the plain default).
+- `inputmode` is `numeric` when the format allows no fraction digits and
+  `min >= 0`, else `decimal`.
+- A custom `format` / `parse` still wins; the hidden input still posts
+  `String(value)`. No anatomy change.
+
+### Added — `ChatLog`: a `role="log"` transcript container that follows its tail (#299)
+
+- **`ChatLog`** (`@sigx/zero/chat-log` and the barrel), scope `chat-log`:
+  `root` is the scroll box and live region (`role="log"`,
+  `aria-live="polite"`, `aria-relevant="additions"`, `tabIndex=0` with the
+  `focus-visible` flag, named by `label`); `content` (parent `root`) holds
+  the rows; `jump-trigger` (a `<button>`, parent `root`, `asChild`) is
+  `open` while the log is not following and `closed` + `hidden` while it
+  is (`hiddenIn: ['closed']`), named "Jump to latest" unless `label` says
+  otherwise. The root's named model `model:following` (`defaultFollowing`
+  true, `followingChange`) says whether it follows; writing true jumps to
+  the end. `threshold` (24px) is how near the end still counts as at it.
+- **Behavior.** Appends and a growing last row keep the end in view; an
+  upward scroll — or a wheel moving up, a touch dragging down — lets go;
+  reaching the end or the trigger follows again, and the trigger hands its
+  focus to the log. While not following, rows prepended above leave the
+  row being read in place.
+- **Opt-in.** `Chat` rows are unchanged, and render the same inside a
+  ChatLog or not.
+- **`createStickToBottom`** (behaviors): the same rules without the
+  anatomy — `viewportRef`, an optional `contentRef`, `following()`,
+  `setFollowing()`, `scrollToEnd()`, `pin()`.
+- All six design systems style `chat-log`.
+
+### Changed — `createVirtualList` follows its tail through `createStickToBottom`'s rules (#299)
+
+- Under `stickToBottom`, a wheel moving up or a touch dragging the content
+  down now lets go of the tail before the scroll lands, as well as the
+  upward scroll itself. Everything else is unchanged.
+
+### Added — Steps as a wizard: content panels, prev/next triggers, `linear` and `invalid` (#296)
+
+- **`Steps.Content`** (new part `content`, `div`, `parent: 'root'`, states
+  `active|inactive`, `hiddenIn: ['inactive']`): one panel per step
+  (`value` = an item's), a `role="region"` labelled by its step's
+  `Steps.Title` — by the item when the step has no title — and `hidden`
+  unless its step is active. Items now carry a generated `id` and
+  `aria-controls` to their panel, presence-tracked so neither reference
+  dangles. `Steps.Root lazyMount` renders a panel's content only once its
+  step has been active, then keeps it.
+- **`Steps.PrevTrigger` / `Steps.NextTrigger`** (new parts
+  `prev-trigger`/`next-trigger`, `button`, `parent: 'root'`, flags
+  `disabled`/`focus-visible`/`pressed`/`press-animating`): move to the
+  nearest enabled step before/after the active one, in DOM order. At a
+  bound they stay focusable with `aria-disabled` + `data-disabled`; a
+  disabled root disables them natively. `label` names an icon-only one.
+- **`Steps.Root linear`**: every item past the next reachable step renders
+  `data-disabled` and `aria-disabled` and ignores click, Enter and Next,
+  but stays focusable and roved, so its title is still read. Going back is
+  never gated.
+- **`Steps.Item invalid`**: `data-invalid` on the item, its indicator and
+  its separator (the anatomy declares the flag on all three), and a
+  visually-hidden `invalidLabel` (root prop, default `", has errors"`)
+  appended to the item's name — `aria-invalid` is not allowed on a button.
+  An `asChild` item renders that text itself.
+- `Steps.Item` and `Steps.Title` no longer take an `id` (they carry the
+  generated ones the panel wiring needs); new `StepsTitleProps`,
+  `StepsContentProps` and `StepsTriggerProps` types.
+- **All six design systems** style the panel, the triggers (each skin's
+  quiet/secondary trigger idiom; Next takes the far end of its line) and
+  the invalid paint (the error ink on the item, an error-filled disc and
+  bridge). A root holding wizard parts wraps them below the rail; a bare
+  rail never wraps.
+- `.size-limit.json`: the barrel goes 70.56 → 71.51 kB, `@sigx/zero/steps`
+  4.23 → 5.45 kB and the anatomy tooling entry 4.22 → 4.27 kB.
+
+### Added — `AvatarGroup`: a labelled stack of avatars with an overflow count (#297)
+
+- **`AvatarGroup.Root`** renders the new `avatar-group` scope's `root`: a
+  `div` with `role="group"`, named by the `label` prop (`aria-label`), and
+  the `color`/`size` carrier. A design system sizes the `Avatar.Root`s
+  inside from the group's `size`; an avatar's own `size` still wins.
+- **`AvatarGroup.Overflow`** with a `count` prop renders the `overflow`
+  part (`span`, parent `root`): "+N" for sight (`aria-hidden`) and a visually hidden
+  "N more" for assistive technology. `label` replaces those words. A count
+  of zero or less (or not a number) renders nothing, and a fractional one
+  is floored. There is no registration: slice your list and pass the rest.
+- Display-only: no model and no state values. `STATE_VOCABULARY` is
+  unchanged. `Avatar.Fallback delay` already shipped in #274, so this
+  release does not change it.
+- All six design systems style it. basic, daisyUI, Material, brutalist and
+  HeroUI overlap the faces, and Carbon sets its square tiles side by side.
+
+### Added — `Menubar`, the APG menubar over Menu; `Menu.Shortcut` and `keyshortcuts` (#289)
+
+- **`Menubar.Root`** (`@sigx/zero/menubar` and the barrel): a new `menubar`
+  scope whose one part, `root`, renders `role="menubar"` with
+  `aria-orientation` and `data-orientation` (default `horizontal`), the
+  `disabled` flag, and the `color`/`size` axes. One `value` model names the
+  open menu (`''` when none; `model` / `defaultValue` / `valueChange`);
+  `orientation`, `loop` (default `true`) and `disabled` (disables every
+  trigger) complete the props.
+- **`Menu.Root value`**: a menu's identity inside a bar (a generated id
+  otherwise; unused outside one). Inside a `Menubar.Root` the menu's open
+  state follows the bar's model — its `openChange` still fires — and
+  `Menu.Trigger` renders `role="menuitem"` with a roving `tabindex`: the
+  bar is one tab stop, the trigger that last had focus. A `Menu.Root`
+  nested inside a bar menu is an ordinary menu button.
+- **Keyboard (APG):** ArrowLeft/ArrowRight between triggers (flipped under
+  RTL; ArrowUp/ArrowDown when vertical), Home/End; ArrowDown, Enter and
+  Space open on the first item and ArrowUp on the last (vertical: Enter,
+  Space or the inline-end arrow). Inside an open menu, ArrowRight from an
+  item that opens no submenu — at any depth — and ArrowLeft from a
+  top-level item open the adjacent menu on its first item. Escape and a
+  selection return focus to that menu's trigger; Tab closes the chain.
+- **Pointer:** with a menu open, hovering another trigger switches to its
+  menu; a click on the open menu's own trigger closes it, while a click on
+  the trigger a hover just switched to keeps it open.
+- **`Menu.Shortcut`**: a `shortcut` part (`span`, parent `popup`,
+  `aria-hidden="true"`) for the visible hint, and **`keyshortcuts`** on
+  `Menu.Item`, `Menu.CheckboxItem` and `Menu.RadioItem`, rendered as
+  `aria-keyshortcuts`. Zero binds no keys.
+- All six design systems style `menubar.root` and `menu.shortcut`.
+
+### Added — `HoverCard`: a hover-intent preview card with interactive content (#290)
+
+- **`HoverCard`** (`@sigx/zero/hover-card` and the barrel), scope
+  `hover-card`: `trigger` (an `<a>`, `asChild`, `href` in the bag; states
+  `open|closed`, flag `focus-visible`), `popup` (`popover="manual"`,
+  `open|closed`, anchor-positioned with `data-placement` and the published
+  position properties) and `arrow` (`span`, parent `popup`, `aria-hidden`,
+  placed by the strategy). `HoverCard.Root` takes `model` / `defaultOpen` /
+  `openChange`, `openDelay` (700), `closeDelay` (300), `openOnFocus`
+  (true), `placement` (`bottom`), `offset` (8), `collisionPadding`,
+  `alignOffset`, `arrowPadding` and `positionStrategy`.
+- **Not a tooltip, not a disclosure**: the popup has no `role`, the trigger
+  no `aria-describedby`, `aria-expanded` or `aria-controls` — the card may
+  hold links and buttons.
+- **Behavior**: opens on mouse/pen hover after `openDelay` (touch
+  `pointerenter` ignored) and at once on keyboard focus (`:focus-visible`).
+  Closes `closeDelay` after the pointer leaves both the trigger and the
+  card; a move inside the safe triangle toward the card restarts the delay.
+  Focus inside the card keeps it open, and it closes when focus leaves both
+  while the pointer is on neither. Escape closes it from anywhere (the
+  dismiss layer); when focus was inside the card it returns to the trigger
+  without reopening it. An outside press does not close it.
+- **`createHoverIntent`** (behaviors): the open/close timers, extracted from
+  Tooltip, which now uses it (no behavior change). **`safeTriangleTo`**
+  extends the submenu safe triangle to a target above or below the exit
+  point.
+- **All six design systems** style it: the trigger as a link in each
+  skin's idiom (colour is its ink, size its type, where the skin declares
+  the axis) and the card as that skin's popover surface with its arrow.
+- `.size-limit.json`: the barrel goes 66.00 → 66.78 kB and the anatomy
+  tooling entry 4.10 → 4.13 kB.
+
+### Added — Pagination first/last triggers and link mode (#294)
+
+- **`withEdges`** renders `first-trigger` and `last-trigger` (new parts,
+  `parent: 'root'`, flags `disabled`/`focus-visible`/`pressed`/
+  `press-animating`, `paint: { glyph: '«' | '»' }`) outside prev/next.
+  They jump to page 1 and the last page, are named "First page"/"Last
+  page" (`firstLabel`/`lastLabel`), and at their bound take the focusable
+  `aria-disabled` treatment prev/next have (#270).
+- **`getPageHref={(n) => string}`** is link mode: every item and trigger
+  renders `<a href>` instead of `<button>`; the current item keeps
+  `aria-current="page"`. A control with nowhere to go (a bound, or
+  anything under a disabled root) is an `<a>` without `href`, with
+  `role="link"` and `aria-disabled`; a bound keeps a tab stop
+  (`tabindex="0"`). A plain primary click still moves the model and is
+  never prevented, so an SPA router can intercept it; a modified or
+  non-primary click leaves the model alone. Space does not press a link.
+- The anatomy's `element: 'button'` on `item` and the triggers is the
+  default; link mode renders `a`.
+
+### Added — TreeView checkbox selection (#288)
+
+- **Checkable trees**: bind `model:checkedValues` (a `string[]` of checked
+  LEAF values; `defaultCheckedValues` / `checkedValuesChange`), or set
+  `checkable`, and every treeitem carries `aria-checked`. A branch's state
+  is derived from its enabled descendant leaves — `true` when all are
+  checked, `mixed` when some are — and never stored; a branch whose every
+  leaf is disabled shows what they hold and cannot be toggled.
+- Space toggles the focused node's check (on a branch, all of its enabled
+  leaves or none; a disabled leaf keeps its value). Enter keeps the
+  selection; under `multiple`, Shift+Space keeps its range.
+- **`TreeView.NodeCheckbox`** (part `node-checkbox`, inside an item or
+  branch-trigger row): an `aria-hidden` span with
+  `data-state="checked|unchecked|indeterminate"` and `data-disabled`,
+  declared `paint: { host: 'item' }`. Its click toggles the check and
+  changes neither selection nor expansion.
+- The selection stays in use under `multiple`, a bound `model` or a
+  `defaultValue`; without any of them a checkable tree renders no
+  `aria-selected`, and a click on (or Enter at) a leaf row toggles its
+  check.
+- `triState` / `toggleTriState` in `@sigx/zero/behaviors` (and `/core`):
+  the tri-state rule `Checkbox.Root parent` used, now shared.
+  `createTreeController` gains `leavesOf(value)`.
+- `PartProps['aria-checked']` admits `'mixed'`.
+
+## [0.7.0] - 2026-09-26
+
+### Added — Table sorting: `model:sort`, `sort-trigger` / `sort-indicator` and `aria-sort` (#286)
+
+- **A governed sort state family**: `STATE_VOCABULARY.sort` is
+  `ascending|descending|none`, `aria-sort`'s own spellings, and
+  `STATE_SYNONYMS` maps `asc`, `desc` and `unsorted` to them.
+- **`Table.Root` gains the named model `model:sort`**: `{ column, direction }
+  | null`, seeded by `defaultSort` and reported by `sortChange`. A trigger
+  press sorts an unsorted column `ascending` and flips the sorted one;
+  `sortCycle="three"` adds a third press back to `null`. The cycle is
+  exported as `nextTableSort(current, column, cycle?)`, and the types as
+  `TableSort` / `TableSortDirection`. The runtime never re-orders rows: the
+  app sorts its data from the model.
+- **`Table.HeaderCell sortable`** carries `aria-sort` and `data-state`
+  (`none` on a sortable column the table is not sorted by; a cell that
+  cannot sort has neither), and wraps its content in the new
+  **`sort-trigger`** part, a real `<button>` (flags `disabled`,
+  `focus-visible`, `pressed`, `press-animating`), with the new
+  **`sort-indicator`** part inside it: an `aria-hidden` span holding `▲`,
+  declared `paint`, so the contrast audit measures it. The cell sorts under
+  its string `column`, or the `key` of the spec column an index names;
+  `TableColumn.sortable` makes `<Table.Head />` render the column sortable.
+  `disabled` on the cell disables its trigger. With no column spec, a
+  sortable cell's string `column` no longer throws — it is only the sort
+  name.
+- **All six design systems style the sort parts**: the label becomes a
+  reset button that marks the sorted column in each skin's idiom (full ink
+  in basic, material and HeroUI, the accent in daisyUI, an inverted slab in
+  brutalist, and in Carbon a trigger that fills the whole cell with the
+  layer's hover and active fills). The indicator turns (flips in brutalist)
+  for descending, and an unsorted column's mark stays hidden until the
+  trigger is hovered or keyboard-focused.
+
+### Added — Popup arrows placed by the position strategy; `Popover.Description` and `Popover.Anchor` (#279)
+
+- **`Popover.Arrow`, `Tooltip.Arrow` and `Menu.Arrow`**: an `arrow` part
+  (`span`, parent `popup`, `aria-hidden="true"`) rendered only when the
+  app renders it inside the popup. Each root hands it to the position
+  strategy, which writes where the anchor's centre falls along the popup
+  edge facing it — after the flip and the shift — as `--arrow-x` (a
+  `top*`/`bottom*` popup) or `--arrow-y` (a side popup), px from the popup's
+  padding edge, and removes the other. The offset is clamped
+  `arrowPadding` clear of both ends of the edge (a popup too short for
+  that centres it). The pair is `ARROW_PROPERTIES` in
+  `@sigx/zero/contract`. The recipe places the arrow on the edge the
+  popup's `data-placement` names. A `Menu.Arrow` inside a `Menu.SubPopup`
+  is never positioned (submenus take no arrow).
+- **`arrowPadding`** (px, default 8) on `Popover.Root`, `Tooltip.Root` and
+  `Menu.Root`; **`getArrow`** and **`arrowPadding`** on `PositionOptions`
+  and `AnchorPositionInput`, so a substituted `PositionStrategy` receives
+  the arrow too.
+- **`Popover.Description`** (`p`, parent `popup`): the popup's
+  `aria-describedby` names it only while it is rendered, joined with any
+  app `aria-describedby` — Dialog's pattern.
+- **`Popover.Anchor`** (`div`, `asChild`, top-level): while rendered, the
+  popup is positioned against it instead of the trigger. The trigger stays
+  the toggle and the element focus returns to on close.
+- **All six design systems draw the arrow** on popover and tooltip, and all
+  but Carbon (whose menus have no caret) on menu: a square of the popup's
+  own paint turned 45° and clipped to its outer half, so its two outer
+  sides continue the popup's border — the kit's new `popupArrow`. A popup
+  holding an arrow is `overflow: visible`. Each skin also styles
+  `Popover.Description` in its own muted body type.
+
+### Fixed — Popover's title reference dropped with the title (#279)
+
+- Unmounting a `Popover.Title` while the popup stayed mounted left the
+  popup's `aria-labelledby` pointing at the removed id: the presence write
+  ran inside the popup's own re-render, which had already read it. Title and
+  Description now report their presence a microtask after mount and after
+  unmount, counted, so a swap never leaves a dangling or a missing
+  reference.
+
+### Added — TreeView multiple selection (#287)
+
+- **`TreeView.Root multiple`**: the model becomes a `string[]`
+  (`defaultValue` / `valueChange` follow; single mode keeps its `string`),
+  and the tree renders `aria-multiselectable="true"`. Selected nodes carry
+  the existing `data-selected` flag — no new part or state.
+- APG's recommended multi-select keys: Space toggles the focused node,
+  Shift+ArrowDown/Up move focus and select from the anchor, Shift+Space
+  selects the anchor→focused range, Ctrl/Cmd+Shift+Home/End extend to the
+  first/last visible node, Ctrl/Cmd+A adds every visible enabled node
+  (handled before typeahead). Enter still selects the focused node alone.
+- Pointer: a plain click replaces the selection, Ctrl/Cmd+click toggles,
+  Shift+click selects the range (without extending the page's text
+  selection); a modified click on a branch row selects without folding it.
+  Ranges run over the visible nodes in DOM order and replace the selection;
+  no gesture adds a disabled node (a model that names one still renders it
+  selected). The tab stop is the first selected visible node.
+- `createTreeController` gains `range(from, to)`: the visible nodes between
+  two values, inclusive, in DOM order.
+- The anatomy's `value` model is declared `multiple: true`.
+- An item or branch valued `''` now throws in single mode, where `''` is
+  "nothing selected" (ToggleGroup's rule); under `multiple` it is allowed.
+
+### Changed — zero-daisyui progress, slider and switch fidelity (#336)
+
+- **Progress `complete` keeps the colour axis.** The range no longer turns
+  success green at 100% — daisyUI 5 has no complete tint, and a
+  `color="secondary"` bar changing hue when it fills reads as a bug on device
+  (signalxjs/lynx#1144). Pass `color="success"` for a success-coloured bar.
+  Declared `sameAs: { root: { complete: 'loading' }, range: { complete: 'loading' } }`.
+- **Slider, lynx target:** a `mark` is now its own 2px tick across the
+  channel (the web's `::before` tick has no lynx projection, so marks were
+  invisible); `data-orientation="vertical"` rules in class grammar for the
+  lynx runtime's vertical slider; the fill and knob ring are the web's 90/10
+  deepened accent, theme-baked and rebound per colour and under `invalid`;
+  daisy's selector radius on the channel and knob, and the knob's depth
+  shading.
+- **Switch, lynx target:** daisy's depth shading on the track and knob.
+
+### Added — Fieldset, and group-level disabled/readonly/invalid (#285)
+
+- **A new component, `Fieldset`** (`@sigx/zero/fieldset` and the barrel):
+  `Fieldset.Root` renders a native `<fieldset>`, `Fieldset.Legend` the
+  native `<legend>` (render it first — the platform names the group from
+  it; no `aria-labelledby`). Root takes `disabled`, `readonly`, `invalid`
+  and the axis props. Parts: `root` (flags `disabled`, `readonly`,
+  `invalid`; tokens color/size) and `legend` (`parent: 'root'`, flags
+  `disabled`, `invalid`). No state, no model.
+- **The flags reach every control inside.** A new `FieldsetContext`
+  (`useFieldsetContext` / `provideFieldsetContext`, on
+  `@sigx/zero/behaviors` and `/behaviors/core`) carries the effective
+  flags — own OR the nearest enclosing fieldset's, so nested fieldsets
+  chain. `createFormControl` ORs them into every control's
+  `disabled`/`readonly`/`invalid`, so the controls the platform cannot
+  disable (Slider thumbs, RadioGroup and RatingGroup items, ToggleGroup
+  items, the Select trigger's flags, the FileUpload trigger) render
+  `data-disabled`/`aria-disabled`, refuse input and do not post.
+  `Field.Root` ORs them too, so a Field's root and Label carry the group's
+  flags. Controls inside `Fieldset.Legend` answer to the fieldsets outside
+  it — the platform's legend exemption, where an "enable this section"
+  checkbox lives.
+- **All six design systems style it**: an unframed stack under a
+  heading-weight legend in basic, daisyUI (its `.fieldset` grid), Material,
+  HeroUI and Carbon (`cds--fieldset`), an inked frame with a stamped legend
+  in brutalist; every skin undoes the UA's `min-inline-size: min-content`.
+- Playground: a Fieldset section on the Forms page; `e2e/fieldset.spec.ts`
+  holds the native/non-native split, the legend exemption and posting in
+  three engines.
+- Size: `@sigx/zero/fieldset` 1.7 kB; the full barrel 64.83 → 65.10 kB, and
+  the form-control entries (input, textarea, select, combobox, toggle-group,
+  number-input, rating-group, file-upload) grow by 8–34 B each for the
+  context read.
+
+## [0.6.0] - 2026-09-26
+
+### Added — Tabs indicator and lazy panels (#283)
+
+- **`Tabs.Indicator`** (part `indicator`, inside `list`): an optional
+  `aria-hidden` span that publishes the active tab's box as
+  `--tabs-indicator-inset-inline-start`, `--tabs-indicator-inset-block-start`,
+  `--tabs-indicator-inline-size` and `--tabs-indicator-block-size` (px,
+  relative to the list's padding box in its scrolled content; the inline
+  offset is measured from the inline-start edge, so RTL needs no
+  correction). Re-measured on a value or orientation change and whenever
+  the list or a tab resizes. It is `display: none` until measured and while
+  no tab is active, so a transition on those properties never plays on
+  first paint. It carries `data-orientation` and declares `paint`.
+- **`lazyMount`** on `Tabs.Root`: a panel renders its content only once its
+  tab has been active, then keeps it. **`unmountOnExit`**: a panel renders
+  its content only while its tab is active. The panel element always
+  renders, so `aria-controls` never dangles.
+
+### Added — Popup geometry as custom properties; `collisionPadding` and `alignOffset` (#278)
+
+- **Every popup the built-in position strategy places publishes its
+  geometry** beside `data-placement`, re-measured on every update:
+  `--anchor-width`/`--anchor-height` (the anchor's size),
+  `--available-width`/`--available-height` (the room between the anchor
+  and the viewport edge on the side the popup resolved to, after a flip,
+  less the offset and the collision padding; the cross axis is the
+  viewport less the padding at both ends) and `--transform-origin` (the
+  anchor-facing edge and the aligned point as physical keywords — `top
+  left` for `bottom-start`, `top right` for it under `rtl`). That covers
+  Select, Combobox, Menu and its submenus, Popover and Tooltip. The names
+  are listed once, as `POSITION_PROPERTIES` in `@sigx/zero/contract`, and
+  documented on each popup part's anatomy. They stay set after close, so
+  an exit transition keeps its size and origin.
+- **`collisionPadding`** (px, default 8) on `Select.Root`,
+  `Combobox.Root`, `Menu.Root`, `Menu.Sub`, `Popover.Root` and
+  `Tooltip.Root`, and on `PositionOptions`: the margin a popup keeps from
+  the viewport edges. The flip treats it as the edge, the shift clamps
+  inside it, and the available sizes subtract it. **Behavior change:** a
+  popup shifted or clamped against the viewport used to sit flush with the
+  edge; it now sits 8px in. Pass `collisionPadding={0}` for the old
+  placement.
+- **`alignOffset`** (px, default 0) on the same roots and on
+  `PositionOptions`: moves a `-start`/`-end` popup along the cross axis,
+  away from the edge it aligns to (in the reading direction for an
+  alignment above or below). A centred placement ignores it.
+- **All six design systems size their Select and Combobox popups from
+  it**: at least as wide as the trigger or field
+  (`min-width: var(--anchor-width, <old floor>)`, replacing the fixed
+  12rem/13rem), and capped by the room on the side they opened to
+  (`max-height: min(<cap>, var(--available-height, <cap>))`, scrolling —
+  20rem in basic, daisyUI and material, 24rem in brutalist, 16rem in
+  HeroUI, 18.75rem in Carbon). Material, whose popups scale in, grows its
+  menu, submenu, popover, tooltip, select and combobox popups from
+  `--transform-origin`.
+
+### Added — Field validation: native validity, `validate`/`validateOn`, `Field.Error match` (#284)
+
+- **Controls report their validating element to the Field.** Input,
+  Textarea, NumberInput, Select and Combobox (their hidden `<select>` when
+  named), Checkbox, Switch, RadioGroup (its first radio), Slider (its native
+  range) and FileUpload register the element constraint validation runs on,
+  their model value, and what to focus — `FormControl.reportValidity`, over
+  the new optional `FieldContext.report`.
+- **`Field.Root validate`** — `(value, validity) => string | string[] | null`,
+  synchronous. Its message goes through `setCustomValidity`, kept current on
+  every change, so a native submit blocks on it.
+- **`Field.Root validateOn`** — `'submit'` (default), `'blur'` or `'change'`:
+  when the Field shows its validity. After a failed submit, and while an
+  error shows, every change revalidates. The field reads invalid as
+  `invalid || (validated && !valid)`, and every control's `data-invalid` /
+  `aria-invalid` (and the Field root's) follows.
+- **`Field.Error match`** — a `ValidityState` key, `'custom'` or `true`. A
+  keyed Error renders only while that key is set, under its own id
+  (`<error id>-<key>`) that `aria-describedby` follows; without `match` it
+  renders as before. With no children an Error renders the current message.
+- **A Field that renders a `Field.Error` cancels the `invalid` event** (no
+  native bubble repeating it) and focuses the form's first invalid control
+  itself. A form `reset` forgets what was shown.
+- `tooShort`/`tooLong` do not report in real engines today: sigx's value
+  binding rewrites the value on every keystroke, which clears the
+  user-edit flag the platform requires. Use `pattern` or `validate`.
+- New types: `FieldValidate`, `FieldValidateOn`, `FieldErrorMatch`, and on
+  the behaviors surface `FieldValidity`, `FieldValidityReport`,
+  `ValidatableElement`, `ValidityKey`.
+
+### Added — Select and Combobox: clear-trigger, separator, combobox loading (#280)
+
+- **`Select.ClearTrigger`** (part `clear-trigger`): a real button in the tab
+  order, a sibling of `Select.Trigger` inside the root, `aria-label`
+  "Clear selection" (`label` overrides). Rendered only while something is
+  selected and the select is editable; a click writes the empty value
+  (`null` / `''` / `[]`) and focuses the trigger.
+- **`Combobox.ClearTrigger`** (part `clear-trigger`, inside `control`):
+  `tabIndex=-1`, `aria-label` "Clear". Rendered while there is a value or
+  typed text; a click empties both and focuses the input.
+- **`clearable`** on `Select.Root` / `Combobox.Root` adds a clear-trigger to
+  the default composition.
+- **`Select.Separator` / `Combobox.Separator`** (part `separator`, inside
+  `popup`): `role="separator"`, `aria-hidden` — a listbox owns only options
+  and groups — and never an option, so arrows, typeahead and the option
+  count skip it.
+- **`Combobox.Root loading`** + **`Combobox.Loading`** (part `loading`,
+  inside `popup`): while `loading`, the listbox is `aria-busy="true"`,
+  `Loading` renders its content and `Empty` holds back. `loadingText`
+  renders it in the data expansion. `Loading` is `presentation` like
+  `Empty`: a `status` or `aria-live` region inside a listbox is invalid
+  ARIA.
+
+### Added — CheckboxGroup, and a derived tri-state parent checkbox (#282)
+
+- **New component `CheckboxGroup`** (`@sigx/zero/checkbox-group` and the
+  barrel): `Root` / `Label`. The root is a `role="group"` labelled by its
+  `Label` (referenced only while rendered) and carries one `string[]` model
+  (`model` / `defaultValue` / `valueChange`), plus `name`, `form`,
+  `disabled`, `invalid`, `readonly`, `required`, `orientation`
+  (`data-orientation`) and `allValues`. The anatomy declares `root`
+  (`disabled`/`invalid`/`required`/`readonly` flags) and `label`.
+- **A `Checkbox.Root` inside a group belongs to it.** Given a `value`, it is
+  checked while the group's model includes it and toggling it writes the
+  group model; it posts under the group's `name`/`form`, takes the group's
+  flags ORed with its own, and its `size` when it sets none. `required` on
+  the group means at least one: the boxes are natively `required` only
+  while none of the rendered boxes is checked (a model value no box renders
+  does not count). A child box without a `value` logs a console warning —
+  it is the membership key and the posted value. In a `Field.Root` the group root is what the Field
+  labels and describes; the boxes keep ids of their own.
+- **`Checkbox.Root parent`** — the "select all" box. Its state derives from
+  the group's `allValues` (default: every child's value): `checked` when
+  all are selected, `unchecked` when none, `indeterminate` when some.
+  Toggling it selects all or none of them, its input names the child inputs
+  in `aria-controls`, and it posts nothing unless given a `name`.
+
+### Fixed — An indeterminate Checkbox stays indeterminate after a click (#282)
+
+- The platform clears a checkbox's `indeterminate` property on activation,
+  so a click left the native input determinate while `data-state` (and the
+  `indeterminate` prop) still said otherwise. The box now writes the
+  property back after every change and on every state change.
+
+### Added — Accordion keyboard, labelled panels, animatable disclosure close (#276)
+
+- **Accordion follows the APG accordion keyboard.** ArrowDown/ArrowUp move
+  focus between the enabled triggers (ArrowRight/ArrowLeft under
+  `orientation="horizontal"`, flipped in RTL), Home/End jump to the
+  first/last, and focus wraps unless `loop={false}`. Arrival opens nothing,
+  and there is no roving tabindex — every trigger stays tabbable.
+- **New `Accordion.Root` props** `orientation` (`'vertical'` default),
+  `loop` (default `true`) and `regions` (default `true`). The anatomy
+  declares `orientation`; `data-orientation` rides the root and every
+  trigger.
+- **Panels are labelled by their triggers.** Each Accordion panel is
+  `role="region"` with `aria-labelledby` naming its trigger (`regions={false}`
+  drops the role — APG warns against more than ~6 regions); a Collapsible
+  panel is `aria-labelledby` its trigger with no role. An app
+  `aria-labelledby` joins the trigger's. Accordion and Collapsible triggers
+  now own their `id`, so `id` is no longer a Trigger prop.
+- **Measured panel sizes.** Panels publish `--accordion-panel-height` /
+  `--accordion-panel-width` and `--collapsible-panel-height` /
+  `--collapsible-panel-width` (px, `scrollHeight`/`scrollWidth`), fresh while
+  open and re-measured as a close starts.
+- **A `<details>` close can animate.** On close `data-state` flips to
+  `closed` at once, while the element stays `open` until the panel's own
+  animations have finished — so a recipe animates the panel's `closed`
+  state from `var(--*-panel-height)` to `0`. No animation, or
+  `prefers-reduced-motion: reduce`, closes at once; reopening mid-exit
+  cancels it; find-in-page and fragment navigation still sync the model
+  (#166).
+
+### Added — Input: `Adornment`, `ClearTrigger`, `VisibilityTrigger` and `model:visible` (#281)
+
+- **`Input.Adornment`** (part `adornment`, parent `control`, placements
+  `start`/`end`): consumer content at a logical edge of the control, from a
+  required `placement` prop rendered as `data-placement`. A press on it
+  that lands on nothing interactive focuses the input and keeps its caret.
+- **`Input.ClearTrigger`** (part `clear-trigger`, a `<button>`): empties
+  the value the way typing would (model write, `valueChange`, an `input`
+  event) and focuses the input. `tabindex="-1"`, `aria-controls` the
+  input, name "Clear" (`label` or an app `aria-label` replaces it). It
+  renders nothing while the field is empty (what it shows, so text a
+  `lazy`/`debounce` model has not taken yet counts) and is disabled while
+  the field is disabled or readonly.
+- **Escape clears a `type="search"` input** while it holds a value, and is
+  cancelled so an enclosing dismiss layer stays open. An empty field lets
+  Escape through.
+- **`Input.VisibilityTrigger`** (part `visibility-trigger`, states
+  `on|off`): a toggle button (`aria-pressed`, constant name "Show
+  password", `aria-controls` the input) over the Root's new named model
+  `model:visible` / `defaultVisible` / `visibleChange`. While visible, a
+  `type="password"` input renders `type="text"`. Its slot receives
+  `{ visible }`.
+- Exports `InputAdornmentProps`, `InputClearTriggerProps` and
+  `InputVisibilityTriggerProps`.
+- All six skins style the three parts inside the control's row, ordered
+  with `order` and logical padding so they follow the reading direction.
+
+### Fixed — FileUpload: required redirect, focus after remove, drag flicker, FileList sync (#273)
+
+- **A required upload left empty no longer bubbles from a 1px input.** The
+  hidden file input's `invalid` event is cancelled, focus lands on the
+  trigger, and the field reads invalid (`data-invalid`, the trigger's
+  `aria-invalid`) until the files change.
+- **Removing a file keeps focus.** `ItemRemove` hands focus to the next
+  file's remove button, else the previous one, else the trigger — it used
+  to fall to `<body>` with the removed button.
+- **The dropzone highlight no longer flickers over its own content.** A
+  `dragleave` into a descendant (`relatedTarget`) is ignored; where the
+  browser gives no `relatedTarget`, enters and leaves are counted.
+- **The input's FileList really follows the model.** The re-sync after a
+  drop or a removal silently failed in real browsers (the model's files
+  came back wrapped by the reactive store, which `DataTransfer` refused),
+  so a form posted the picker's last raw selection. They are unwrapped
+  first.
+
+### Added — FileUpload constraints, `filesReject`, `ClearTrigger` and `Item invalid` (#273)
+
+- **`FileUpload.Root` takes `maxFiles`, `minFileSize`, `maxFileSize`
+  (bytes) and `validate(file) => code | code[] | null`.** Picker and drop
+  candidates are checked alike: `'invalid-type'` (`accept`), `'too-large'`,
+  `'too-small'`, any string `validate` returns, and `'too-many'` for an
+  otherwise-valid file past `maxFiles` (single mode has room for one).
+  Accepted files join the model; refused ones are emitted once per
+  selection through the **`filesReject` event** as `{ file, errors }[]`
+  (not a model) and are written out of the input's FileList, so they never
+  post. `fileErrors` and the `FileRejection`, `FileRejectionCode` and
+  `FileConstraints` types are exported.
+- **`directory`** (`webkitdirectory`) and **`capture`**
+  (`'user' | 'environment'`) reach the input.
+- **New part `clear-trigger` (`FileUpload.ClearTrigger`)** — a `<button>`
+  under the root that empties the model and focuses the trigger. It renders
+  nothing while the model is empty; its name defaults to "Clear files"
+  (`label` or an app `aria-label` replaces it). Flags: `disabled`,
+  `focus-visible`, `pressed`, `press-animating`. All six design systems
+  style it in their remove-button idiom.
+- **`item` declares the `invalid` flag**, and `FileUpload.Item` takes
+  `invalid` to stamp it — for an app rendering refused files through Item.
+  All six design systems tint it.
+
+### Added — Toast keyboard access: F8 and Escape (#269)
+
+- **`Toast.Viewport` takes `hotkey`** (`readonly string[] | false`,
+  default `['F8']`): keys that must all be down — modifiers named by their
+  event flag (`['altKey', 'KeyT']`), the rest by `KeyboardEvent.code` or
+  `key` — move focus to the first toast from anywhere in the document. The
+  document listener is attached only while there are toasts. The viewport's
+  `label` is now a template whose `{hotkey}` names it: the default
+  `"Notifications ({hotkey})"` reads "Notifications (F8)", and
+  `hotkey={false}` drops the ` ({hotkey})` suffix.
+- **Escape inside a toast dismisses it** and calls `preventDefault()`; an
+  Escape an inner widget already handled does not.
+- **Toast roots are focusable** (`tabindex="-1"`), and so always named:
+  by the Title, else (with no app `aria-label`/`aria-labelledby`) the
+  Description, else `aria-label="Notification"`.
+
+### Fixed — Toast focus, announcements, stacking and timers (#269)
+
+- **Closing a focused toast no longer drops focus on `<body>`.** Before the
+  root is removed, focus moves to the next toast, else the previous one,
+  else the element focus came from when it entered the viewport, else the
+  viewport.
+- **Announcements are reliable and never doubled.** The always-mounted
+  viewport is now the polite live region (`aria-live="polite"`,
+  `aria-relevant="additions text"`, `aria-atomic="false"`), and each root a
+  named `role="group"` instead of a `status`/`alert` region inserted with
+  its content. A `role: 'alert'` toast's root is `aria-live="off"`; its
+  text is spoken through a visually-hidden `aria-live="assertive"` span the
+  viewport renders beside the region, filled a frame after mount and again
+  when the alert's text changes.
+- **A toast raised over a modal dialog is seen.** A toast arriving while
+  the viewport already shows re-shows it (`hidePopover()` +
+  `showPopover()`), moving it to the top of the top layer, and focus inside
+  survives the re-show. Its controls stay inert under the modal, by spec.
+- **Timers pause while the page is not being looked at.** The viewport's
+  hold is now a set — hover, focus, a hidden document
+  (`visibilitychange`) and an unfocused window (`blur`/`focus`) — and the
+  queue resumes only once all have gone.
+
+### Added — `focusableWhenDisabled` on Button, and asChild where semantics demand it (#275)
+
+- **`Button.Root` `focusableWhenDisabled`** keeps a disabled button a tab
+  stop: `aria-disabled="true"` instead of the native `disabled` (an asChild
+  element keeps `tabindex="0"`, a disabled link stays reachable), with
+  activation still blocked — so a reader can reach it and hear why it
+  cannot act.
+- **`asChild` on the layout and content roots** — `Box`, `Center`,
+  `Container`, `Grid`, `Stack` (and `Row`/`Col`), `Join`, `Chat` and
+  `Stats` — and on **`Card.Title`** (an `<h3>` by default) and
+  **`Card.Description`** (a `<p>`). The semantic element (`<main>`, a
+  `<ul>`, an `<li>`, an `<h2>`) now carries the part, the layout attributes
+  and the axes itself instead of sitting inside a `<div>`. Each part
+  declares `asChild: true` in its anatomy; no recipe changes. New type
+  export `CardTextProps`.
+
+### Fixed — Button's non-button asChild gets the button contract; a disabled link stops navigating (#275)
+
+- An asChild `Button.Root` over an element with no button semantics (a
+  `<span>`, a `<div>`) was keyboard-inert: no role, no tab stop, no
+  activation. Read from the element's tag on mount, it now gets
+  `role="button"` (unless the app passes a `role`), `tabindex="0"`
+  (`-1` while disabled), Enter activating on press and Space on release. A
+  `<button>`, `<input>`, `<summary>` or link gets none of that — the
+  platform already synthesizes the click. Server rendering cannot see the
+  tag, so the contract arrives on mount.
+- A disabled asChild `<button>` or `<input>` never got the native
+  `disabled`, so it stayed in the tab order and could still submit its form
+  implicitly (Enter in a field). It now gets it, as the built-in button
+  does — unless `focusableWhenDisabled` trades it for `aria-disabled`.
+- A disabled asChild `<a>` only cancelled `click`, so middle-click and
+  "open in new tab" still navigated. It now renders without its `href`
+  (the bag's `href: undefined` wins when spread after the caller's own
+  attributes), keeps `role="link"` with `aria-disabled="true"`, leaves the
+  tab order, and cancels `auxclick`.
+
+### Added — range stepping: `valueCommit`, `largeStep`, `minStepsBetweenThumbs`, Diff `getValueText` and `disabled` (#272)
+
+- **Slider `valueCommit`** fires with the model's shape (`number` or
+  `number[]`) when a drag is released, after each keyboard step, and on the
+  native control's `change` — each only when the value moved. It is an
+  event, not a model; `valueChange` still fires on every intermediate value.
+- **`largeStep`** on Slider and NumberInput (default `10 * step`) is what
+  PageUp/PageDown and now Shift+Arrow move by — on a Slider thumb and on the
+  native `Slider.Control`, whose own PageUp is engine-defined.
+- **Slider `minStepsBetweenThumbs`** (default 0; a fraction rounds up to
+  whole steps, keeping the bounds on the grid) keeps neighbouring thumbs
+  that many steps apart; each thumb announces the gap in its
+  `aria-valuemin`/`aria-valuemax`. A gap the neighbours leave no room for
+  degrades to plain no-crossing, so the bounds never invert or leave
+  `[min, max]`, and they always hold the thumb's own value (out-of-order or
+  gap-breaking values can only move back toward order).
+- **Diff.Handle** takes `getValueText` (`aria-valuetext`, default `"50%"`),
+  `step` (default 1) and `largeStep` (default 10, also on Shift+Arrow).
+- **`disabled` on `Diff.Root`** freezes the divider: `data-disabled` on the
+  root and the handle (a new flag on both parts' anatomy), `aria-disabled`,
+  no tab stop, no keys, no drag. Every skin fades the handle, not the panes.
+
+### Fixed — NumberInput steps an off-grid value in the direction of travel (#272)
+
+- An off-grid value (an odd `max` with `step={2}`, a value written from
+  outside) used to step by rounding to the nearest grid value, so 5 with
+  `step={2}` went Up to 8. It now lands on the neighbouring grid value in
+  the direction of travel — Up 6, Down 4 — and that landing counts as the
+  first step of a large step. On-grid values keep plain ±step. The helper
+  is `stepToward`, beside `snapToStep`.
+
+### Fixed — feedback components announce what users see (#274)
+
+- **Progress / RadialProgress** render `aria-valuetext`, and the default
+  `ValueText` paints the same string — a raw `aria-valuenow` of 256 out of
+  1024 is now heard as "25%". New root props `getValueText(value, { min,
+  max, percent })`, `locale` and `formatOptions` (`Intl.NumberFormat`,
+  merged over `{ style: 'percent' }`; another style formats the value). An
+  indeterminate bar has none. Types `ProgressGetValueText` and
+  `ProgressValueTextDetails` are exported.
+- **Spinner** puts its words in a new visually hidden `label` part (anatomy:
+  `spinner.label`, `visuallyHidden`) as text inside the `role="status"`
+  root, which no longer carries `aria-label` — screen readers skipped a
+  live region's attribute-only name. An app `aria-label` becomes that text
+  when `label` is absent. New `decorative` prop: no role, no label,
+  `aria-hidden="true"`.
+- **Alert** is named by its `Title` (`aria-labelledby`) and described by its
+  `Description` (`aria-describedby`), presence-tracked and joined with app
+  references; both parts now carry generated ids and take no `id` prop. New
+  `live` prop: `assertive` (default, `role="alert"`) or `polite`
+  (`role="status"`). Closing an alert that holds focus moves it to the new
+  `finalFocus()` prop's element, else the nearest focusable element before
+  the alert, instead of dropping it on `<body>`.
+- **Skeleton** is `inert` while loading, so placeholder links and buttons
+  take no focus or clicks.
+- **Swap** (interactive) announces its state once: without a `label` (or
+  app `aria-label`/`aria-labelledby`) the active face is the name and
+  `aria-pressed` is omitted, with a console warning; with one, both faces
+  are `aria-hidden` and `aria-pressed` carries the state.
+- **Avatar** with no `Avatar.Image` settles to `error` after mount instead
+  of staying `loading`. New `Avatar.Fallback delay` (ms): the fallback is
+  not rendered until the delay passes (client-only timer, cleared on
+  unmount; server markup renders none while a delay is set).
+
+### Fixed — pagination, carousel and table: bound triggers keep focus, DOM-ordered slides, live region, keyboard-reachable table scroll (#270)
+
+- **Bound triggers stay focusable.** Pagination's and Carousel's prev/next
+  triggers at their bound are now `aria-disabled="true"` + `data-disabled`
+  instead of natively `disabled`, which dropped keyboard focus to `<body>`
+  on the press that reached the first/last page or slide. A press there is
+  a no-op; press feedback stays off. `Pagination.Root disabled` still
+  disables every button natively.
+- **Pagination's root declares `disabled`.** The root already rendered
+  `data-disabled`; the anatomy now declares it (`flags: ['disabled']`), so
+  `expectAnatomy` accepts a disabled pagination.
+- **Carousel slides are counted in document order.** A slide rendered
+  conditionally ahead of the others registered last and was labelled and
+  indexed last; the "n of m" labels, the active state, the scroll target
+  and the observer's index now follow the DOM (`sortByDomOrder`, which now
+  accepts any registration with an `el()` accessor).
+- **The carousel viewport is a live region** (`aria-live="polite"`,
+  `aria-atomic="false"`), overridable by the app (`off` for auto-rotation).
+- **Anatomy: `carousel.indicator` no longer declares `disabled`** — no dot
+  ever rendered it. A recipe that styled it will now fail validation.
+- **`Table.Root`'s scroll box is keyboard-reachable.** It has `tabIndex=0`,
+  a declared `focus-visible` flag (rendered as `data-focus-visible`, ringed
+  inside the box by all six design systems), and is a `role="region"`
+  named the way the table is: by the app's `aria-label`/`aria-labelledby`,
+  else by the rendered `Table.Caption` (presence-tracked, never a dangling
+  IDREF), else no role. `Table.Caption` now carries the generated id and takes no `id`
+  prop (`TableCaptionProps`, exported).
+
+### Fixed — Tab and Shift+Tab close the menu chain (#263)
+
+- **Tab or Shift+Tab on a menu item or sub-trigger closes the whole menu**
+  — the root and every open submenu — and is not prevented, so the browser
+  moves focus on to the next or previous tab stop (APG menu button). The
+  menu used to stay open with focus outside it. Focus is not pulled back to
+  the trigger: the close runs after the key's default action, and skips the
+  focus restore.
+- **Focus leaving the menu any other way closes it too**: a `focusin`
+  outside every open menu popup and the trigger (a pointer, assistive
+  technology) closes the chain, leaving focus where it went.
+- `createFocusRestore` takes a `skip()` option: answering true on close
+  leaves focus where it is.
+
+### Added — `loop` on `Menu.Root` (#263)
+
+- **`loop`** (default `true`) decides whether ArrowDown/ArrowUp wrap from
+  the last item to the first and back, in the root popup and every submenu.
+  `loop={false}` stops at the ends.
+
+### Fixed — TreeView pointer selects a branch; a disabled Steps item no longer strands the arrows (#271)
+
+- **A click on a TreeView branch row selects the branch**, as Enter does —
+  it used to only toggle it, so a row the keyboard could select was one a
+  pointer could not. Toggling on click is kept (see `expandOnClick` below).
+- **A disabled `asChild` Steps item roves.** A pointer can focus it
+  (`tabindex="-1"`), and its keydown used to return before roving — a
+  keyboard dead end. Its arrows now move to the nearest enabled step in the
+  key's direction (past an edge they wrap under `loop`, else settle on the
+  nearest enabled step behind) and Home/End to the edges; press, click and Enter/Space activation stay
+  gated (TreeView's #177 precedent).
+
+### Added — TreeView `expandOnClick`, `*` and loading branches (#271)
+
+- **`expandOnClick`** on `TreeView.Root` (default `true`): a branch-row
+  click selects and toggles. `false`: the row only selects, and a click on
+  `TreeView.BranchIndicator` only toggles (it stops the row's click and
+  its default action, so an `asChild` link trigger does not navigate).
+- **`*`** expands every enabled branch at the focused node's level (the
+  focused node included, as APG's reference tree does), merged
+  into the expanded model in one `expandedValuesChange`; it is not a
+  typeahead character.
+- **`loading`** on `TreeView.Branch`: the treeitem is `aria-busy="true"`,
+  `branch-indicator` reads `data-state="loading"`, and `branch-content`
+  reads it while open (closed content stays `closed` and `hidden`). The
+  anatomy adds `loading` to both parts' `states`; all six skins rest the
+  indicator's chevron half-turned (static, no loop).
+
+### Fixed — tooltip opens on keyboard focus only, closes on press, ignores touch hover (#268)
+
+- **Focus opens a tooltip only when it is keyboard focus** — the trigger
+  matches `:focus-visible`. The focus a click gives a trigger used to open
+  its tooltip over whatever the click opened (a menu, a dialog).
+- **A press closes it.** `pointerdown` on the trigger closes the tooltip at
+  once (cancelling a pending hover-open), and hover cannot re-open it until
+  the pointer has left the trigger.
+- **Touch hover is ignored.** A `pointerenter` with `pointerType: 'touch'`
+  no longer schedules an open. Escape and the WCAG 1.4.13 behaviour are
+  unchanged.
+
+### Added — `Tooltip.Group`, a shared delay group (#268)
+
+- **`Tooltip.Group`** (`TooltipGroupProps`, exported) renders no element
+  and has no anatomy part. `openDelay` (default 600) and `closeDelay` become
+  the defaults of every member `Tooltip.Root` (a Root's own props win); one
+  member is open at a time — opening one closes the open sibling at once;
+  and while a member is open, or within `skipDelay` ms (default 300) of one
+  closing, hovering another opens it with no delay. The state lives in the
+  provided context, not a module global, so it is SSR-safe.
+
+### Added — typed native constraint and keyboard-hint props on Input and Textarea (#266)
+
+- **`Input.Root`** takes `minlength`, `pattern`, `inputmode`,
+  `enterkeyhint`, `spellcheck`, `autocapitalize`, `autocorrect`
+  (`'on' | 'off'`) and `autofocus`; **`Textarea.Root`** takes `minlength`,
+  `wrap` (`'soft' | 'hard'`), `spellcheck`, `autocapitalize`,
+  `enterkeyhint` and `autofocus`. They used to be dropped; they now render
+  on the `<input>` / `<textarea>`, so the platform's constraint validation
+  honours `pattern` and `minlength`. `spellcheck` is a boolean rendering
+  the enumerated `"true"` / `"false"` token (unset keeps the browser
+  default). The new `InputMode`, `EnterKeyHint` and `Autocapitalize` types
+  are exported. There is no native `size`: `size` on a Root is the size
+  axis.
+
+### Fixed — a Field control's `aria-describedby` never dangles (#266)
+
+- **`Field.Description` and `Field.Error` report their presence** (as a
+  RadioGroup label does, #169). A control's `aria-describedby` names only
+  the ones rendered, follows an Error rendered on and off, joins an app's
+  own ids, and is absent when neither is rendered. Server markup and the
+  hydrating first render still name both, and the client settles a
+  microtask after mount.
+- **Slider joins its Field.** `Slider.Control` and every `Slider.Thumb`
+  carry the Field's description/error ids (joined with an app's
+  `aria-describedby`), and the native control renders `aria-valuetext`
+  from `getValueText`, as the thumbs already did.
+
+### Fixed — the Combobox input shows what the form posts (#265)
+
+- **Typed text is resynced on close and blur.** Typing "Ger" over a chosen
+  "France" and leaving used to keep "Ger" in the input while the hidden
+  select posted France. Now any close (Escape, Tab, an outside press, the
+  trigger, a consumer's `model:open`) and a blur that leaves the combobox
+  resync the text. In single mode, unpicked text reverts to the chosen
+  label (`''` when there is none), and emptied text clears the value
+  (`null` / `''`, with `valueChange`). `allowCustom` commits the text as
+  the value. Under `multiple` the query is dropped. A blur that stays
+  inside the combobox (the trigger, a tag's remove button) does not
+  resync, and neither does a press on an option, which still selects it.
+  A chosen label is remembered, so a consumer-filtered item that has
+  unmounted resyncs to its label, not its key.
+
+### Added — Combobox APG keys and `openOnClick` (#265)
+
+- **Alt+ArrowDown** opens the list without moving the highlight: it lands
+  on the chosen option if that option is listed, and otherwise nowhere.
+  **Alt+ArrowUp** commits the highlighted option and closes.
+- **Escape on a closed combobox clears it**: the text and, in single mode,
+  the value. It calls `preventDefault` only when it cleared something, so
+  on an empty combobox Escape still reaches an enclosing dialog.
+- **`openOnClick`** on `Combobox.Root` (default `false`): a pointer click
+  in the input opens the list.
+
+### Added — per-item colour: `Stats.Item color` (#161)
+
+- **`stats.item` re-carries the colour axis** (`carries: ['color']`, as
+  `timeline.marker` and `steps.item` do). `Stats.Item` takes `color`
+  (`StatsItemProps` = `StatsPartProps & WithColor<'stats'>`, new and
+  exported: narrowed by a `/register` module, `never` where the design
+  system declares no colour axis) and renders `data-color` on the item.
+  `<Stats.Item color="warning">` paints one figure while `<Stats.Root
+  color>` paints the rest: the nearest carrier wins, and an item without a
+  colour follows the root. The bands (title, value, desc, figure) take no
+  colour and render no attribute. Anatomy change: `stats.item` gains
+  `carries`, so `expectAnatomy` accepts `data-color` there.
+
+### Added
+
 - **A declared `paint` hint on `PartSpec` (#31).** A part whose job is paint
   rather than text declares `paint: true`, or `{ glyph?, only?, host? }`
   when the mark needs more: the default mark zero renders without children
@@ -76,6 +1663,92 @@
 
 ### Fixed
 
+- **`readonly` on Checkbox, Switch, RadioGroup, Select and Slider (#267).**
+  `<Field.Root readonly>` was silently ignored by these five while the text
+  inputs honoured it. Each takes `readonly` (`WithReadonly`, the prop OR
+  the Field's), stays focusable, renders `data-readonly` and refuses every
+  user write — an app's model write still lands. Checkbox and Switch cancel
+  the native click (no press, label click or Space toggles); RadioGroup
+  cancels the radios' activation, so arrow-key roving moves focus but
+  chooses nothing; Select does not open and no key, typeahead included,
+  changes it (nor does an option in a popup the app opens); Slider neither
+  steps on a key nor moves on a press or drag, the native range's input
+  put back. `aria-readonly` lands on the checkbox input, the radiogroup,
+  the select trigger and every slider; the `switch` role does not support
+  it, so a readonly Switch is `data-readonly` alone. A readonly `required`
+  control no longer blocks the submit, and shows no press feedback.
+  Anatomy change: the `readonly` flag on checkbox and switch `root` +
+  `control`, radio-group `root` + `item` + `item-control`, select `root` +
+  `trigger`, and slider `root` + `control` + `track` + `thumb`.
+- **RadioGroup restates `invalid` on each item (#267).** `item` and
+  `item-control` carry `data-invalid` (Checkbox and Switch parity),
+  so a recipe paints the mark without a descendant selector from the root;
+  all six design systems moved their tint there. The radiogroup also
+  writes `aria-orientation`.
+- **Escape closes the inner popup, not the dialog around it (#261).** A
+  Menu, Select or Popover open inside a non-modal Dialog or an inline
+  Drawer used to take the whole dialog down on Escape: the dialog's
+  dismiss layer ignored an Escape a widget had already handled and one
+  coming from a native popup nested in its surface. It now yields to both
+  (`defaultPrevented`, or a target inside an open `:popover-open` /
+  `dialog:modal` within the surface), so the first Escape closes the inner
+  popup and the next closes the dialog.
+- **Dialog and Drawer: a backdrop press has to start outside, and Escape
+  cannot close a non-dismissible modal (#260).** Selecting text inside a
+  modal and releasing over the backdrop closed it, because the click lands
+  on the `<dialog>` element outside its box. The backdrop (Drawer's scrim)
+  now dismisses only when the press also started there. Also, browsers let
+  a page cancel only the first close request made without a fresh user
+  activation, so pressing Escape a second time closed a
+  `dismissible={false}` modal in every engine. Zero now prevents the Escape
+  keydown itself, except while a nested dialog or a Menu, Select or Popover
+  open inside owns Escape. A close request that still gets through (the
+  Android back gesture) reopens the modal while the model says open.
+
+- **Popup positioning: main-axis flip, RTL alignment, autoupdate (#264).**
+  Menu, popover, select, combobox and tooltip share one positioner, and it
+  had three bugs. First, flip checked all four viewport edges. A
+  `bottom-start` menu in the bottom-right corner overflowed the inline axis
+  on both sides, so it never flipped and was clamped over its own trigger.
+  Now only the main axis decides the flip: that menu flips to `top-start`
+  and shifts left. The cross axis is always clamped, and the main axis only
+  when neither side fits. Second, `-start`/`-end` were physical. Above or
+  below the anchor they now follow the reading direction, so under RTL
+  `bottom-start` aligns the right edges. Bare `start`/`end` go on the
+  inline-start/-end side instead of always to the right, and they flip to
+  each other; before, a flip built the placement `undefined`.
+  `data-placement` still carries the logical placement. Under RTL every
+  popup had also been pinned to the viewport's right edge, because the UA
+  popover's `inset: 0` beat the written `left`. The strategy now sets
+  `right`/`bottom` to `auto`. Third, a popup whose content or anchor
+  resized without a scroll or window resize stayed where it was. A
+  `ResizeObserver` on the popup and the anchor element now schedules one
+  update per frame. The direction is read from the anchor element. A
+  virtual anchor can name a `contextElement`, observed and read in its
+  place, and
+  `caretAnchor` names its text control. Without one, the popup's own
+  direction is used. Combobox no longer mirrors its placement itself, so
+  under RTL its mention list reports `bottom-start`, not `bottom-end`.
+
+- **Overlays no longer steal focus back on close (#262).** Popover, Menu,
+  a non-modal Dialog and an inline Drawer restored focus to the element
+  focused before opening whenever they closed — so clicking into a text
+  field outside an open popover light-dismissed it and then pulled focus
+  back to the trigger, and a Tab out did the same. `createFocusRestore`
+  now takes `{ getSurface, fallback }` and restores only while focus is on
+  nothing or still inside the surface; when the remembered element is gone
+  or can no longer take focus, it falls back to the trigger.
+- **Tabbable detection honours what the browser does (#262).**
+  `getTabbables` skips controls under `[inert]`, under a `hidden`
+  attribute, not rendered per `checkVisibility` (`display: none`,
+  `visibility: hidden`, a closed `<details>`), or disabled by a
+  `<fieldset disabled>` (except inside its first `<legend>`); it reaches
+  `summary`, `iframe`, `audio`/`video[controls]` and any
+  `contenteditable`, and treats a named radio group (per form owner, as the
+  browser scopes it) as one stop (its checked radio, or its first).
+  `focusFirst` passes over a tabbable that refuses focus and, when it falls
+  back to the container, gives it `tabIndex = -1` if it had none. New
+  export: `isFocusable(el)`.
 - **Pagination keeps focus on the page you activated (#176).** The row was
   unkeyed, so when activating a page slid the window (page 5 of 20 from
   page 4: `1 2 3 4 5 … 20` → `1 … 4 5 6 … 20`) the diff patched the

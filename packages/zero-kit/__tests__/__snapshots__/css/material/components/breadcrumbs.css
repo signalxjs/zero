@@ -25,10 +25,10 @@
     }
 
     [data-scope="breadcrumbs"][data-part="link"] {
-        color: color-mix(in oklch, var(--color-base-content) 70%, transparent);
+        color: var(--color-surface-variant-content);
         text-decoration: none;
-        border-radius: var(--radius-selector);
-        transition: color var(--duration-fast) var(--ease-standard);
+        border-radius: var(--radius-extra-small);
+        transition: color var(--duration-short2) var(--ease-standard);
     }
 
     [data-scope="breadcrumbs"][data-part="link"]:hover:not([data-disabled]) {
@@ -48,6 +48,40 @@
     [data-scope="breadcrumbs"][data-part="separator"] {
         color: color-mix(in oklch, var(--color-base-content) 45%, transparent);
         user-select: none;
+    }
+
+    [data-scope="breadcrumbs"][data-part="ellipsis"] {
+        display: flex;
+        align-items: center;
+        gap: var(--space-sm);
+    }
+
+    [data-scope="breadcrumbs"][data-part="ellipsis-trigger"] {
+        appearance: none;
+        background: transparent;
+        border: 0;
+        padding: 0 var(--space-xs);
+        margin: 0;
+        font: inherit;
+        line-height: inherit;
+        color: var(--color-surface-variant-content);
+        border-radius: var(--radius-extra-small);
+        cursor: pointer;
+        transition: color var(--duration-short2) var(--ease-standard), background-color var(--duration-short2) var(--ease-standard);
+    }
+
+    [data-scope="breadcrumbs"][data-part="ellipsis-trigger"]:hover:not([data-disabled]) {
+        color: var(--color-base-content);
+        background: color-mix(in oklch, var(--color-base-content) 8%, transparent);
+    }
+
+    [data-scope="breadcrumbs"][data-part="ellipsis-trigger"][data-pressed] {
+        background: color-mix(in oklch, var(--color-base-content) 12%, transparent);
+    }
+
+    [data-scope="breadcrumbs"][data-part="ellipsis-trigger"][data-focus-visible] {
+        outline: 2px solid var(--color-primary);
+        outline-offset: 2px;
     }
 
     [data-scope="breadcrumbs"][data-part="root"][data-color="primary"] {
@@ -80,10 +114,6 @@
 
     [data-scope="breadcrumbs"][data-part="root"][data-color="warning"] {
         --bc-accent: var(--color-warning);
-    }
-
-    [data-scope="breadcrumbs"][data-part="root"][data-color="accent"] {
-        --bc-accent: var(--color-accent);
     }
 
     [data-scope="breadcrumbs"][data-part="root"][data-size="xs"] {

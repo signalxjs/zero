@@ -15,8 +15,10 @@
  */
 import { describe, it, expect } from 'vitest';
 import {
+    FRAGMENT_VERSION,
     buildReport,
     compileDesignSystem,
+    mergeManifests,
     compileRegisterDts,
     formatReport,
     validateDesignSystem,
@@ -27,7 +29,7 @@ import type {
     ManifestComponent,
     StyledComponentReport,
 } from '@sigx/zero-kit';
-import { anatomies } from '@sigx/zero/anatomy';
+import { anatomies, defineAnatomy } from '@sigx/zero/anatomy';
 import { auditDesignSystem, summarizeContrast } from '@sigx/zero-kit';
 import { designSystem as basicDS } from '@sigx/zero-basic';
 import { designSystem as daisyDS } from '@sigx/zero-daisyui';
@@ -112,7 +114,8 @@ describe('the gate — the report names exactly the axes the register artifact t
 
         const material = reportFor(materialDS as DesignSystemInput);
         expect(styled(material, 'button').never).toEqual([]);
-        expect(styled(material, 'tabs').never).toEqual(['variant']);
+        // material wires tabs' variant since #419 (M3 primary | secondary).
+        expect(styled(material, 'progress').never).toEqual(['variant']);
     });
 });
 
@@ -204,14 +207,23 @@ describe('component coverage', () => {
 });
 
 describe('declared but unwired', () => {
-    it('surfaces material\'s four tonal roles, which no validator rule catches', () => {
+    it('surfaces material\'s fill and hairline roles, which no validator rule catches', () => {
         // `color` and `size` have no declared-but-unwired check in the
         // validator — only `variant`, `tokens.axes` and `modifiers` do — so
         // this report is the only place the gap is stated.
         const material = reportFor(materialDS as DesignSystemInput);
-        expect(material.vocabulary.roles).toHaveLength(13);
+        // M3's full role set (#414): eight action roles plus 19 fills and
+        // hairlines — the key-colour containers, surfaces, outlines, scrim
+        // and shadow. (The status and neutral containers went with #421:
+        // they only ever reached the recipes as a soft pair.)
+        expect(material.vocabulary.roles).toHaveLength(27);
         expect(material.unwired.color).toEqual([
-            'outline', 'surface', 'surface-container', 'surface-container-high',
+            'error-container', 'inverse-primary', 'inverse-surface',
+            'outline', 'outline-variant', 'primary-container',
+            'scrim', 'secondary-container', 'shadow', 'surface',
+            'surface-bright', 'surface-container', 'surface-container-high',
+            'surface-container-highest', 'surface-container-low', 'surface-container-lowest',
+            'surface-dim', 'surface-variant', 'tertiary-container',
         ]);
     });
 
@@ -236,7 +248,7 @@ describe('the axis-agnostic divergence report', () => {
 
         // The colour rule's own semantics, preserved: compared against the
         // union wired ANYWHERE, not against the declared vocabulary — so the
-        // four roles no component wires are absent here while showing up in
+        // fill roles no component wires are absent here while showing up in
         // `unwired.color`.
         expect(material.divergence['color']!.wiredAnywhere).not.toContain('surface');
     });
@@ -341,6 +353,36 @@ describe('state and flag coverage', () => {
         expect(flags.covered).toEqual(['focus-visible']);
         expect(flags.coveredIndirectly).toEqual(['disabled', 'pressed']);
         expect(flags.uncovered).toEqual(['press-animating']);
+    });
+
+    it('counts a domain flag with the flags, under its x- key (#457)', () => {
+        const rowManifest = mergeManifests(manifest, {
+            version: FRAGMENT_VERSION,
+            package: '@acme/zero-row',
+            components: [defineAnatomy('acme-row', {
+                'root': { element: 'div', flags: ['selected'], domainFlags: ['unread', 'flagged'] },
+            }).toJSON() as ManifestComponent],
+        });
+        const ds: DesignSystemInput = {
+            ...(basicDS as DesignSystemInput),
+            recipes: [{
+                component: 'acme-row',
+                parts: {
+                    root: {
+                        states: { 'x-unread': { fontWeight: '600' } },
+                        selectors: { '&[data-x-flagged][data-selected]': { color: 'red' } },
+                    },
+                },
+            }],
+        };
+        const report = buildReport(compileDesignSystem(ds, rowManifest), ds, rowManifest);
+        const flags = styled(report, 'acme-row').parts['root']!.flags;
+        expect(flags.covered).toEqual(['selected', 'x-flagged', 'x-unread']);
+        expect(flags.uncovered).toEqual([]);
+
+        const bare = { ...ds, recipes: [{ component: 'acme-row', parts: { root: { base: { color: 'red' } } } }] };
+        const uncovered = styled(buildReport(compileDesignSystem(bare, rowManifest), bare, rowManifest), 'acme-row').parts['root']!.flags;
+        expect(uncovered.uncovered).toEqual(['selected', 'x-flagged', 'x-unread']);
     });
 
     it('round-trips `skipStates` as deliberately skipped, per part', () => {

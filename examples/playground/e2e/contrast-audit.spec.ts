@@ -495,8 +495,9 @@ test('indicator coverage: every paint-only part has an ancestor chain', async ({
 
 /**
  * Every text-bearing part of a colour-bearing scope has to be REACHED — by the
- * one-element probe when it is the carrier, or through a chain the part tree
- * derives (rooted at the carrier by construction) when it is not.
+ * one-element probe when it is the carrier (or a part that mirrors it, #514:
+ * an overlay popup renders its trigger's axes itself), or through a chain the
+ * part tree derives (rooted at one of those by construction) when it is not.
  *
  * Before #297 this said something narrower and stricter: the carrier had to be
  * the only text-bearing part, full stop. That was the honest statement of what
@@ -530,7 +531,7 @@ test('axis coverage: every text-bearing part of a variant-wiring scope is reacha
             const carrier = carrierPart(component);
             for (const part of component.parts) {
                 if (!part.tokens?.includes('text')) continue;
-                if (part.name === carrier) continue;
+                if (part.name === carrier || part.mirrorsAxes) continue;
                 if (!derivedChainAncestors(component, part)) {
                     unreachable.push(
                         `${ds}/${scope}/${part.name} — text below the carrier "${carrier}" with no parent path to it`,
@@ -550,26 +551,28 @@ test('axis coverage: every text-bearing part of a variant-wiring scope is reacha
  * The derivation itself, held to the same two checks the hand list used to
  * get: every derived chain resolves against the anatomy (a dangling parent or
  * a pin on a state the part lost throws in `chainFor`), and it is rooted at
- * the carrier by construction — asserted anyway, because the axis attributes
- * go on `nodes[0]` and a chain rooted anywhere else would measure the
- * unvaried colour and call it a pass.
+ * the carrier — or at a part that mirrors the carrier's axes (#514, the
+ * overlay popups) — by construction. Asserted anyway, because the axis
+ * attributes go on `nodes[0]` and a chain rooted anywhere else would measure
+ * the unvaried colour and call it a pass.
  */
-test('axis chains: every derived chain resolves against the anatomy, rooted at the carrier', async ({}, testInfo) => {
+test('axis chains: every derived chain resolves against the anatomy, rooted at an axis anchor', async ({}, testInfo) => {
     test.skip(testInfo.project.name !== 'chromium', 'one engine is enough');
 
     let derived = 0;
     for (const component of await everyComponent()) {
         const carrier = carrierPart(component);
+        const anchors = [carrier, ...component.parts.filter((p) => p.mirrorsAxes).map((p) => p.name)];
         for (const part of component.parts) {
-            if (part.name === carrier || !part.tokens?.includes('text')) continue;
+            if (part.name === carrier || part.mirrorsAxes || !part.tokens?.includes('text')) continue;
             const ancestors = derivedChainAncestors(component, part);
             if (!ancestors) continue;
             derived += 1;
             expect(() => chainFor(component, [...ancestors, part.name])).not.toThrow();
             expect(
-                ancestors[0]?.split('=')[0],
-                `derived chain for ${component.scope}/${part.name} must be rooted at the carrier`,
-            ).toBe(carrier);
+                anchors,
+                `derived chain for ${component.scope}/${part.name} must be rooted at the carrier or a part mirroring it`,
+            ).toContain(ancestors[0]?.split('=')[0]);
         }
     }
     // The guard must not pass vacuously — select alone contributes three.
@@ -726,6 +729,11 @@ const STATIC_COVERAGE: Record<(typeof DESIGN_SYSTEMS)[number], number> = {
     // doubles the root's combos, and the 192 new unmeasured cells are all
     // `+active` × loading — the same `brightness()` filter, no new reason.
     daisyui: 86.5,
+    // 100 → 99.9 with #416: M3's floating label is a parent reading its
+    // child (`:has()`), which the matcher answered as unknown — 5 cells, the
+    // field label and the select value. Back to 100 with #469: the label
+    // reads its field's own `data-placeholder`, and the matcher answers the
+    // rest of its `:has()` from the probe chain, the nodes this spec renders.
     material: 100,
     brutalist: 100,
     // The half star is a hard-stop gradient on `::before`.

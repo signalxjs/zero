@@ -1,6 +1,6 @@
 {
     "name": "@sigx/zero",
-    "version": "0.5.0",
+    "version": "0.17.0",
     "description": "SignalX Zero — unstyled, accessible component primitives with a machine-readable anatomy. The design-system-neutral foundation every sigx design system builds on.",
     "type": "module",
     "main": "./dist/index.js",
@@ -70,9 +70,17 @@
             "types": "./dist/components/tooltip/index.d.ts",
             "import": "./dist/components/tooltip/index.js"
         },
+        "./hover-card": {
+            "types": "./dist/components/hover-card/index.d.ts",
+            "import": "./dist/components/hover-card/index.js"
+        },
         "./menu": {
             "types": "./dist/components/menu/index.d.ts",
             "import": "./dist/components/menu/index.js"
+        },
+        "./menubar": {
+            "types": "./dist/components/menubar/index.d.ts",
+            "import": "./dist/components/menubar/index.js"
         },
         "./css": {
             "types": "./css/base.d.ts",
@@ -83,9 +91,17 @@
             "types": "./dist/components/field/index.d.ts",
             "import": "./dist/components/field/index.js"
         },
+        "./fieldset": {
+            "types": "./dist/components/fieldset/index.d.ts",
+            "import": "./dist/components/fieldset/index.js"
+        },
         "./checkbox": {
             "types": "./dist/components/checkbox/index.d.ts",
             "import": "./dist/components/checkbox/index.js"
+        },
+        "./checkbox-group": {
+            "types": "./dist/components/checkbox-group/index.d.ts",
+            "import": "./dist/components/checkbox-group/index.js"
         },
         "./radio-group": {
             "types": "./dist/components/radio-group/index.d.ts",
@@ -115,6 +131,10 @@
             "types": "./dist/components/avatar/index.d.ts",
             "import": "./dist/components/avatar/index.js"
         },
+        "./avatar-group": {
+            "types": "./dist/components/avatar-group/index.d.ts",
+            "import": "./dist/components/avatar-group/index.js"
+        },
         "./toast": {
             "types": "./dist/components/toast/index.d.ts",
             "import": "./dist/components/toast/index.js"
@@ -134,6 +154,14 @@
         "./toggle-group": {
             "types": "./dist/components/toggle-group/index.d.ts",
             "import": "./dist/components/toggle-group/index.js"
+        },
+        "./chip": {
+            "types": "./dist/components/chip/index.d.ts",
+            "import": "./dist/components/chip/index.js"
+        },
+        "./chip-group": {
+            "types": "./dist/components/chip-group/index.d.ts",
+            "import": "./dist/components/chip-group/index.js"
         },
         "./number-input": {
             "types": "./dist/components/number-input/index.d.ts",
@@ -199,6 +227,10 @@
             "types": "./dist/components/container/index.d.ts",
             "import": "./dist/components/container/index.js"
         },
+        "./app-shell": {
+            "types": "./dist/components/app-shell/index.d.ts",
+            "import": "./dist/components/app-shell/index.js"
+        },
         "./spinner": {
             "types": "./dist/components/spinner/index.d.ts",
             "import": "./dist/components/spinner/index.js"
@@ -230,6 +262,10 @@
         "./chat": {
             "types": "./dist/components/chat/index.d.ts",
             "import": "./dist/components/chat/index.js"
+        },
+        "./chat-log": {
+            "types": "./dist/components/chat-log/index.d.ts",
+            "import": "./dist/components/chat-log/index.js"
         },
         "./radial-progress": {
             "types": "./dist/components/radial-progress/index.d.ts",
@@ -290,6 +326,10 @@
         "./visually-hidden": {
             "types": "./dist/components/visually-hidden/index.d.ts",
             "import": "./dist/components/visually-hidden/index.js"
+        },
+        "./hotkeys": {
+            "types": "./dist/components/hotkeys/index.d.ts",
+            "import": "./dist/components/hotkeys/index.js"
         }
     },
     "files": [
@@ -299,9 +339,9 @@
     ],
     "sideEffects": false,
     "scripts": {
-        "build": "vite build && tsgo --emitDeclarationOnly && node scripts/gen-manifest.mjs",
-        "build:types": "tsgo --emitDeclarationOnly",
-        "typecheck": "tsgo --noEmit"
+        "build": "vite build && tsc --emitDeclarationOnly && node scripts/gen-manifest.mjs",
+        "build:types": "tsc --emitDeclarationOnly",
+        "typecheck": "tsc --noEmit"
     },
     "keywords": [
         "SignalX",
@@ -335,11 +375,11 @@
         "@sigx/runtime-dom": "catalog:",
         "@sigx/server-renderer": "catalog:",
         "@sigx/vite": "catalog:",
-        "happy-dom": "^20.0.11",
+        "happy-dom": "^20.14.5",
         "sigx": "catalog:",
-        "typescript": "^6.0.3",
-        "vite": "^8.0.3",
-        "vitest": "^4.1.1"
+        "typescript": "^7.0.2",
+        "vite": "^8.4.5",
+        "vitest": "^4.1.12"
     },
     "publishConfig": {
         "access": "public"

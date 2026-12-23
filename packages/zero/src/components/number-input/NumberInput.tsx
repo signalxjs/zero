@@ -17,9 +17,18 @@
  * (parse → clamp → snap), so half-typed entries like `-` or `1e` never
  * reach the model and unparseable text reverts to the last committed value.
  * Stepping (arrows, PageUp/Down, Home/End, the spin triggers, opt-in wheel)
- * commits immediately.
+ * commits immediately. PageUp/PageDown and Shift+Arrow move by `largeStep`
+ * (default ten steps). An off-grid value steps to the neighbouring grid value
+ * in the direction of travel (`stepToward`), never past it.
  *
- * The visible input is `type="text" inputmode="decimal"` — `type="number"`
+ * `locale` / `formatOptions` switch display and parsing to
+ * `Intl.NumberFormat` (`locale.ts`): the committed value shows formatted
+ * (`$1,234.50`, `1.234,5`, `25 %`) and typed text parses back through the
+ * locale's own group, decimal, minus and currency/percent symbols; a custom
+ * `format` / `parse` still wins. `aria-valuetext` carries the formatted text.
+ *
+ * The visible input is `type="text" inputmode="decimal"` (`numeric` for a
+ * locale format with no fraction digits and `min >= 0`) — `type="number"`
  * would fight the draft model with its own parsing, spinner chrome and
  * scroll-to-change. Form participation goes through `hidden-input`, which
  * posts the canonical `String(value)`; the visible input never carries
@@ -38,7 +47,8 @@ import { dataAttr } from '../../contract/data-attrs.js';
 import { renderAsChild } from '../../contract/as-child.js';
 import { htmlAttrs } from '../../contract/props.js';
 import type { PartProps, WithAsChild, WithClass, WithDisabled, WithFormControl, WithHtmlAttrs, WithReadonly, WithVariantAxes } from '../../contract/props.js';
-import { clamp, snapToStep } from './number.js';
+import { clamp, snapToStep, stepToward } from './number.js';
+import { createLocaleNumberFormat, type LocaleNumberFormat } from './locale.js';
 import { numberInputAnatomy } from './anatomy.js';
 
 const SCOPE = numberInputAnatomy.scope;
@@ -62,12 +72,14 @@ interface NumberInputContext {
     max(): number | undefined;
     step(): number;
     allowWheel(): boolean;
+    inputMode(): 'numeric' | 'decimal';
     displayValue(): string;
     describedBy(): string | undefined;
     labelId(): string | undefined;
     focusVisible: { value: boolean };
     canStep(direction: 1 | -1): boolean;
-    stepBy(multiplier: number): void;
+    /** One step (or `largeStep` when `large`) in `direction`. */
+    stepBy(direction: 1 | -1, large?: boolean): void;
     stepTo(edge: 'min' | 'max'): boolean;
     commit(): void;
     inputKeydown(e: KeyboardEvent): void;
@@ -89,6 +101,7 @@ function makeInert(): NumberInputContext {
         max: () => undefined,
         step: () => 1,
         allowWheel: () => false,
+        inputMode: () => 'decimal',
         displayValue: () => '',
         describedBy: () => undefined,
         labelId: () => undefined,
@@ -114,13 +127,24 @@ export type NumberInputRootProps =
     & Define.Prop<'min', number, false>
     & Define.Prop<'max', number, false>
     & Define.Prop<'step', number, false>
+    /** PageUp/PageDown and Shift+Arrow delta (default `10 * step`). */
+    & Define.Prop<'largeStep', number, false>
     /** Wheel over the FOCUSED input steps the value (default false). */
     & Define.Prop<'allowWheel', boolean, false>
     /** Clamp an out-of-range commit into [min, max] (default true). */
     & Define.Prop<'clampOnBlur', boolean, false>
-    /** Display formatting for the committed value (default `String`). */
+    /**
+     * BCP 47 locale for `Intl.NumberFormat` display and parsing. Setting it
+     * (or `formatOptions`) switches the defaults of `format` and `parse` to
+     * locale-aware ones; the runtime's default locale when only
+     * `formatOptions` is given.
+     */
+    & Define.Prop<'locale', string, false>
+    /** `Intl.NumberFormat` options (`style: 'currency' | 'percent' | 'unit'`, digit counts, …). */
+    & Define.Prop<'formatOptions', Intl.NumberFormatOptions, false>
+    /** Display formatting for the committed value (default `String`, or Intl with `locale`/`formatOptions`). Wins over both `locale` and `formatOptions`. */
     & Define.Prop<'format', (value: number) => string, false>
-    /** Parse typed text; return null for "not a number" (default lenient decimal). */
+    /** Parse typed text; return null for "not a number" (default lenient decimal, or Intl with `locale`/`formatOptions`). Wins over both `locale` and `formatOptions`; with it, a percent format no longer defaults `step` to `0.01`. */
     & Define.Prop<'parse', (text: string) => number | null, false>
     & WithFormControl
     & WithReadonly
@@ -162,12 +186,41 @@ const NumberInputRoot = component<NumberInputRootProps>(({ props, slots, emit, s
     const readonly = fc.readonly;
     // Coerced, not trusted: snapToStep divides by this, so step={0} (or a
     // non-finite value) would poison the model and ARIA with NaN/Infinity.
+    // A percent format's model is a fraction (0.25 shows as 25%), so its
+    // default step is one percent — a step of 1 would snap 0.25 to 0. Only
+    // while the Intl parse is in effect: a custom `parse` owns the model's
+    // meaning, so it keeps the plain default.
     const step = (): number => {
         const s = props.step;
-        return typeof s === 'number' && Number.isFinite(s) && s > 0 ? s : 1;
+        if (typeof s === 'number' && Number.isFinite(s) && s > 0) return s;
+        return !props.parse && props.formatOptions?.style === 'percent' ? 0.01 : 1;
     };
-    const format = (v: number): string => (props.format ? props.format(v) : String(v));
-    const parse = (t: string): number | null => (props.parse ? props.parse(t) : defaultParse(t));
+    // One Intl formatter (and its derived symbols) per (locale, options) —
+    // keyed by value, so an inline `formatOptions={{ … }}` literal that is a
+    // new object every render does not rebuild it.
+    let intl: { key: string; nf: LocaleNumberFormat } | null = null;
+    const localeFormat = (): LocaleNumberFormat | null => {
+        if (props.locale === undefined && props.formatOptions === undefined) return null;
+        const key = JSON.stringify([props.locale ?? null, props.formatOptions ?? null]);
+        if (intl?.key !== key) intl = { key, nf: createLocaleNumberFormat(props.locale, props.formatOptions) };
+        return intl.nf;
+    };
+    const format = (v: number): string => {
+        if (props.format) return props.format(v);
+        const l = localeFormat();
+        return l ? l.format(v) : String(v);
+    };
+    const parse = (t: string): number | null => {
+        if (props.parse) return props.parse(t);
+        const l = localeFormat();
+        return l ? l.parse(t) : defaultParse(t);
+    };
+    // A whole-number field that cannot go negative gets the digits-only
+    // keypad; anything else needs the decimal separator (and the minus).
+    const inputMode = (): 'numeric' | 'decimal' => {
+        const l = localeFormat();
+        return l && l.maximumFractionDigits === 0 && props.min !== undefined && props.min >= 0 ? 'numeric' : 'decimal';
+    };
 
     const invalid = fc.invalid;
 
@@ -199,13 +252,20 @@ const NumberInputRoot = component<NumberInputRootProps>(({ props, slots, emit, s
             : !(props.min !== undefined && v <= props.min);
     };
 
-    const stepBy = (multiplier: number): void => {
+    const largeStep = (): number => {
+        const l = props.largeStep;
+        return typeof l === 'number' && Number.isFinite(l) && l > 0 ? l : step() * 10;
+    };
+
+    const stepBy = (direction: 1 | -1, large = false): void => {
         if (disabled() || readonly()) return;
         commit();
         const current = state.value;
         // From empty, the first step lands on the floor of the range (or 0),
         // not one step past it — matching native spinbuttons.
-        state.value = current == null ? settle(props.min ?? 0) : settle(current + step() * multiplier);
+        state.value = current == null
+            ? settle(props.min ?? 0)
+            : settle(stepToward(current, direction, step(), props.min, large ? largeStep() : step()));
     };
 
     const stepTo = (edge: 'min' | 'max'): boolean => {
@@ -238,6 +298,7 @@ const NumberInputRoot = component<NumberInputRootProps>(({ props, slots, emit, s
         max: () => props.max,
         step,
         allowWheel: () => props.allowWheel ?? false,
+        inputMode,
         displayValue,
         describedBy: fc.describedBy,
         labelId: fc.labelId,
@@ -254,19 +315,19 @@ const NumberInputRoot = component<NumberInputRootProps>(({ props, slots, emit, s
             switch (e.key) {
                 case 'ArrowUp':
                     e.preventDefault();
-                    stepBy(1);
+                    stepBy(1, e.shiftKey);
                     break;
                 case 'ArrowDown':
                     e.preventDefault();
-                    stepBy(-1);
+                    stepBy(-1, e.shiftKey);
                     break;
                 case 'PageUp':
                     e.preventDefault();
-                    stepBy(10);
+                    stepBy(1, true);
                     break;
                 case 'PageDown':
                     e.preventDefault();
-                    stepBy(-10);
+                    stepBy(-1, true);
                     break;
                 case 'Home':
                     // Only intercept when there is an edge to jump to; a
@@ -285,6 +346,12 @@ const NumberInputRoot = component<NumberInputRootProps>(({ props, slots, emit, s
         focusInput: () => inputEl?.focus(),
     };
     defineProvide(useNumberInputContext, () => ctx);
+    fc.reportValidity({
+        element: () => inputEl,
+        value: () => state.value,
+        focus: () => inputEl?.focus(),
+        empty: () => ctx.text.value === '',
+    }, onUnmounted);
 
     let detachReset = (): void => {};
     onMounted(() => {
@@ -306,6 +373,7 @@ const NumberInputRoot = component<NumberInputRootProps>(({ props, slots, emit, s
             data-invalid={dataAttr(invalid())}
             data-required={dataAttr(ctx.required())}
             data-readonly={dataAttr(readonly())}
+            data-placeholder={dataAttr(ctx.text.value === '')}
             {...fc.axisAttrs()}
             class={props.class}
         >
@@ -364,6 +432,7 @@ const NumberInputControl = component<NumberInputControlProps>(({ props, slots })
             data-disabled={dataAttr(ctx.disabled())}
             data-invalid={dataAttr(ctx.invalid())}
             data-readonly={dataAttr(ctx.readonly())}
+            data-placeholder={dataAttr(ctx.text.value === '')}
             data-focus-visible={dataAttr(ctx.focusVisible.value)}
             class={props.class}
         >
@@ -395,7 +464,7 @@ const NumberInputInput = component<NumberInputInputProps>(({ props }) => {
                 {...attrs}
                 id={ctx.inputId()}
                 type="text"
-                inputMode="decimal"
+                inputMode={ctx.inputMode()}
                 autoComplete="off"
                 role="spinbutton"
                 data-scope={SCOPE}
@@ -462,6 +531,7 @@ function makeTrigger(direction: 1 | -1, part: 'increment-trigger' | 'decrement-t
 
         const triggerDisabled = (): boolean => ctx.disabled() || ctx.readonly() || !ctx.canStep(direction);
         const press = createPressFeedback({
+            owner: { scope: SCOPE, part },
             getElement: () => el,
             isDisabled: () => triggerDisabled(),
         });

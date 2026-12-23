@@ -9,6 +9,7 @@
 import type { Anatomy } from '../contract/anatomy.js';
 import { MOD_ATTR_PREFIX, RESERVED_AXES, VARIANT_AXES } from '../contract/variant-attrs.js';
 import { TOKEN_KEY_PATTERN as AXIS_NAME_PATTERN } from '../contract/tokens.js';
+import { DOMAIN_FLAG_PREFIX } from '../contract/data-attrs.js';
 import { LAYOUT_ATTR_NAMES, LAYOUT_ATTR_PREFIX, describeLayoutValues, isLayoutValue, parseLayoutAttr } from '../contract/layout-attrs.js';
 
 /**
@@ -51,8 +52,10 @@ function fail(anatomy: Anatomy, message: string): never {
 /**
  * The anatomy doubles as a test oracle: check every rendered part of a scope
  * against the declaration — known part, `data-state` from the closed set,
- * flags from the declared set, presence-only flag values, and the `hidden`
- * attribute exactly where `hiddenIn` says it goes.
+ * flags and domain flags (`data-x-*`) from the declared sets, presence-only
+ * flag values, and the `hidden`
+ * attribute exactly where `hiddenIn` says it goes (`hidden="until-found"`
+ * aside: that keeps the part's box, so it is not what `hiddenIn` means).
  *
  * `elements` is every element in the rendered subtree carrying
  * `data-scope="<scope>"` (the container itself included when it is one).
@@ -87,6 +90,11 @@ export function expectAnatomyElements(
         // namespace and skip the presence-only check that walk enforces.
         if (`data-${axis}`.startsWith(MOD_ATTR_PREFIX)) {
             fail(anatomy, `axes: "${axis}" is inside the modifier namespace (${MOD_ATTR_PREFIX}*) — declare it through mods, not axes`);
+        }
+        // An "x-…" axis would exempt a domain flag (#457) from the check that
+        // it is declared on the part and presence-only.
+        if (`data-${axis}`.startsWith(DOMAIN_FLAG_PREFIX)) {
+            fail(anatomy, `axes: "${axis}" is inside the domain-flag namespace (${DOMAIN_FLAG_PREFIX}*) — declare it as the part's domainFlags, not axes`);
         }
     }
     const axisAttrs = new Set((options.axes ?? []).map((axis) => `data-${axis}`));
@@ -126,8 +134,14 @@ export function expectAnatomyElements(
         // in every state it doesn't. An undeclared `hidden` is the failure
         // that matters — it makes a real state invisible to the reader while
         // the contract says it paints.
+        // `hidden="until-found"` is exempt: the UA gives it
+        // `content-visibility: hidden`, not `display: none`, so the part keeps
+        // its box and a design system still styles it (`css/base.css`'s
+        // `[hidden]` guard exempts it for the same reason). Collapsible's
+        // non-native panel is the one (#453).
         const hiddenIn = spec.hiddenIn ?? [];
-        const isHidden = el.getAttribute('hidden') !== null;
+        const hiddenAttr = el.getAttribute('hidden');
+        const isHidden = hiddenAttr !== null && hiddenAttr.toLowerCase() !== 'until-found';
         if (isHidden || hiddenIn.length) {
             const shouldHide = state !== null && hiddenIn.includes(state);
             if (isHidden !== shouldHide) {
@@ -163,8 +177,10 @@ export function expectAnatomyElements(
         // when its anatomy declares it re-carries that axis (`carries`) —
         // declared rather than exempted, like `placements`: an undeclared
         // `data-color` on a part is a value no design system compiles a rule
-        // for.
-        if (partName !== carrier) {
+        // for. A part that mirrors the carrier's whole surface (#514,
+        // `mirrorsAxes` — the overlay popups) renders every axis the carrier
+        // does, and the compiler anchors rules there for it.
+        if (partName !== carrier && !spec.mirrorsAxes) {
             const carries: readonly string[] = spec.carries ?? [];
             for (const [axis, attr] of Object.entries(VARIANT_AXES)) {
                 if (el.getAttribute(attr) !== null && !carries.includes(axis)) {
@@ -228,6 +244,19 @@ export function expectAnatomyElements(
             if (attr.startsWith(MOD_ATTR_PREFIX)) {
                 if (el.getAttribute(attr) !== '') {
                     fail(anatomy, `modifier ${attr} on part "${partName}" must be presence-only, got "${el.getAttribute(attr)}"`);
+                }
+                continue;
+            }
+            // Domain flags (#457) are namespaced like modifiers but declared
+            // per part like flags: the name must be one of the part's own
+            // `domainFlags`, and the value presence-only.
+            if (attr.startsWith(DOMAIN_FLAG_PREFIX)) {
+                const name = attr.slice(DOMAIN_FLAG_PREFIX.length);
+                if (!(spec.domainFlags ?? []).includes(name)) {
+                    fail(anatomy, `part "${partName}" renders undeclared domain flag "x-${name}" (declares: [${(spec.domainFlags ?? []).join(', ')}])`);
+                }
+                if (el.getAttribute(attr) !== '') {
+                    fail(anatomy, `domain flag ${attr} on part "${partName}" must be presence-only, got "${el.getAttribute(attr)}"`);
                 }
                 continue;
             }

@@ -16,7 +16,7 @@
  * `isPending`) and of a `compoundVariants` entry that matches one.
  */
 import type { CssProps, PartStyles, RecipeInput } from '@sigx/zero-kit';
-import { tableStackAt } from '@sigx/zero-kit/define';
+import { popupArrow, popupArrowHost, tableStackAt } from '@sigx/zero-kit/define';
 import { tokens } from './tokens.js';
 
 const motion = (props: string): string =>
@@ -133,6 +133,14 @@ const dismissAction: PartStyles = {
 };
 
 /**
+ * The swipe-to-dismiss offset (#293): `createSwipe` publishes the drag as
+ * `--swipe-x` / `--swipe-y` on a toast root or a drawer sheet, and this is
+ * the one place it is read — composed first into the part's `transform`, so
+ * an enter/exit offset or a slide rides on top of it. Unset, it is nothing.
+ */
+const SWIPE = 'translate(var(--swipe-x, 0px), var(--swipe-y, 0px))';
+
+/**
  * Enter/exit for a top-layer popup — the same platform mechanism every design
  * system in this repo uses: transition `display`/`overlay` with
  * `allow-discrete` so the browser keeps the element around for the exit, and
@@ -168,14 +176,140 @@ const disclosurePresence: PartStyles = {
         '&::details-content': {
             blockSize: '0',
             overflow: 'hidden',
-            transition: 'block-size var(--duration-normal) var(--ease-standard), '
-                + 'content-visibility var(--duration-normal) allow-discrete',
         },
-        '&[open]::details-content': { blockSize: 'auto' },
+        // Open only: a close removes `open`, which hides the content before
+        // any transition could run — the panel animates that half (#276).
+        '&[open]::details-content': {
+            blockSize: 'auto',
+            transition: 'block-size var(--duration-normal) var(--ease-standard), '
+                    + 'content-visibility var(--duration-normal) allow-discrete',
+        },
     },
     at: {
-        'reduced-motion': { selectors: { '&::details-content': { transition: 'none' } } },
+        'reduced-motion': { selectors: { '&[open]::details-content': { transition: 'none' } } },
     },
+};
+
+/**
+ * The panel's close (#276). Removing `open` hides a `<details>` at once, so
+ * the close cannot live on `::details-content` the way the open does: zero
+ * flips the panel to `closed` first and holds the element open until the
+ * panel's own animation has played. The runtime publishes the panel's
+ * measured height as `--<scope>-panel-height`, which is the one value this
+ * needs — `auto` is not an endpoint any engine but Chromium can animate.
+ * `border-box` so the measured height (content + padding) is the whole box.
+ * Web-only: the property is written by the DOM runtime (`RUNTIME_PROPERTIES`).
+ */
+const disclosureExit = (scope: 'collapsible' | 'accordion'): RecipeInput['targets'] => ({
+    web: {
+        parts: {
+            panel: {
+                states: {
+                    closed: {
+                        boxSizing: 'border-box',
+                        animation: `${scope}-panel-exit var(--duration-normal) var(--ease-standard)`,
+                    },
+                },
+                at: { 'reduced-motion': { states: { closed: { animation: 'none' } } } },
+            },
+        },
+        keyframes: {
+            [`${scope}-panel-exit`]:
+                `from { block-size: var(--${scope}-panel-height); } to { block-size: 0; padding-block: 0; }`,
+        },
+    },
+});
+
+/**
+ * Collapsible's non-native mode (#453): a `<div>` root, a `<button>` trigger
+ * and a panel hidden with `hidden="until-found"`. Nothing lives on
+ * `::details-content` there, so the panel does that wrapper's work itself:
+ * collapsed while `hidden` (the UA's `content-visibility: hidden` keeps the
+ * box — padding and border included — on the page), clipped so its content
+ * never spills out of a box that is growing or shrinking, and grown
+ * from collapsed to `auto` on the open state (`interpolate-size` is the
+ * root's, and inherits); the close is `disclosureExit`'s, as in native mode.
+ * Inert in native mode: a native panel is never `hidden`, and its block size
+ * never moves.
+ *
+ * The trigger sheds the paint a UA `<button>` has and a `<summary>` never
+ * had — only where the recipe's own base leaves a property unset, since this
+ * rule (`:where(button)`, the base's specificity) is emitted after it.
+ * Web-only, like `hidden="until-found"` itself.
+ */
+const BUTTON_RESET: CssProps = {
+    appearance: 'none',
+    margin: '0',
+    padding: '0',
+    border: '0',
+    background: 'none',
+    color: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 'inherit',
+    fontWeight: 'inherit',
+    fontStyle: 'inherit',
+    lineHeight: 'inherit',
+    letterSpacing: 'inherit',
+    textTransform: 'inherit',
+    textAlign: 'start',
+    inlineSize: '100%',
+    boxSizing: 'border-box',
+};
+/** The reset minus what `base` states itself (a `borderRadius` is no border). */
+const summaryLike = (base: CssProps = {}): CssProps => {
+    const own = Object.keys(base).filter((key) => !key.endsWith('Radius'));
+    return Object.fromEntries(Object.entries(BUTTON_RESET)
+        .filter(([key]) => !own.some((k) => k === key || k.startsWith(key))));
+};
+const withNonNative = (recipe: RecipeInput): RecipeInput => {
+    const web = recipe.targets?.web ?? {};
+    const trigger = web.parts?.trigger ?? {};
+    const panel = web.parts?.panel ?? {};
+    const reduced = panel.at?.['reduced-motion'] ?? {};
+    return {
+        ...recipe,
+        targets: {
+            ...recipe.targets,
+            web: {
+                ...web,
+                parts: {
+                    ...web.parts,
+                    trigger: {
+                        ...trigger,
+                        selectors: { ...trigger.selectors, '&:where(button)': summaryLike(recipe.parts.trigger?.base) },
+                    },
+                    panel: {
+                        ...panel,
+                        base: { ...panel.base, overflow: 'clip' },
+                        selectors: {
+                            ...panel.selectors,
+                            '&[data-state="closed"][hidden]': {
+                                blockSize: '0',
+                                paddingBlock: '0',
+                                borderBlockWidth: '0',
+                                animation: 'none',
+                            },
+                        },
+                        // The open half: from the collapsed box to `auto`.
+                        states: {
+                            ...panel.states,
+                            open: {
+                                ...panel.states?.open,
+                                transition: 'block-size var(--duration-normal) var(--ease-standard), padding-block var(--duration-normal) var(--ease-standard)',
+                            },
+                        },
+                        at: {
+                            ...panel.at,
+                            'reduced-motion': {
+                                ...reduced,
+                                states: { ...reduced.states, open: { transition: 'none' } },
+                            },
+                        },
+                    },
+                },
+            },
+        },
+    };
 };
 
 /**
@@ -224,8 +358,31 @@ const disclosureTrigger: PartStyles = {
             transition: motion('transform'),
         },
         '&[data-state="open"]::after': { transform: 'rotate(225deg)' },
+        // An `indicator` part (#437) draws the chevron instead: the row's own
+        // steps aside, so a trigger reads the same with or without one.
+        '&:has(> :is([data-scope="collapsible"], [data-scope="accordion"])[data-part="indicator"])::after': { display: 'none' },
         '&[data-pressed]:not([data-disabled])': { background: 'var(--color-base-300)' },
     },
+};
+
+/**
+ * The disclosure chevron as a part (#437): `collapsible.indicator` and
+ * `accordion.indicator`, the optional mark an app places inside the
+ * trigger. The row's own `::after` chevron verbatim — two muted borders
+ * turned about their own centre — so the hand-off above is invisible.
+ */
+const disclosureIndicator: PartStyles = {
+    base: {
+        flex: 'none',
+        width: '0.4em',
+        height: '0.4em',
+        border: 'solid var(--hero-muted)',
+        borderWidth: '0 2px 2px 0',
+        marginInlineEnd: 'var(--space-2xs)',
+        transform: 'rotate(45deg)',
+        transition: motion('transform'),
+    },
+    states: { open: { transform: 'rotate(225deg)' }, closed: {} },
 };
 
 const disclosurePanel: PartStyles = {
@@ -299,6 +456,15 @@ export const tabs: RecipeInput = {
                 '&[data-pressed]:not([data-disabled])': { transform: 'scale(0.97)' },
             },
         },
+        // v3's cursor is the raised base-100 pill, and that pill stays on
+        // the tab: it is a surface one step off the track, which
+        // the indicator matrix would measure as a mark and fail against its
+        // 3:1 floor. So a `Tabs.Indicator` renders nothing here (#283).
+        indicator: { base: { display: 'none' } },
+        // The tab's optional text wrapper (#530), which the indicator
+        // measures for its content geometry: an icon beside the text sits on
+        // its centre line, and the ink stays the tab's.
+        'tab-label': { base: { display: 'inline-flex', alignItems: 'center', gap: 'var(--space-xs)' } },
         panel: {
             base: { fontFamily: 'var(--font-sans)', fontSize: 'var(--text-md)', color: 'var(--color-base-content)' },
             states: { active: {}, inactive: {} },
@@ -314,8 +480,9 @@ export const tabs: RecipeInput = {
 };
 
 // ── Collapsible ───────────────────────────────────────────────────────────
-export const collapsible: RecipeInput = {
+export const collapsible: RecipeInput = withNonNative({
     component: 'collapsible',
+    targets: disclosureExit('collapsible'),
     tokens: disclosureTokens,
     parts: {
         root: withPresence(disclosurePresence, {
@@ -327,10 +494,11 @@ export const collapsible: RecipeInput = {
             },
         }),
         trigger: disclosureTrigger,
+        indicator: disclosureIndicator,
         panel: disclosurePanel,
     },
     variants: { size: disclosureSizes },
-};
+});
 
 // ── Switch ────────────────────────────────────────────────────────────────
 export const switchRecipe: RecipeInput = {
@@ -365,6 +533,8 @@ export const switchRecipe: RecipeInput = {
             base: { display: 'inline-flex', alignItems: 'center', gap: 'var(--space-sm)', cursor: 'pointer' },
             states: {
                 checked: {}, unchecked: {},
+                // Readonly answers to nothing, so it does not invite a click.
+                readonly: { cursor: 'default' },
                 disabled: { opacity: 'var(--disabled-opacity)', cursor: 'not-allowed' },
                 invalid: {}, required: {},
             },
@@ -489,9 +659,9 @@ const pressableOverlayTrigger: PartStyles = {
 /**
  * The size axis for the four overlay triggers (#321). Dialog, popover,
  * tooltip and menu carry `data-size` on the TRIGGER — the anatomy's carrier
- * part; their popups are top-layer siblings the compiled `@scope` donut can
- * never reach, so size means the control itself, stepped exactly as the
- * button steps its own box. (There is no colour axis to wire: `roles: {}`.)
+ * part. Their popups mirror it (#514, `mirrorsAxes`), but HeroUI sizes the
+ * button, not the surface it opens, so size means the control itself,
+ * stepped exactly as the button steps its own box. (There is no colour axis to wire: `roles: {}`.)
  */
 const overlayTriggerSizes: Record<string, Record<string, PartStyles>> = {
     sm: { trigger: { base: { padding: 'var(--space-xs) var(--space-md)', fontSize: 'var(--text-xs)' } } },
@@ -564,6 +734,18 @@ export const dialog: RecipeInput = {
 };
 
 // ── Popover ───────────────────────────────────────────────────────────────
+/**
+ * HeroUI's `showArrow` (#279): a 10px square of the surface it hangs from,
+ * turned 45°, its hairline continuing the surface's. Popover, tooltip and
+ * menu (HeroUI's dropdown takes the same prop) share it.
+ */
+const heroArrow = (scope: string, paint: CssProps): PartStyles =>
+    popupArrow(scope, { size: '0.625rem', paint });
+const surfaceArrowPaint: CssProps = {
+    background: 'var(--color-base-100)',
+    border: 'var(--border) solid var(--hero-line)',
+};
+
 export const popover: RecipeInput = {
     component: 'popover',
     parts: {
@@ -582,6 +764,7 @@ export const popover: RecipeInput = {
                 color: 'var(--color-base-content)',
                 boxShadow: 'var(--shadow-lg)',
             },
+            selectors: popupArrowHost('popover'),
         }),
         title: {
             base: {
@@ -592,6 +775,16 @@ export const popover: RecipeInput = {
                 color: 'var(--color-base-content)',
             },
         },
+        // Dialog's muted small print, at the popover's tighter step.
+        description: {
+            base: {
+                margin: '0 0 var(--space-sm)',
+                fontFamily: 'var(--font-sans)',
+                fontSize: 'var(--text-sm)',
+                color: 'var(--hero-muted)',
+            },
+        },
+        arrow: heroArrow('popover', surfaceArrowPaint),
         close: dismissAction,
     },
     // Trigger-carried size — see `overlayTriggerSizes`.
@@ -624,10 +817,64 @@ export const tooltip: RecipeInput = {
                 lineHeight: 'var(--leading-tight)',
                 boxShadow: 'var(--shadow-sm)',
             },
+            selectors: popupArrowHost('tooltip'),
         }),
+        arrow: heroArrow('tooltip', { background: 'var(--color-base-content)', border: 'none' }),
     },
     // Trigger-carried size — see `overlayTriggerSizes`.
     variants: { size: overlayTriggerSizes },
+};
+
+// ── HoverCard ─────────────────────────────────────────────────────────────
+/**
+ * HeroUI's `Link` opening its popover surface. The trigger is running text
+ * in the primary ink with HeroUI's `underline="hover"` — no underline at
+ * rest, one under the pointer and while the card is up. The card is the
+ * popover's surface and arrow verbatim. Size moves the link's type on the
+ * three-step ramp; there is no colour axis here (`roles: {}`).
+ */
+export const hoverCard: RecipeInput = {
+    component: 'hover-card',
+    parts: {
+        trigger: {
+            base: {
+                color: 'var(--hero-primary)',
+                textDecoration: 'none',
+                textUnderlineOffset: '0.2em',
+                borderRadius: 'var(--radius-selector)',
+                cursor: 'pointer',
+            },
+            states: {
+                hover: { textDecoration: 'underline' },
+                open: { textDecoration: 'underline' },
+                closed: {},
+                ...focusRing,
+            },
+        },
+        popup: withPresence(popupPresence('translateY(4px)'), {
+            base: {
+                margin: '0',
+                padding: 'var(--space-lg)',
+                maxWidth: 'min(20rem, calc(100vw - var(--space-2xl)))',
+                border: 'var(--border) solid var(--hero-line)',
+                borderRadius: 'var(--radius-box)',
+                background: 'var(--color-base-100)',
+                color: 'var(--color-base-content)',
+                boxShadow: 'var(--shadow-lg)',
+                fontFamily: 'var(--font-sans)',
+                fontSize: 'var(--text-sm)',
+            },
+            selectors: popupArrowHost('hover-card'),
+        }),
+        arrow: heroArrow('hover-card', surfaceArrowPaint),
+    },
+    variants: {
+        size: {
+            sm: { trigger: { base: { fontSize: 'var(--text-xs)' } } },
+            md: {},
+            lg: { trigger: { base: { fontSize: 'var(--text-md)' } } },
+        },
+    },
 };
 
 // ── Menu ──────────────────────────────────────────────────────────────────
@@ -646,7 +893,9 @@ export const menu: RecipeInput = {
                 boxShadow: 'var(--shadow-lg)',
                 minWidth: '12rem',
             },
+            selectors: popupArrowHost('menu'),
         }),
+        arrow: heroArrow('menu', surfaceArrowPaint),
         item: {
             base: {
                 display: 'flex',
@@ -786,6 +1035,16 @@ export const menu: RecipeInput = {
                 color: 'var(--hero-muted)',
             },
         },
+        // HeroUI's `shortcut` slot: muted small type at the row's end.
+        shortcut: {
+            base: {
+                marginInlineStart: 'auto',
+                paddingInlineStart: 'var(--space-md)',
+                fontFamily: 'var(--font-sans)',
+                fontSize: 'var(--text-xs)',
+                color: 'var(--hero-muted)',
+            },
+        },
         separator: {
             base: {
                 height: 'var(--border)',
@@ -800,6 +1059,40 @@ export const menu: RecipeInput = {
     skipStates: { 'context-trigger': ['focus-visible'] },
     // Trigger-carried size — see `overlayTriggerSizes`.
     variants: { size: overlayTriggerSizes },
+};
+
+// HeroUI has no menubar; the bar borrows its navbar strip — the hairline
+// the popups draw, the triggers sitting inside.
+export const menubar: RecipeInput = {
+    component: 'menubar',
+    parts: {
+        root: {
+            base: {
+                display: 'flex',
+                alignItems: 'center',
+                gap: 'var(--space-2xs)',
+                padding: 'var(--space-2xs)',
+                width: 'max-content',
+                maxWidth: '100%',
+                flexWrap: 'wrap',
+                border: 'var(--border) solid var(--hero-line)',
+                borderRadius: 'var(--radius-box)',
+                background: 'var(--color-base-100)',
+            },
+            // The triggers fade themselves.
+            states: { disabled: {} },
+            selectors: {
+                '&[data-orientation="vertical"]': { flexDirection: 'column', alignItems: 'stretch' },
+            },
+        },
+    },
+    variants: {
+        size: {
+            sm: { root: { base: { gap: '0', padding: '0' } } },
+            md: {},
+            lg: { root: { base: { gap: 'var(--space-xs)', padding: 'var(--space-xs)' } } },
+        },
+    },
 };
 
 // ── Field ─────────────────────────────────────────────────────────────────
@@ -839,6 +1132,44 @@ export const field: RecipeInput = {
                 description: { base: { fontSize: 'var(--text-sm)' } },
                 error: { base: { fontSize: 'var(--text-sm)' } },
             },
+        },
+    },
+};
+
+/**
+ * Fieldset (#285). HeroUI v3's Fieldset is an unframed stack under a
+ * medium-weight legend — the UA frame reset away, `min-inline-size: 0`
+ * undoing the UA's `min-content`. Danger ink on invalid, the Field label's
+ * answer; no colour axis to wire (`roles: {}`).
+ */
+export const fieldset: RecipeInput = {
+    component: 'fieldset',
+    parts: {
+        root: {
+            base: {
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 'var(--space-md)',
+                minInlineSize: '0',
+                margin: '0',
+                padding: '0',
+                border: 'none',
+            },
+        },
+        legend: {
+            base: { ...label, padding: '0', marginBlockEnd: 'var(--space-sm)', fontSize: 'var(--text-md)', fontWeight: 'var(--weight-semibold)' },
+            states: {
+                disabled: { opacity: 'var(--disabled-opacity)' },
+                invalid: { color: 'var(--hero-danger)' },
+            },
+        },
+    },
+    variants: {
+        size: {
+            sm: { root: { base: { gap: 'var(--space-sm)' } }, legend: { base: { fontSize: 'var(--text-sm)' } } },
+            // `md` is the un-attributed render.
+            md: {},
+            lg: { legend: { base: { fontSize: 'var(--text-lg)' } } },
         },
     },
 };
@@ -918,6 +1249,8 @@ export const checkbox: RecipeInput = {
             base: { display: 'inline-flex', alignItems: 'center', gap: 'var(--space-sm)', cursor: 'pointer' },
             states: {
                 checked: {}, unchecked: {}, indeterminate: {},
+                // Readonly answers to nothing, so it does not invite a click.
+                readonly: { cursor: 'default' },
                 disabled: { opacity: 'var(--disabled-opacity)', cursor: 'not-allowed' },
                 invalid: {}, required: {},
             },
@@ -1057,9 +1390,6 @@ export const radioGroup: RecipeInput = {
             },
             selectors: {
                 '&[data-orientation="horizontal"]': { flexDirection: 'row' },
-                // `invalid` lands on the root; the border that shows it lives
-                // on each control.
-                '&[data-invalid] [data-part="item-control"]': { borderColor: 'var(--hero-danger)' },
             },
         },
         label: {
@@ -1075,6 +1405,8 @@ export const radioGroup: RecipeInput = {
             base: { display: 'inline-flex', alignItems: 'center', gap: 'var(--space-sm)', cursor: 'pointer' },
             states: {
                 checked: {}, unchecked: {},
+                // Readonly answers to nothing, so it does not invite a click.
+                readonly: { cursor: 'default' },
                 disabled: { opacity: 'var(--disabled-opacity)', cursor: 'not-allowed' },
             },
         },
@@ -1093,6 +1425,10 @@ export const radioGroup: RecipeInput = {
             states: {
                 checked: { borderColor: 'var(--hero-primary)' },
                 unchecked: {},
+                // The danger border, on the control that carries the flag
+                // (#267) — after `checked`, so it holds whichever radio is
+                // chosen, as the checkbox's does.
+                invalid: { borderColor: 'var(--hero-danger)' },
                 disabled: {},
                 ...focusRing,
             },
@@ -1128,6 +1464,43 @@ export const radioGroup: RecipeInput = {
     },
     // The ring draws on `item-control`; `item` is the <label> row around it.
     skipStates: { item: ['focus-visible'] },
+};
+
+/**
+ * CheckboxGroup (#282) — HeroUI's CheckboxGroup: a label over a stack (or
+ * a row) of checkboxes. The boxes keep the checkbox recipe; the label
+ * speaks Field's — danger ink when invalid, the label's own weight for
+ * required. No colour axis to wire: `roles: {}`.
+ */
+export const checkboxGroup: RecipeInput = {
+    component: 'checkbox-group',
+    parts: {
+        root: {
+            base: { display: 'flex', flexDirection: 'column', gap: 'var(--space-md)' },
+            states: {
+                disabled: { opacity: 'var(--disabled-opacity)' },
+                invalid: {}, required: {}, readonly: {},
+            },
+            selectors: {
+                '&[data-orientation="horizontal"]': { flexDirection: 'row', flexWrap: 'wrap', columnGap: 'var(--space-lg)' },
+            },
+        },
+        label: {
+            base: { ...label },
+            states: {
+                disabled: {},
+                invalid: { color: 'var(--hero-danger)' },
+                required: { fontWeight: 'var(--weight-semibold)' },
+            },
+        },
+    },
+    variants: {
+        size: {
+            sm: { root: { base: { gap: 'var(--space-sm)' } }, label: { base: { fontSize: 'var(--text-xs)' } } },
+            md: {},
+            lg: { label: { base: { fontSize: 'var(--text-md)' } } },
+        },
+    },
 };
 
 // ── Progress ──────────────────────────────────────────────────────────────
@@ -1260,6 +1633,8 @@ export const slider: RecipeInput = {
                 pressed: { '--slider-thumb-scale': '0.94' },
                 // `invalid` is semantic: the whole fill turns danger.
                 invalid: { '--slider-accent': 'var(--hero-danger)' },
+                // Readonly answers to nothing, so it does not invite a click.
+                readonly: { cursor: 'default' },
                 disabled: { cursor: 'not-allowed' },
             },
             selectors: {
@@ -1316,7 +1691,7 @@ export const slider: RecipeInput = {
                 background: 'var(--color-base-300)',
                 cursor: 'pointer',
             },
-            states: { disabled: { cursor: 'not-allowed' } },
+            states: { readonly: { cursor: 'default' }, disabled: { cursor: 'not-allowed' } },
         },
         range: {
             base: {
@@ -1340,17 +1715,48 @@ export const slider: RecipeInput = {
                 boxShadow: 'var(--shadow-sm)',
                 cursor: 'pointer',
                 outline: 'none',
+                // Over the ticks, which sit over the filled span.
+                zIndex: '1',
                 touchAction: 'none',
                 transition: motion('box-shadow, scale'),
             },
             states: {
                 pressed: { scale: '0.94' },
                 'focus-visible': { boxShadow: '0 0 0 2px var(--hero-focus), var(--shadow-sm)' },
+                // Readonly answers to nothing, so it does not invite a click.
+                readonly: { cursor: 'default' },
                 disabled: { cursor: 'not-allowed' },
             },
         },
+        // HeroUI's `showTooltip` (#490): the thumb's value in the tooltip's
+        // inverted chip over the disc, shown while it is dragged or
+        // keyboard-focused. Where it sits is web geometry (targets.web).
+        'thumb-value': {
+            base: {
+                position: 'absolute',
+                padding: 'var(--space-2xs) var(--space-xs)',
+                borderRadius: 'var(--radius-selector)',
+                background: 'var(--color-base-content)',
+                color: 'var(--color-base-100)',
+                boxShadow: 'var(--shadow-sm)',
+                fontFamily: 'var(--font-sans)',
+                fontSize: 'var(--text-xs)',
+                lineHeight: '1.25',
+                whiteSpace: 'nowrap',
+                pointerEvents: 'none',
+                opacity: '0',
+                transition: motion('opacity'),
+            },
+            states: {
+                pressed: { opacity: '1' },
+                'focus-visible': { opacity: '1' },
+            },
+        },
+        // A tick through the rail; on the filled span it takes the primary's
+        // own ink, above the span that would otherwise cover it (#490).
         mark: {
             base: {
+                zIndex: '1',
                 paddingBlockStart: 'calc(var(--slider-track-size) + var(--space-2xs))',
                 fontFamily: 'var(--font-sans)',
                 fontSize: 'var(--text-xs)',
@@ -1358,7 +1764,11 @@ export const slider: RecipeInput = {
                 whiteSpace: 'nowrap',
                 color: 'var(--hero-muted)',
             },
-            states: { disabled: {} },
+            states: {
+                active: { '--slider-stop-ink': 'var(--hero-primary-ink)' },
+                inactive: { '--slider-stop-ink': 'var(--hero-muted)' },
+                disabled: {},
+            },
             selectors: {
                 '&::before': {
                     content: '""',
@@ -1367,7 +1777,7 @@ export const slider: RecipeInput = {
                     insetInlineStart: '-1px',
                     width: '2px',
                     height: 'var(--slider-track-size)',
-                    background: 'var(--hero-muted)',
+                    background: 'var(--slider-stop-ink)',
                 },
             },
         },
@@ -1460,6 +1870,16 @@ export const slider: RecipeInput = {
                         },
                     },
                 },
+                // The value bubble (#490): over the thumb, centred on it — `left:
+                // 50%` with its `-50%` pull-back is symmetric centring, not a side —
+                // and, upright, beside it on the inline-start side, away from the
+                // mark labels. Web-only: lynx renders no value bubble yet.
+                'thumb-value': {
+                    selectors: {
+                        '&[data-orientation="horizontal"]': { bottom: 'calc(100% + var(--space-xs))', left: '50%', translate: '-50% 0' },
+                        '&[data-orientation="vertical"]': { bottom: '50%', insetInlineEnd: 'calc(100% + var(--space-xs))', translate: '0 50%' },
+                    },
+                },
                 // The label sits beside the channel, centred on its tick.
                 mark: {
                     selectors: {
@@ -1486,10 +1906,14 @@ export const slider: RecipeInput = {
 // ── Accordion ─────────────────────────────────────────────────────────────
 export const accordion: RecipeInput = {
     component: 'accordion',
+    targets: disclosureExit('accordion'),
     tokens: disclosureTokens,
     parts: {
         root: {
             base: { display: 'flex', flexDirection: 'column', color: 'var(--color-base-content)' },
+            // `orientation="horizontal"` (#276): the rows become columns, and
+            // the dividing hairline turns with them.
+            selectors: { '&[data-orientation="horizontal"]': { flexDirection: 'row', alignItems: 'start' } },
         },
         // Hairline-divided rows, no outer box — v3 keeps the frame this light.
         item: withPresence(disclosurePresence, {
@@ -1501,21 +1925,46 @@ export const accordion: RecipeInput = {
             },
             selectors: {
                 '&:last-child': { borderBlockEnd: 'none' },
+                '[data-scope="accordion"][data-part="root"][data-orientation="horizontal"] > &': {
+                    flex: '1 1 0',
+                    minInlineSize: '0',
+                    borderBlockEnd: 'none',
+                    borderInlineEnd: 'var(--border) solid var(--hero-line)',
+                },
+                '[data-scope="accordion"][data-part="root"][data-orientation="horizontal"] > &:last-child': { borderInlineEnd: 'none' },
             },
         }),
         trigger: disclosureTrigger,
+        indicator: disclosureIndicator,
         panel: disclosurePanel,
     },
     variants: { size: disclosureSizes },
 };
 
 // ── Select ────────────────────────────────────────────────────────────────
+
+/**
+ * HeroUI's listbox popover, sized by the geometry the anchored-position
+ * strategy publishes (#278): the trigger's width (`--anchor-width`, 12rem
+ * otherwise) — HeroUI's popover matches its trigger — and never taller than
+ * the room on the side it opened to (`--available-height`), scrolling past
+ * HeroUI's 16rem `maxListboxHeight`. Border-box, so both bounds measure the
+ * box the strategy positions.
+ */
+const anchoredListbox: CssProps = {
+    boxSizing: 'border-box',
+    minWidth: 'var(--anchor-width, 12rem)',
+    maxHeight: 'min(16rem, var(--available-height, 16rem))',
+    overflowY: 'auto',
+};
+
 export const select: RecipeInput = {
     component: 'select',
     tokens: { '--select-text': 'var(--text-sm)' },
     parts: {
+        // Positioned: the clear-trigger sits over the trigger's inline end.
         root: {
-            base: { display: 'inline-flex', flexDirection: 'column' },
+            base: { display: 'inline-flex', flexDirection: 'column', position: 'relative' },
             states: { disabled: {}, invalid: {}, required: {} },
         },
         trigger: {
@@ -1542,6 +1991,8 @@ export const select: RecipeInput = {
                 hover: { borderColor: 'var(--color-base-content)' },
                 invalid: { borderColor: 'var(--hero-danger)' },
                 placeholder: { color: 'var(--hero-muted)' },
+                // Readonly answers to nothing, so it does not invite a click.
+                readonly: { cursor: 'default' },
                 disabled: { opacity: 'var(--disabled-opacity)', cursor: 'not-allowed' },
                 ...focusRing,
             },
@@ -1556,7 +2007,46 @@ export const select: RecipeInput = {
         },
         indicator: {
             base: { flex: 'none', color: 'var(--hero-muted)', transition: motion('rotate') },
-            states: { open: { rotate: '180deg' }, closed: {} },
+            states: {
+                open: { rotate: '180deg' },
+                closed: {},
+                // Room for the clear-trigger laid over the field (#280) — the
+                // `clearable` flag the runtime stamps while it renders (#387).
+                clearable: { marginInlineStart: 'calc(var(--space-2xl) + var(--space-sm))' },
+            },
+        },
+        // Clears the selection (#280): HeroUI's clear button in the field's
+        // end content, before the chevron — muted ink that firms up on a
+        // base-300 wash, the focus ring on keyboard focus.
+        'clear-trigger': {
+            base: {
+                appearance: 'none',
+                position: 'absolute',
+                insetBlock: '0',
+                // Centred in the field at WCAG 2.5.8's 24px target, shrinking
+                // only with a field too short to hold it.
+                marginBlock: 'auto',
+                blockSize: 'min(1.5rem, 100%)',
+                minInlineSize: '1.5rem',
+                insetInlineEnd: 'calc(var(--space-md) + 1em + var(--space-xs))',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: '0 var(--space-xs)',
+                border: 'none',
+                background: 'transparent',
+                color: 'var(--hero-muted)',
+                font: 'inherit',
+                fontSize: 'var(--select-text)',
+                lineHeight: 'var(--leading-none)',
+                borderRadius: 'var(--radius-selector)',
+                cursor: 'pointer',
+                transition: motion('background, color'),
+            },
+            states: {
+                hover: { background: 'var(--color-base-300)', color: 'var(--color-base-content)' },
+                ...focusRing,
+            },
         },
         popup: withPresence(popupPresence('translateY(-4px)'), {
             base: {
@@ -1566,7 +2056,7 @@ export const select: RecipeInput = {
                 borderRadius: 'var(--radius-box)',
                 background: 'var(--color-base-100)',
                 boxShadow: 'var(--shadow-lg)',
-                minWidth: '12rem',
+                ...anchoredListbox,
             },
         }),
         // The optgroup equivalent (#325) — the menu's group grammar.
@@ -1617,6 +2107,10 @@ export const select: RecipeInput = {
         'item-indicator': {
             base: { flex: 'none', color: 'var(--hero-primary)' },
             states: { selected: {} },
+        },
+        // The menu's rule between runs of options (#280).
+        separator: {
+            base: { height: 'var(--border)', margin: 'var(--space-2xs) 0', background: 'var(--hero-line)' },
         },
     },
     variants: {
@@ -1828,7 +2322,94 @@ export const avatar: RecipeInput = {
     },
 };
 
+// ── Avatar group ──────────────────────────────────────────────────────────
+/**
+ * HeroUI v3's `AvatarGroup` (#297): circles overlapping by a fifth, each
+ * cut out of the one before by a background ring (`ring-2 ring-background`),
+ * and the "+N" count as one more circle in the default avatar's fill. No
+ * colour axis here (`roles: {}`); the group's `size` borrows the avatar's
+ * own size step (`composes`), so a group sizes its faces without a prop on
+ * each, and an avatar's own `size` still wins.
+ */
+const avatarGroupSteps: Record<string, [string, string]> = {
+    sm: ['calc(var(--size-selector) * 8)', 'var(--text-xs)'],
+    lg: ['calc(var(--size-selector) * 12)', 'var(--text-md)'],
+};
+
+export const avatarGroup: RecipeInput = {
+    component: 'avatar-group',
+    tokens: {
+        '--avatar-group-size': 'calc(var(--size-selector) * 10)',
+        '--avatar-group-text': 'var(--text-sm)',
+    },
+    parts: {
+        root: {
+            base: {
+                display: 'inline-flex',
+                alignItems: 'center',
+                verticalAlign: 'middle',
+                isolation: 'isolate',
+            },
+        },
+        overflow: {
+            base: {
+                // Positioned like the avatars, or it would paint under the
+                // face it overlaps.
+                position: 'relative',
+                display: 'inline-grid',
+                placeItems: 'center',
+                boxSizing: 'border-box',
+                minWidth: 'var(--avatar-group-size)',
+                height: 'var(--avatar-group-size)',
+                paddingInline: 'var(--space-2xs)',
+                marginInlineStart: 'calc(var(--avatar-group-size) * -0.2)',
+                borderRadius: '9999px',
+                boxShadow: '0 0 0 2px var(--color-base-100)',
+                background: 'var(--color-base-200)',
+                color: 'var(--color-base-content)',
+                fontFamily: 'var(--font-sans)',
+                fontSize: 'var(--avatar-group-text)',
+                fontWeight: 'var(--weight-medium)',
+                fontVariantNumeric: 'tabular-nums',
+                whiteSpace: 'nowrap',
+                userSelect: 'none',
+            },
+        },
+    },
+    composes: {
+        avatar: {
+            parts: {
+                root: {
+                    base: { boxShadow: '0 0 0 2px var(--color-base-100)' },
+                    selectors: {
+                        '&:not(:first-child)': { marginInlineStart: 'calc(var(--avatar-group-size) * -0.2)' },
+                    },
+                },
+            },
+        },
+    },
+    compoundVariants: Object.keys(avatarGroupSteps).map((size) => ({
+        match: { size },
+        parts: {},
+        composes: { avatar: { axes: { size } } },
+    })),
+    variants: {
+        size: {
+            ...Object.fromEntries(Object.entries(avatarGroupSteps).map(([size, [box, text]]) => [size, { root: { base: {
+                '--avatar-group-size': box, '--avatar-group-text': text,
+            } } }])),
+            md: {},
+        },
+    },
+};
+
 // ── Toast ─────────────────────────────────────────────────────────────────
+const TOAST_FANNED = '[data-scope="toast"][data-part="viewport"][data-state="open"] > &';
+const TOAST_STACKED = '[data-scope="toast"][data-part="viewport"]:not([data-state="open"]) > &';
+/** The indicator's marks, cut from its fill — not mirrored in RTL (a tick is not a direction). */
+const TOAST_CHECK = 'polygon(15.1% 41.3%, 1% 55%, 37.6% 92.8%, 99% 19.8%, 83.9% 7.2%, 36.6% 63.5%)';
+const TOAST_CROSS = 'polygon(20% 8%, 50% 38%, 80% 8%, 92% 20%, 62% 50%, 92% 80%, 80% 92%, 50% 62%, 20% 92%, 8% 80%, 38% 50%, 8% 20%)';
+
 /**
  * Toast presence is runtime-managed — the one popup-shaped component where
  * `@starting-style`/`allow-discrete` must NOT be used: zero mounts the root
@@ -1840,6 +2421,7 @@ export const avatar: RecipeInput = {
  */
 export const toast: RecipeInput = {
     component: 'toast',
+    tokens: { '--toast-mark': '1rem' },
     parts: {
         viewport: {
             base: {
@@ -1852,14 +2434,22 @@ export const toast: RecipeInput = {
                 overflow: 'visible',
                 width: 'min(24rem, 100vw)',
                 listStyle: 'none',
-                flexDirection: 'column',
-                gap: 'var(--space-sm)',
+                // The deck sits on the placement's edge; `--toast-lift` is
+                // which way "behind" is — up from a bottom edge, down from a
+                // top one.
+                alignItems: 'end',
+                '--toast-lift': '-1',
                 pointerEvents: 'none',
             },
+            // The stack's two layouts are painted on its toasts (the root's
+            // fanned selector), not on the viewport box itself.
+            states: { open: {}, closed: {} },
             selectors: {
                 // The UA hides closed popovers by unsetting display — an
-                // unconditional `display: flex` would defeat that.
-                '&:popover-open': { display: 'flex' },
+                // unconditional `display: grid` would defeat that. One grid
+                // cell: the toasts are a deck (see the root), not a column.
+                '&:popover-open': { display: 'grid' },
+                '&[data-placement^="top"]': { alignItems: 'start', '--toast-lift': '1' },
                 // Logical, because `ToastPlacement` is: `top-start` means the
                 // top of the reading side, which is the left edge only in a
                 // left-to-right document. The centred pair stays physical —
@@ -1898,19 +2488,84 @@ export const toast: RecipeInput = {
                 // placements keep the end-side entry they already had.
                 '--toast-from': '8px',
                 '--toast-dir': '1',
-                transform: 'translateX(calc(var(--toast-dir) * var(--toast-from)))',
-                transition: motion('opacity, transform'),
+                transform: `${SWIPE} translateX(calc(var(--toast-dir) * var(--toast-from)))`,
+                // The swipe is the runtime's: no pan or pinch starts on a toast.
+                touchAction: 'none',
+                // HeroUI's stacked toasts (#292): at rest a deck on the edge,
+                // newest in front, each older card a step behind and smaller
+                // with its content faded; fanned into a column while the
+                // viewport is `open`. `--toast-offset` — the measured height
+                // of the newer cards in front — is the column's arithmetic.
+                // `translate`/`scale` are separate from the enter/exit
+                // `transform`, so the two compose.
+                gridArea: '1 / 1',
+                position: 'relative',
+                zIndex: 'var(--toast-index)',
+                '--toast-depth': 'calc(var(--toast-count) - var(--toast-index) - 1)',
+                translate: '0 calc(var(--toast-lift) * var(--toast-depth) * var(--space-md))',
+                scale: 'calc(1 - var(--toast-depth) * 0.05)',
+                transition: `${motion('opacity, transform')}, `
+                    + 'translate var(--duration-normal) var(--ease-standard), '
+                    + 'scale var(--duration-normal) var(--ease-standard)',
             },
             states: {
-                open: { opacity: '1', transform: 'none' },
+                open: { opacity: '1', transform: SWIPE },
                 closed: {},
             },
             selectors: {
+                // Mid-swipe the toast tracks the pointer, not a transition.
+                '&[data-swiping]': { transition: 'none', userSelect: 'none' },
                 '&[data-placement$="-start"]': { '--toast-from': '-8px' },
                 [`&${rtl}`]: { '--toast-dir': '-1' },
+                [TOAST_FANNED]: {
+                    translate: '0 calc(var(--toast-lift) * (var(--toast-offset) + var(--toast-depth) * var(--space-sm)))',
+                    scale: '1',
+                },
+                // The gap between fanned cards is still the stack: a bridge
+                // on each card's far side keeps the pointer in while it
+                // crosses, or the column would fold under it.
+                '&::after': {
+                    content: '""',
+                    position: 'absolute',
+                    insetInline: '0',
+                    blockSize: 'var(--space-sm)',
+                    insetBlockEnd: '100%',
+                },
+                '&[data-placement^="top"]::after': { insetBlockEnd: 'auto', insetBlockStart: '100%' },
+                [`${TOAST_STACKED}:not(:last-child) > *`]: { opacity: '0' },
             },
             at: {
-                'reduced-motion': { base: { transition: 'none' }, states: { open: { transform: 'none' } } },
+                'reduced-motion': { base: { transition: 'none' }, states: { open: { transform: SWIPE } } },
+            },
+        },
+        // The promise status, leading the row: v3's spinner ring while
+        // loading, then a tick or a cross cut from the fill.
+        indicator: {
+            base: {
+                flexShrink: '0',
+                alignSelf: 'center',
+                inlineSize: 'var(--toast-mark)',
+                blockSize: 'var(--toast-mark)',
+                boxSizing: 'border-box',
+            },
+            states: {
+                loading: {
+                    borderRadius: '50%',
+                    border: 'calc(var(--border) * 2) solid var(--hero-line)',
+                    borderBlockStartColor: 'var(--hero-primary)',
+                    animation: 'zero-heroui-toast-spin 0.7s linear infinite',
+                },
+                complete: { background: 'var(--hero-primary)', clipPath: TOAST_CHECK },
+                error: { background: 'var(--hero-danger)', clipPath: TOAST_CROSS },
+            },
+            at: {
+                'reduced-motion': { states: { loading: { animation: 'none' } } },
+                'forced-colors': {
+                    states: {
+                        complete: { background: 'CanvasText', forcedColorAdjust: 'none' },
+                        error: { background: 'CanvasText', forcedColorAdjust: 'none' },
+                    },
+                },
             },
         },
         title: {
@@ -1968,6 +2623,7 @@ export const toast: RecipeInput = {
             },
         },
     },
+    keyframes: { 'zero-heroui-toast-spin': 'to { transform: rotate(360deg); }' },
 };
 
 // ── Combobox ──────────────────────────────────────────────────────────────
@@ -2041,7 +2697,8 @@ export const combobox: RecipeInput = {
                 fontSize: 'var(--text-xs)',
                 lineHeight: 'var(--leading-none)',
             },
-            states: { disabled: {} },
+            // Arrowed onto from the input (#411).
+            states: { disabled: {}, ...focusRing },
         },
         'tag-label': { base: { whiteSpace: 'nowrap' } },
         'tag-remove': {
@@ -2083,6 +2740,22 @@ export const combobox: RecipeInput = {
                 '&[data-pressed]:not([data-disabled])': { transform: 'scale(0.97)' },
             },
         },
+        // Clears the value and the text (#280): HeroUI's clear button in
+        // the end content, before the chevron — muted, firming on hover.
+        'clear-trigger': {
+            base: {
+                appearance: 'none',
+                border: 'none',
+                background: 'transparent',
+                color: 'var(--hero-muted)',
+                font: 'inherit',
+                padding: '0 var(--space-xs)',
+                lineHeight: 'var(--leading-none)',
+                cursor: 'pointer',
+                transition: motion('color'),
+            },
+            states: { hover: { color: 'var(--color-base-content)' } },
+        },
         popup: withPresence(popupPresence('translateY(-4px)'), {
             base: {
                 margin: '0',
@@ -2091,7 +2764,7 @@ export const combobox: RecipeInput = {
                 borderRadius: 'var(--radius-box)',
                 background: 'var(--color-base-100)',
                 boxShadow: 'var(--shadow-lg)',
-                minWidth: '12rem',
+                ...anchoredListbox,
             },
         }),
         // The optgroup equivalent (#325) — the menu's group grammar.
@@ -2151,6 +2824,20 @@ export const combobox: RecipeInput = {
                 color: 'var(--hero-muted)',
                 textAlign: 'center',
             },
+        },
+        // The list still arriving (#280): the empty row's muted ink.
+        loading: {
+            base: {
+                padding: 'var(--space-md)',
+                fontFamily: 'var(--font-sans)',
+                fontSize: 'var(--combobox-text)',
+                color: 'var(--hero-muted)',
+                textAlign: 'center',
+            },
+        },
+        // The menu's rule between runs of options (#280).
+        separator: {
+            base: { height: 'var(--border)', margin: 'var(--space-2xs) 0', background: 'var(--hero-line)' },
         },
     },
     variants: {
@@ -2505,9 +3192,31 @@ export const ratingGroup: RecipeInput = {
 };
 
 // ── Tree view ─────────────────────────────────────────────────────────────
+/**
+ * `drawnMarkFallback` for the node check box, whose marks are its own two
+ * pseudos: the bar goes, the tick becomes a centred glyph in the medium's
+ * ink. Sized off the row's text, since there is no `--checkbox-size` here.
+ */
+const nodeMarkFallback = (ink: string): PartStyles => {
+    const fallback = drawnMarkFallback(ink);
+    return {
+        base: fallback.base,
+        selectors: {
+            ...fallback.selectors,
+            '&::after': { ...fallback.selectors!['&::after'], fontSize: '0.85em' },
+        },
+    };
+};
+
 export const treeView: RecipeInput = {
     component: 'tree-view',
-    tokens: { '--tree-text': 'var(--text-sm)' },
+    tokens: {
+        '--tree-text': 'var(--text-sm)',
+        // The node check box's mark drivers — checkbox's `--checkbox-tick` /
+        // `--checkbox-dash`, one 0|1 length each.
+        '--tree-tick': '0',
+        '--tree-dash': '0',
+    },
     parts: {
         root: {
             base: { display: 'flex', flexDirection: 'column', gap: 'var(--space-xs)' },
@@ -2578,7 +3287,9 @@ export const treeView: RecipeInput = {
         },
         'branch-indicator': {
             base: { display: 'inline-block', flex: 'none', color: 'var(--hero-muted)', transition: motion('rotate') },
-            states: { open: { rotate: '90deg' }, closed: {} },
+            // Loading: the chevron pauses half-turned — static (no loop),
+            // same muted ink, so contrast is untouched.
+            states: { open: { rotate: '90deg' }, closed: {}, loading: { rotate: '45deg' } },
             // The glyph is element text the runtime renders (`TreeView.tsx`), not
             // `content:`, so the `:dir(rtl)` swap the submenu chevron uses is not
             // available here — a mirror is its equivalent. `scale` composes
@@ -2586,6 +3297,72 @@ export const treeView: RecipeInput = {
             // closed glyph flips to point at the reading end while the open one,
             // already rotated to point down, is unaffected by a horizontal flip.
             selectors: { [`&${rtl}`]: { scale: '-1 1' } },
+        },
+        // The checkbox at row scale, drawn the checkbox's way: the box on the
+        // span, the tick as two borders of its `::after` rotated about their
+        // shared elbow and grown by `--tree-tick`, the bar a pill on its
+        // `::before` grown by `--tree-dash` — the same solved elbow, so the
+        // mark sits where the checkbox's does. Rows take no fill when
+        // selected, so the box needs no second pairing. The ring is the muted
+        // ink rather than `--hero-line`: here it is the whole unchecked mark.
+        'node-checkbox': {
+            base: {
+                position: 'relative',
+                display: 'inline-block',
+                flex: 'none',
+                boxSizing: 'border-box',
+                width: '1.15em',
+                height: '1.15em',
+                border: 'var(--border) solid var(--hero-muted)',
+                borderRadius: 'var(--radius-selector)',
+                background: 'var(--color-base-100)',
+                color: 'var(--hero-primary-ink)',
+                cursor: 'pointer',
+                transition: motion('background, border-color'),
+            },
+            states: {
+                checked: { background: 'var(--hero-primary)', borderColor: 'var(--hero-primary)', '--tree-tick': '1', '--tree-dash': '0' },
+                indeterminate: { background: 'var(--hero-primary)', borderColor: 'var(--hero-primary)', '--tree-tick': '0', '--tree-dash': '1' },
+                unchecked: { '--tree-tick': '0', '--tree-dash': '0' },
+                disabled: { cursor: 'not-allowed' },
+            },
+            selectors: {
+                '&::after': {
+                    content: '""',
+                    position: 'absolute',
+                    left: '40%',
+                    top: '79%',
+                    width: 'calc(30% * var(--tree-tick))',
+                    height: 'calc(58% * var(--tree-tick))',
+                    borderRight: 'max(1.5px, 0.12em) solid currentColor',
+                    borderBottom: 'max(1.5px, 0.12em) solid currentColor',
+                    borderBottomRightRadius: '0.1em',
+                    opacity: 'var(--tree-tick)',
+                    transformOrigin: '100% 100%',
+                    transform: 'translate(-100%, -100%) rotate(45deg)',
+                    transition: 'width var(--duration-fast) var(--ease-decelerate), '
+                        + 'height var(--duration-normal) var(--ease-decelerate), '
+                        + 'opacity var(--duration-fast) var(--ease-standard)',
+                },
+                '&::before': {
+                    content: '""',
+                    position: 'absolute',
+                    insetInline: '24%',
+                    top: '50%',
+                    height: 'max(1.5px, 0.12em)',
+                    borderRadius: '9999px',
+                    background: 'currentColor',
+                    opacity: 'var(--tree-dash)',
+                    transform: 'translateY(-50%) scaleX(var(--tree-dash))',
+                    transition: 'transform var(--duration-normal) var(--ease-decelerate), '
+                        + 'opacity var(--duration-fast) var(--ease-standard)',
+                },
+            },
+            at: {
+                'reduced-motion': { base: { transition: 'none' }, selectors: { '&::after': { transition: 'none' }, '&::before': { transition: 'none' } } },
+                'forced-colors': nodeMarkFallback('CanvasText'),
+                print: nodeMarkFallback('var(--print-ink)'),
+            },
         },
         // Depth is the DOM nesting; a hairline guide traces each level.
         'branch-content': {
@@ -2599,6 +3376,9 @@ export const treeView: RecipeInput = {
             states: { open: {}, closed: {} },
         },
     },
+    // Open-and-loading content lays out exactly as open content does — the
+    // indicator and the treeitem's aria-busy carry the state.
+    sameAs: { 'branch-content': { loading: 'open' } },
     variants: {
         size: {
             sm: { root: { base: { '--tree-text': 'var(--text-xs)' } } },
@@ -2682,6 +3462,11 @@ export const toggleGroup: RecipeInput = {
         item: {
             base: {
                 appearance: 'none',
+                // A row, so an `item-indicator` (#437) sits beside the label.
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 'var(--space-xs)',
                 border: 'none',
                 background: 'transparent',
                 padding: 'var(--space-xs) var(--space-md)',
@@ -2712,12 +3497,192 @@ export const toggleGroup: RecipeInput = {
                 '&[data-pressed]:not([data-disabled])': { transform: 'scale(0.97)' },
             },
         },
+        // The item's optional check (#437): the toast's tick at label scale
+        // in the item's ink, present only on the raised pill.
+        'item-indicator': {
+            base: {
+                display: 'none',
+                flexShrink: '0',
+                width: '0.85em',
+                height: '0.85em',
+                background: 'currentColor',
+                clipPath: TOAST_CHECK,
+            },
+            states: { on: { display: 'inline-block' }, off: {} },
+            at: {
+                // Forced colours revalue the fill the clip cuts, and print
+                // drops backgrounds: keep the mark the item's ink.
+                'forced-colors': { base: { forcedColorAdjust: 'none' } },
+                print: { base: { printColorAdjust: 'exact' } },
+            },
+        },
     },
     variants: {
         size: {
             sm: { root: { base: { '--toggle-group-text': 'var(--text-xs)' } } },
             md: {},
             lg: { root: { base: { '--toggle-group-text': 'var(--text-md)' } } },
+        },
+    },
+};
+
+// ── Chip (#544) ───────────────────────────────────────────────────────────
+/**
+ * HeroUI v3's Chip: a full-round pill in the default `soft` treatment — a
+ * base-200 fill, content ink, no border — which is the combobox tag's look
+ * at a control's scale. A selectable chip that is on takes the primary fill
+ * and its ink (the button's `primary` pair), because heroui has no colour
+ * axis to key a tint on. `root` is the box and `action` fills it, so the
+ * hover film lands on the action alone and a trailing `remove` keeps a wash
+ * of its own. `variant` stays button-only (#175).
+ */
+const chipWash = 'color-mix(in oklch, var(--color-base-content) 8%, transparent)';
+
+export const chip: RecipeInput = {
+    component: 'chip',
+    parts: {
+        root: {
+            base: {
+                display: 'inline-flex',
+                alignItems: 'center',
+                verticalAlign: 'middle',
+                maxWidth: '100%',
+                background: 'var(--color-base-200)',
+                color: 'var(--color-base-content)',
+                border: 'none',
+                borderRadius: '9999px',
+                fontFamily: 'var(--font-sans)',
+                fontSize: 'var(--text-sm)',
+                transition: motion('background, color'),
+            },
+            states: {
+                on: { background: 'var(--hero-primary)', color: 'var(--hero-primary-ink)' },
+                off: {},
+                // `data-selected` mirrors `on` — the primary fill already says it.
+                selected: {},
+                disabled: { opacity: 'var(--disabled-opacity)' },
+            },
+            // Forced colours revalue every author fill, so a selected chip
+            // would read exactly like an unselected one: the system's
+            // selection pair says it instead (Material's rule).
+            at: {
+                'forced-colors': {
+                    states: { on: { background: 'Highlight', color: 'HighlightText', borderColor: 'Highlight' } },
+                },
+            },
+        },
+        action: {
+            base: {
+                appearance: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 'var(--space-xs)',
+                minWidth: '0',
+                margin: '0',
+                padding: 'var(--space-xs) var(--space-md)',
+                background: 'transparent',
+                color: 'inherit',
+                border: 'none',
+                borderRadius: 'inherit',
+                font: 'inherit',
+                fontWeight: 'var(--weight-medium)',
+                lineHeight: 'var(--leading-none)',
+                textDecoration: 'none',
+                cursor: 'pointer',
+                transition: motion('background, transform'),
+            },
+            states: {
+                hover: { background: chipWash },
+                on: {},
+                off: {},
+                disabled: { cursor: 'not-allowed' },
+                ...focusRing,
+            },
+            selectors: {
+                '&[data-disabled]:hover': { background: 'transparent' },
+                ...pressScale,
+            },
+        },
+        icon: {
+            base: {
+                display: 'inline-flex',
+                flexShrink: '0',
+                fontSize: '1.1em',
+                lineHeight: 'var(--leading-none)',
+            },
+        },
+        label: {
+            base: {
+                overflow: 'hidden',
+                whiteSpace: 'nowrap',
+                textOverflow: 'ellipsis',
+            },
+        },
+        // The combobox tag-remove at the chip's scale: HeroUI's close button,
+        // a glyph inside the pill, washed on hover.
+        remove: {
+            base: {
+                appearance: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: '0',
+                margin: '0 var(--space-2xs)',
+                padding: 'var(--space-2xs) var(--space-xs)',
+                border: 'none',
+                background: 'transparent',
+                color: 'inherit',
+                font: 'inherit',
+                lineHeight: 'var(--leading-none)',
+                borderRadius: '9999px',
+                cursor: 'pointer',
+                transition: motion('background, transform'),
+            },
+            states: {
+                hover: { background: chipWash },
+                disabled: { cursor: 'not-allowed' },
+                ...focusRing,
+            },
+            selectors: {
+                '&[data-disabled]:hover': { background: 'transparent' },
+                ...pressScale,
+            },
+        },
+    },
+    variants: {
+        size: {
+            sm: { root: { base: { fontSize: 'var(--text-xs)' } }, action: { base: { padding: 'var(--space-2xs) var(--space-sm)' } } },
+            // The base IS the middle step.
+            md: {},
+            lg: { root: { base: { fontSize: 'var(--text-md)' } }, action: { base: { padding: 'var(--space-sm) var(--space-lg)' } } },
+        },
+    },
+};
+
+// ── Chip group ────────────────────────────────────────────────────────────
+/** A wrapping row of chips; the chips keep the chip recipe. */
+export const chipGroup: RecipeInput = {
+    component: 'chip-group',
+    parts: {
+        root: {
+            base: {
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: 'var(--space-sm)',
+            },
+            // Each chip carries the flag itself; the root only lays them out.
+            states: { disabled: {}, invalid: {}, required: {} },
+            selectors: {
+                '&[data-orientation="vertical"]': { flexDirection: 'column', alignItems: 'flex-start' },
+            },
+        },
+    },
+    variants: {
+        size: {
+            sm: { root: { base: { gap: 'var(--space-xs)' } } },
+            md: {},
+            lg: { root: { base: { gap: 'var(--space-md)' } } },
         },
     },
 };
@@ -2745,6 +3710,45 @@ function withPresence(presence: PartStyles, styles: PartStyles): PartStyles {
 
 // ── Text fields ───────────────────────────────────────────────────────────
 /**
+ * The field buttons inside a text field (#281): `iconClose`'s quiet chrome,
+ * centred in the row, kept after the text, at the field's text size.
+ */
+const fieldButton: NonNullable<PartStyles['base']> = {
+    ...iconClose.base,
+    alignSelf: 'center',
+    flex: 'none',
+    order: '1',
+    marginInlineEnd: 'var(--space-xs)',
+    padding: 'var(--space-2xs) var(--space-xs)',
+    fontSize: 'var(--input-text)',
+    lineHeight: 'var(--leading-none)',
+};
+
+/**
+ * HeroUI's `startContent` / `endContent`: muted, at the field's own
+ * text size (`--input-text` already follows the size step), ordered
+ * to its edge logically.
+ *
+ * The same slot holds an icon (`adornment`) or prefix/suffix text
+ * (`affix`, #467): this skin sets both alike, the text kept on one line.
+ */
+const inputEdge: PartStyles = {
+    base: {
+        display: 'inline-flex',
+        alignItems: 'center',
+        flex: 'none',
+        color: 'var(--hero-muted)',
+        fontSize: 'var(--input-text)',
+        lineHeight: 'var(--leading-none)',
+    },
+    states: { disabled: {} },
+    selectors: {
+        '&[data-placement="start"]': { order: '-1', paddingInlineStart: 'var(--space-md)' },
+        '&[data-placement="end"]': { order: '1', paddingInlineEnd: 'var(--space-md)' },
+    },
+};
+
+/**
  * HeroUI's bordered input. Same chrome as the number input's control, and the
  * same three-step ramp — no `color` axis, because this design system declares
  * none (`roles: {}`); the ring is always `--hero-focus` and the invalid border
@@ -2771,6 +3775,7 @@ export const input: RecipeInput = {
             base: {
                 display: 'inline-flex',
                 alignItems: 'stretch',
+                gap: 'var(--space-2xs)',
                 border: 'var(--border) solid var(--hero-line)',
                 borderRadius: 'var(--radius-field)',
                 background: 'var(--color-base-100)',
@@ -2803,8 +3808,36 @@ export const input: RecipeInput = {
             },
             selectors: {
                 '&::placeholder': { color: 'var(--hero-muted)' },
+                // zero draws its own ClearTrigger and clears on Escape, and Firefox
+                // draws no native clear: hide the engine's cancel button everywhere (#446).
+                '&::-webkit-search-cancel-button': { appearance: 'none', display: 'none' },
+                '&::-webkit-search-decoration': { appearance: 'none' },
             },
         },
+        adornment: inputEdge,
+        affix: { ...inputEdge, base: { ...inputEdge.base, whiteSpace: 'nowrap' } },
+        // `isClearable`'s button: the quiet ✕ chrome, inside the field.
+        'clear-trigger': {
+            ...iconClose,
+            base: fieldButton,
+        },
+        // The password toggle from HeroUI's docs, as a pressed-state button:
+        // shown lifts the muted glyph to full ink on the hover fill.
+        'visibility-trigger': {
+            ...iconClose,
+            base: fieldButton,
+            states: {
+                ...iconClose.states,
+                on: { color: 'var(--color-base-content)', background: 'var(--color-base-200)' },
+                off: {},
+            },
+        },
+        // The optional outline (#468) exists to be notched for a floated
+        // label. This skin's label sits above the field and never floats,
+        // so the control keeps its own plain border and the outline stays
+        // undisplayed: placing one changes nothing.
+        outline: { base: { display: 'none' } },
+        notch: { base: { display: 'none' } },
     },
     variants: {
         size: {
@@ -2914,6 +3947,35 @@ export const card: RecipeInput = {
                 borderRadius: 'var(--radius-box)',
                 boxShadow: 'var(--shadow-sm)',
                 overflow: 'hidden',
+            },
+        },
+        /**
+         * Media (#302) — HeroUI's full-bleed `CardHeader` image: edge to edge
+         * inside the hairline, the card's radius carried through.
+         */
+        media: {
+            base: {
+                display: 'block',
+                margin: '0',
+                inlineSize: '100%',
+                objectFit: 'cover',
+                background: 'var(--color-base-200)',
+            },
+            selectors: {
+                // The media's own image, when the band wraps one (a div or a
+                // figure): block-level, the band's full width, cropped rather
+                // than stretched when the band is given a height.
+                '& > :is(img, picture, video, svg, canvas)': {
+                    display: 'block',
+                    inlineSize: '100%',
+                    blockSize: '100%',
+                    objectFit: 'cover',
+                },
+                // The corners it shares with the card (#302): the root clips
+                // too, but an asChild <img> is the band itself and rounds on
+                // its own.
+                '&:first-child': { borderStartStartRadius: 'calc(var(--radius-box) - var(--border))', borderStartEndRadius: 'calc(var(--radius-box) - var(--border))' },
+                '&:last-child': { borderEndStartRadius: 'calc(var(--radius-box) - var(--border))', borderEndEndRadius: 'calc(var(--radius-box) - var(--border))' },
             },
         },
         header: {
@@ -3171,16 +4233,50 @@ export const divider: RecipeInput = {
     tokens: { '--divider-thickness': 'var(--border)' },
     parts: {
         root: {
-            base: { border: 'none', background: 'var(--hero-line)', alignSelf: 'stretch' },
+            // The rule is two flex segments (#298), drawn as borders: with no
+            // label they meet and read as one line, and a label sits between
+            // them. Borders rather than a background, so forced colours keep
+            // the line instead of revaluing it to Canvas.
+            base: {
+                display: 'flex',
+                alignItems: 'center',
+                border: 'none',
+                alignSelf: 'stretch',
+            },
             selectors: {
-                '&[data-orientation="horizontal"]': {
-                    inlineSize: '100%',
-                    blockSize: 'var(--divider-thickness)',
+                '&::before': { content: '""', flex: '1 1 0', minInlineSize: '0' },
+                '&::after': { content: '""', flex: '1 1 0', minInlineSize: '0' },
+                '&[data-orientation="horizontal"]': { inlineSize: '100%' },
+                '&[data-orientation="horizontal"]::before': { borderBlockStart: 'var(--divider-thickness) solid var(--hero-line)' },
+                '&[data-orientation="horizontal"]::after': { borderBlockStart: 'var(--divider-thickness) solid var(--hero-line)' },
+                '&[data-orientation="vertical"]': { flexDirection: 'column', minBlockSize: '1em' },
+                '&[data-orientation="vertical"]::before': { borderInlineStart: 'var(--divider-thickness) solid var(--hero-line)' },
+                '&[data-orientation="vertical"]::after': { borderInlineStart: 'var(--divider-thickness) solid var(--hero-line)' },
+                // A placed label sits flush at its edge: the segment on
+                // that side goes, and the other one takes the whole run.
+                '&:has(> [data-scope="divider"][data-part="label"][data-placement="start"])::before': { display: 'none' },
+                '&:has(> [data-scope="divider"][data-part="label"][data-placement="end"])::after': { display: 'none' },
+            },
+        },
+        label: {
+            base: {
+                flex: 'none',
+                paddingInline: 'var(--space-md)',
+                fontFamily: 'var(--font-sans)',
+                fontSize: 'var(--text-sm)',
+                whiteSpace: 'nowrap',
+                color: 'var(--hero-muted)',
+            },
+            selectors: {
+                '[data-scope="divider"][data-part="root"][data-orientation="vertical"] > &': {
+                    paddingInline: '0',
+                    paddingBlock: 'var(--space-sm)',
                 },
-                '&[data-orientation="vertical"]': {
-                    inlineSize: 'var(--divider-thickness)',
-                    minBlockSize: '1em',
-                },
+                // Flush means flush: no inset on the side the rule gave up.
+                '&[data-placement="start"]': { paddingInlineStart: '0' },
+                '&[data-placement="end"]': { paddingInlineEnd: '0' },
+                '[data-scope="divider"][data-part="root"][data-orientation="vertical"] > &[data-placement="start"]': { paddingBlockStart: '0' },
+                '[data-scope="divider"][data-part="root"][data-orientation="vertical"] > &[data-placement="end"]': { paddingBlockEnd: '0' },
             },
         },
     },
@@ -3633,6 +4729,10 @@ export const timeline: RecipeInput = {
                 },
             },
         },
+        // Title and description (#302): HeroUI's semibold label over the
+        // muted detail ink the card's description uses.
+        title: { base: { display: 'block', margin: '0', fontWeight: 'var(--weight-semibold)', lineHeight: 'var(--leading-tight)' } },
+        description: { base: { display: 'block', margin: '0', marginBlockStart: 'var(--space-2xs)', color: 'var(--hero-muted)' } },
     },
     variants: {
         size: {
@@ -3731,6 +4831,88 @@ export const chat: RecipeInput = {
             sm: { bubble: { base: { fontSize: 'var(--text-xs)', padding: 'var(--space-xs) var(--space-md)' } } },
             md: {},
             lg: { bubble: { base: { fontSize: 'var(--text-md)', padding: 'var(--space-md) var(--space-lg)' } } },
+        },
+    },
+};
+
+/**
+ * ChatLog — HeroUI's bordered surface (base-100 inside the hairline, the box
+ * radius), scrolling. No colour axis (`roles: {}`), so the jump trigger is
+ * the one identity HeroUI gives a floating call to action: the `primary`
+ * button — `--hero-primary` fill, pill-rounded, `shadow-sm`, v3's inward
+ * press — floated over the rows by `position: sticky` at the box's foot.
+ * Its negative block margin gives back the line it would take, so
+ * appearing moves no row.
+ */
+export const chatLog: RecipeInput = {
+    component: 'chat-log',
+    tokens: { '--chat-log-jump-size': 'calc(var(--size-field) * 8)' },
+    parts: {
+        root: {
+            base: {
+                display: 'flex',
+                flexDirection: 'column',
+                overflowY: 'auto',
+                overscrollBehaviorY: 'contain',
+                border: 'var(--border) solid var(--hero-line)',
+                borderRadius: 'var(--radius-box)',
+                background: 'var(--color-base-100)',
+                color: 'var(--color-base-content)',
+                padding: 'var(--space-sm) var(--space-md)',
+            },
+            // Drawn inside the box (negative offset): an outward ring would
+            // be clipped by whatever scrolls around the transcript.
+            states: { 'focus-visible': { outline: '2px solid var(--hero-focus)', outlineOffset: '-2px' } },
+        },
+        content: {
+            base: {
+                // `auto` gathers a short transcript at the foot; a long one
+                // overflows and the margin resolves to nothing.
+                marginBlockStart: 'auto',
+                flex: 'none',
+                display: 'grid',
+                rowGap: 'var(--space-xs)',
+            },
+        },
+        'jump-trigger': {
+            base: {
+                position: 'sticky',
+                insetBlockEnd: 'var(--space-sm)',
+                alignSelf: 'center',
+                flex: 'none',
+                marginBlockStart: 'calc(var(--chat-log-jump-size) * -1)',
+                blockSize: 'var(--chat-log-jump-size)',
+                appearance: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 'var(--space-sm)',
+                paddingInline: 'var(--space-md)',
+                border: 'none',
+                borderRadius: '9999px',
+                background: 'var(--hero-primary)',
+                color: 'var(--hero-primary-ink)',
+                boxShadow: 'var(--shadow-sm)',
+                fontFamily: 'var(--font-sans)',
+                fontSize: 'var(--text-xs)',
+                fontWeight: 'var(--weight-medium)',
+                lineHeight: 'var(--leading-none)',
+                cursor: 'pointer',
+                transition: motion('opacity, transform'),
+            },
+            states: {
+                open: {},
+                closed: {},
+                hover: { filter: 'brightness(0.95)' },
+                ...focusRing,
+            },
+            selectors: { ...pressScale },
+        },
+    },
+    variants: {
+        size: {
+            sm: { content: { base: { rowGap: 'var(--space-2xs)' } }, 'jump-trigger': { base: { '--chat-log-jump-size': 'calc(var(--size-field) * 7)' } } },
+            md: {},
+            lg: { content: { base: { rowGap: 'var(--space-sm)' } }, 'jump-trigger': { base: { '--chat-log-jump-size': 'calc(var(--size-field) * 10)', fontSize: 'var(--text-sm)' } } },
         },
     },
 };
@@ -4006,6 +5188,14 @@ export const navList: RecipeInput = {
                 alignItems: 'center',
                 gap: 'var(--space-sm)',
                 textDecoration: 'none',
+                // Without an href the link is a <button> (#451): drop its chrome.
+                appearance: 'none',
+                background: 'none',
+                border: '0',
+                font: 'inherit',
+                textAlign: 'start',
+                inlineSize: '100%',
+                cursor: 'pointer',
                 color: 'var(--hero-muted)',
                 padding: 'var(--space-sm) var(--space-md)',
                 borderRadius: 'var(--radius-field)',
@@ -4079,6 +5269,8 @@ export const breadcrumbs: RecipeInput = {
                 alignItems: 'center',
                 gap: 'var(--space-xs)',
             },
+            // `closed` is presence: the runtime hides the part (#295).
+            states: { open: {}, closed: {} },
         },
         link: {
             base: {
@@ -4106,6 +5298,37 @@ export const breadcrumbs: RecipeInput = {
                 userSelect: 'none',
             },
         },
+        ellipsis: {
+            base: {
+                display: 'flex',
+                alignItems: 'center',
+                gap: 'var(--space-xs)',
+            },
+            // `closed` is presence: the runtime hides the part (#295).
+            states: { open: {}, closed: {} },
+        },
+        'ellipsis-trigger': {
+            base: {
+                appearance: 'none',
+                background: 'transparent',
+                border: '0',
+                padding: '0 var(--space-2xs)',
+                margin: '0',
+                font: 'inherit',
+                lineHeight: 'inherit',
+                color: 'var(--hero-muted)',
+                borderRadius: 'var(--radius-selector)',
+                cursor: 'pointer',
+                transition: 'color var(--duration-fast) var(--ease-standard)',
+            },
+            states: {
+                hover: { color: 'var(--color-base-content)' },
+                'focus-visible': {
+                    outline: '2px solid var(--color-base-content)',
+                    outlineOffset: '2px',
+                },
+            },
+        },
     },
     variants: {
         size: {
@@ -4113,6 +5336,42 @@ export const breadcrumbs: RecipeInput = {
             md: {},
             lg: { root: { base: { fontSize: 'var(--text-md)' } } },
         },
+    },
+};
+
+/**
+ * The four pagination triggers — prev/next and, with `withEdges`, the
+ * first/last jumps (#294) — are one cell: the same box, the same
+ * glyph-sized type, and the same flip under the rtl guard, since every
+ * glyph (`‹ › « »`) is physical ink pointing at a reading edge.
+ */
+const pageTrigger: PartStyles = {
+    base: {
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        minInlineSize: 'var(--pg-size)',
+        blockSize: 'var(--pg-size)',
+        background: 'transparent',
+        color: 'var(--color-base-content)',
+        border: 'none',
+        borderRadius: 'var(--radius-field)',
+        fontSize: 'calc(var(--pg-font) * 1.2)',
+        lineHeight: 'var(--leading-none)',
+        appearance: 'none',
+        // Link mode renders an <a> (#294): no UA underline.
+        textDecoration: 'none',
+        cursor: 'pointer',
+        transition: motion('background, transform'),
+    },
+    states: {
+        hover: { background: 'var(--color-base-200)' },
+        disabled: { opacity: 'var(--disabled-opacity)', cursor: 'not-allowed' },
+        ...focusRing,
+    },
+    selectors: {
+        ...pressScale,
+        [`&${rtl}`]: { scale: '-1 1' },
     },
 };
 
@@ -4164,6 +5423,7 @@ export const pagination: RecipeInput = {
                 fontWeight: 'var(--weight-medium)',
                 fontVariantNumeric: 'tabular-nums',
                 appearance: 'none',
+                textDecoration: 'none',
                 cursor: 'pointer',
                 transition: motion('background, color, transform'),
             },
@@ -4188,60 +5448,10 @@ export const pagination: RecipeInput = {
                 userSelect: 'none',
             },
         },
-        'prev-trigger': {
-            base: {
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                minInlineSize: 'var(--pg-size)',
-                blockSize: 'var(--pg-size)',
-                background: 'transparent',
-                color: 'var(--color-base-content)',
-                border: 'none',
-                borderRadius: 'var(--radius-field)',
-                fontSize: 'calc(var(--pg-font) * 1.2)',
-                lineHeight: 'var(--leading-none)',
-                appearance: 'none',
-                cursor: 'pointer',
-                transition: motion('background, transform'),
-            },
-            states: {
-                hover: { background: 'var(--color-base-200)' },
-                disabled: { opacity: 'var(--disabled-opacity)', cursor: 'not-allowed' },
-                ...focusRing,
-            },
-            selectors: {
-                ...pressScale,
-                [`&${rtl}`]: { scale: '-1 1' },
-            },
-        },
-        'next-trigger': {
-            base: {
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                minInlineSize: 'var(--pg-size)',
-                blockSize: 'var(--pg-size)',
-                background: 'transparent',
-                color: 'var(--color-base-content)',
-                border: 'none',
-                borderRadius: 'var(--radius-field)',
-                fontSize: 'calc(var(--pg-font) * 1.2)',
-                lineHeight: 'var(--leading-none)',
-                appearance: 'none',
-                cursor: 'pointer',
-                transition: motion('background, transform'),
-            },
-            states: {
-                hover: { background: 'var(--color-base-200)' },
-                disabled: { opacity: 'var(--disabled-opacity)', cursor: 'not-allowed' },
-                ...focusRing,
-            },
-            selectors: {
-                ...pressScale,
-                [`&${rtl}`]: { scale: '-1 1' },
-            },
-        },
+        'first-trigger': pageTrigger,
+        'prev-trigger': pageTrigger,
+        'next-trigger': pageTrigger,
+        'last-trigger': pageTrigger,
     },
     variants: {
         size: {
@@ -4250,6 +5460,20 @@ export const pagination: RecipeInput = {
             lg: { root: { base: { '--pg-size': 'calc(var(--size-field) * 12)', '--pg-font': 'var(--text-md)' } } },
         },
     },
+};
+
+/** A Steps root holding wizard parts (#296) — the panel or the triggers. */
+const STEPS_WIZARD = '&:has(> [data-scope="steps"]:is([data-part="content"], [data-part="prev-trigger"], [data-part="next-trigger"]))';
+
+/** Steps' Back/Next (#296): the secondary button box, pressing inward. */
+const stepsTrigger: PartStyles = {
+    base: { ...secondaryButton, transition: motion('background, border-color, opacity, transform'), flex: '0 0 auto', alignSelf: 'flex-start' },
+    states: {
+        hover: { background: 'var(--color-base-200)' },
+        disabled: { opacity: 'var(--disabled-opacity)', cursor: 'not-allowed' },
+        ...focusRing,
+    },
+    selectors: pressScale,
 };
 
 /**
@@ -4273,6 +5497,10 @@ export const steps: RecipeInput = {
             },
             selectors: {
                 '&[data-orientation="vertical"]': { flexDirection: 'column' },
+                // A wizard (#296): the rail keeps its own line and the panel
+                // and triggers wrap below it. Only then — a bare rail never
+                // wraps, so its steps stay one row at any width.
+                [STEPS_WIZARD]: { flexWrap: 'wrap', rowGap: 'var(--space-lg)' },
             },
         },
         /**
@@ -4311,6 +5539,9 @@ export const steps: RecipeInput = {
                 active: { color: 'var(--color-base-content)', fontWeight: 'var(--weight-semibold)' },
                 complete: { color: 'var(--color-base-content)' },
                 inactive: { color: 'color-mix(in oklch, var(--color-base-content) 65%, transparent)' },
+                // A step with errors writes in the danger ink whatever its
+                // phase: after the phases, so it wins at equal weight.
+                invalid: { color: 'var(--hero-danger)' },
                 disabled: { opacity: 'var(--disabled-opacity)', cursor: 'not-allowed' },
                 ...focusRing,
             },
@@ -4338,6 +5569,7 @@ export const steps: RecipeInput = {
                 // an `in oklch` mix swings toward.
                 complete: { background: 'color-mix(in oklab, var(--color-base-content) 12%, var(--color-base-100))', color: 'var(--color-base-content)' },
                 inactive: { background: 'var(--color-base-200)', color: 'var(--hero-muted)' },
+                invalid: { background: 'var(--hero-danger)', color: 'var(--hero-danger-ink)' },
             },
         },
         /**
@@ -4369,6 +5601,7 @@ export const steps: RecipeInput = {
             states: {
                 complete: { background: 'var(--color-base-content)' },
                 inactive: { background: 'var(--color-base-300)' },
+                invalid: { background: 'var(--hero-danger)' },
             },
         },
         title: {
@@ -4382,6 +5615,26 @@ export const steps: RecipeInput = {
                 color: 'var(--hero-muted)',
                 fontWeight: 'var(--weight-normal)',
             },
+        },
+        /**
+         * The active step's panel: a full-width line under the rail (the
+         * wizard wrap above). Inactive panels are `hidden`, so they need no
+         * rule.
+         */
+        content: {
+            base: {
+                flex: '1 0 100%',
+                fontSize: 'var(--text-md)',
+                color: 'var(--color-base-content)',
+            },
+            states: { active: {}, inactive: {} },
+        },
+        // Back/Next are v3's secondary button; Next takes the far end of
+        // their line.
+        'prev-trigger': stepsTrigger,
+        'next-trigger': {
+            ...stepsTrigger,
+            base: { ...stepsTrigger.base, marginInlineStart: 'auto' },
         },
     },
     variants: {
@@ -4397,9 +5650,11 @@ export const steps: RecipeInput = {
 /**
  * The modal sheet's slide (#83): in from its edge, back out to it.
  *
- * `translate` is physical, so the travel is a custom property that flips with
- * the placement AND the direction — off the reading start is leftward in LTR
- * and rightward in RTL (the `rtl` hedge, as everywhere here). Keyed on
+ * `translate` is physical, so the travel is a custom property — the whole
+ * `x y` pair — that flips with the placement AND the direction: off the
+ * reading start is leftward in LTR and rightward in RTL (the `rtl` hedge, as
+ * everywhere here), while a `top` / `bottom` sheet travels on Y and mirrors
+ * in neither (#291). Keyed on
  * `data-l-dock="sheet"`, the regime, which holds through the exit where
  * `:modal` does not, so the slide-out leaves from the sheet's own box.
  * Opacity stays at 1: the travel is the transition. Each direction rides the
@@ -4410,19 +5665,23 @@ const sheetSlide = (enter: string, exit: string): PartStyles => {
     const open = `${sheet}[data-state="open"]`;
     const travel = (tempo: string): string => {
         const duration = tempo.split(' ')[0];
-        return `translate ${tempo}, display ${duration} allow-discrete, overlay ${duration} allow-discrete`;
+        // `transform` rides along for the swipe's spring back (#293).
+        return `translate ${tempo}, transform ${tempo}, display ${duration} allow-discrete, overlay ${duration} allow-discrete`;
     };
     return {
-        base: { '--drawer-travel': '-100%' },
+        base: { '--drawer-travel': '-100% 0' },
         selectors: {
-            '&[data-placement="end"]': { '--drawer-travel': '100%' },
-            [`&[data-placement="start"]${rtl}`]: { '--drawer-travel': '100%' },
-            [`&[data-placement="end"]${rtl}`]: { '--drawer-travel': '-100%' },
-            [sheet]: { opacity: '1', translate: 'var(--drawer-travel) 0', transition: travel(exit) },
+            '&[data-placement="end"]': { '--drawer-travel': '100% 0' },
+            [`&[data-placement="start"]${rtl}`]: { '--drawer-travel': '100% 0' },
+            [`&[data-placement="end"]${rtl}`]: { '--drawer-travel': '-100% 0' },
+            // The block edges travel on Y, and no direction mirrors them (#291).
+            '&[data-placement="top"]': { '--drawer-travel': '0 -100%' },
+            '&[data-placement="bottom"]': { '--drawer-travel': '0 100%' },
+            [sheet]: { opacity: '1', translate: 'var(--drawer-travel)', transition: travel(exit) },
             [open]: { translate: 'none', transition: travel(enter) },
         },
         at: {
-            'starting-style': { selectors: { [open]: { opacity: '1', translate: 'var(--drawer-travel) 0' } } },
+            'starting-style': { selectors: { [open]: { opacity: '1', translate: 'var(--drawer-travel)' } } },
             'reduced-motion': { selectors: { [sheet]: { transition: 'none' }, [open]: { transition: 'none' } } },
         },
     };
@@ -4471,6 +5730,19 @@ export const drawer: RecipeInput = {
                  * INLINE render. Logical insets pin the edge, so RTL mirrors
                  * free.
                  */
+                /**
+                 * Swipe to dismiss (#293): the sheet wears the drag offset
+                 * (`SWIPE`) in every state — so a swiped sheet leaves from
+                 * where it was let go — at a weight above the presence's own
+                 * open `transform`. Mid-swipe no transition runs. A touch pan
+                 * across the dismiss axis stays the page's; along it is the
+                 * gesture's, so content taller than a block-edge sheet
+                 * scrolls in a box of its own inside the panel.
+                 */
+                '&[data-l-dock="sheet"][data-state]': { transform: SWIPE },
+                '&[data-l-dock="sheet"][data-state="open"][data-swiping]': { transition: 'none', userSelect: 'none' },
+                '&[data-l-dock="sheet"]:where([data-placement="start"], [data-placement="end"])': { touchAction: 'pan-y' },
+                '&[data-l-dock="sheet"]:where([data-placement="top"], [data-placement="bottom"])': { touchAction: 'pan-x' },
                 '&[data-l-dock="sheet"]': {
                     position: 'fixed',
                     insetBlockStart: '0',
@@ -4482,6 +5754,38 @@ export const drawer: RecipeInput = {
                 },
                 '&[data-placement="start"][data-l-dock="sheet"]': { insetInlineStart: '0', insetInlineEnd: 'auto' },
                 '&[data-placement="end"][data-l-dock="sheet"]': { insetInlineStart: 'auto', insetInlineEnd: '0' },
+                /**
+                 * The block edges (#291): a sheet across the viewport's width,
+                 * pinned with `inset-block-*` — nothing here mirrors in RTL. Its
+                 * height is this recipe's: content-sized up to most of the
+                 * viewport, so the scrim stays in reach. Full width by default —
+                 * `measure` still caps the INLINE size (centred by the auto
+                 * margins), which the `:where()` keeps below the layout step
+                 * table's specificity whatever order the files load in.
+                 */
+                '&:where([data-placement="top"], [data-placement="bottom"])': { '--l-measure': 'none' },
+                '&[data-placement="top"][data-l-dock="sheet"]': {
+                    insetBlockStart: '0',
+                    insetBlockEnd: 'auto',
+                    insetInlineStart: '0',
+                    insetInlineEnd: '0',
+                    marginInline: 'auto',
+                    blockSize: 'auto',
+                    maxBlockSize: '85dvh',
+                    borderEndStartRadius: 'var(--radius-box)',
+                    borderEndEndRadius: 'var(--radius-box)',
+                },
+                '&[data-placement="bottom"][data-l-dock="sheet"]': {
+                    insetBlockStart: 'auto',
+                    insetBlockEnd: '0',
+                    insetInlineStart: '0',
+                    insetInlineEnd: '0',
+                    marginInline: 'auto',
+                    blockSize: 'auto',
+                    maxBlockSize: '85dvh',
+                    borderStartStartRadius: 'var(--radius-box)',
+                    borderStartEndRadius: 'var(--radius-box)',
+                },
             },
         }),
         backdrop: {
@@ -4521,6 +5825,9 @@ export const drawer: RecipeInput = {
  */
 export const table: RecipeInput = {
     component: 'table',
+    // A sortable header cell carries the sort state for `aria-sort`'s sake;
+    // its trigger and indicator paint it.
+    skipStates: { 'header-cell': ['ascending', 'descending', 'none'] },
     // Public to a design system derived from this one (#73).
     hooks: {
         properties: {
@@ -4546,6 +5853,11 @@ export const table: RecipeInput = {
                 borderRadius: 'var(--radius-box)',
                 background: 'var(--color-base-100)',
             },
+            // The scroll box is a keyboard stop (#270): the focus ring,
+            // drawn inside the box (negative offset) — the root is as wide
+            // as its column, so an outward ring would be clipped by
+            // whatever scrolls around it.
+            states: { 'focus-visible': { outline: '2px solid var(--hero-focus)', outlineOffset: '-2px' } },
         // Stacked (Table.Root stack, #55): zero lays each row out as a block
         // below the table's breakpoint; the card it becomes is drawn here.
             at: tableStackAt(tokens, 'root', { border: '0', borderRadius: '0', background: 'transparent' }),
@@ -4600,6 +5912,54 @@ export const table: RecipeInput = {
                 color: 'var(--hero-muted)',
             },
             at: tableStackAt(tokens, 'header-cell', { paddingInline: '0' }),
+        },
+        // Sorting (#286): HeroUI's sortable column — the muted label goes to
+        // foreground when sorted, and the chevron beside it turns.
+        'sort-trigger': {
+            base: {
+                appearance: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                margin: '0',
+                border: '0',
+                font: 'inherit',
+                letterSpacing: 'inherit',
+                textTransform: 'inherit',
+                textAlign: 'inherit',
+                cursor: 'pointer',
+                gap: 'var(--space-2xs)',
+                padding: '0',
+                borderRadius: 'var(--radius-field)',
+                background: 'transparent',
+                color: 'inherit',
+                transition: 'color var(--duration-fast) var(--ease-standard)',
+            },
+            states: {
+                ascending: { color: 'var(--color-base-content)' },
+                descending: { color: 'var(--color-base-content)' },
+                none: {},
+                hover: { color: 'var(--color-base-content)' },
+                disabled: { cursor: 'not-allowed', opacity: 'var(--disabled-opacity)' },
+                ...focusRing,
+            },
+            at: { 'reduced-motion': { base: { transition: 'none' } } },
+        },
+        // zero's ▲, turned for descending; unsorted, it appears only under a
+        // hovered or keyboard-focused trigger.
+        'sort-indicator': {
+            base: {
+                display: 'inline-block',
+                fontSize: '0.7em',
+                lineHeight: '1',
+                transition: 'transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard)',
+            },
+            states: {
+                ascending: {},
+                descending: { transform: 'rotate(180deg)' },
+                none: { opacity: '0' },
+            },
+            selectors: { '[data-scope="table"][data-part="sort-trigger"]:is(:hover, [data-focus-visible]) > &[data-state="none"]': { opacity: '0.6' } },
+            at: { 'reduced-motion': { base: { transition: 'none' } } },
         },
         cell: {
             base: {
@@ -4711,7 +6071,15 @@ export const fileUpload: RecipeInput = {
                 borderRadius: 'var(--radius-field)',
                 background: 'var(--color-base-100)',
             },
-            states: { disabled: { opacity: 'var(--disabled-opacity)' } },
+            states: {
+                disabled: { opacity: 'var(--disabled-opacity)' },
+                // A rejected file the app renders through Item: HeroUI's
+                // danger border over a soft danger wash.
+                invalid: {
+                    borderColor: 'var(--hero-danger)',
+                    background: 'color-mix(in oklch, var(--hero-danger) 8%, var(--color-base-100))',
+                },
+            },
         },
         'item-name': {
             base: {
@@ -4732,6 +6100,16 @@ export const fileUpload: RecipeInput = {
         },
         'item-remove': {
             ...iconClose,
+        },
+        // The remove button's quiet chrome, at text size.
+        'clear-trigger': {
+            ...iconClose,
+            base: {
+                ...iconClose.base,
+                padding: 'var(--space-2xs) var(--space-sm)',
+                fontSize: 'var(--fu-font)',
+                fontWeight: 'var(--weight-medium)',
+            },
         },
     },
     variants: {
@@ -5036,6 +6414,9 @@ export const diff: RecipeInput = {
                 background: 'var(--color-base-100)',
                 borderRadius: 'var(--radius-box)',
             },
+            // The root holds the images, which are content: disabled is the
+            // handle's to show (#272).
+            states: { disabled: {} },
         },
         before: {
             base: { gridArea: '1 / 1', minWidth: '0' },
@@ -5067,6 +6448,9 @@ export const diff: RecipeInput = {
             },
             states: {
                 ...focusRing,
+                // HeroUI's `opacity-disabled cursor-not-allowed` (#272); the
+                // images are content and stay unfaded.
+                disabled: { opacity: 'var(--disabled-opacity)', cursor: 'not-allowed' },
                 // `in oklab` (#123): dark base-content is `oklch(98% 0 0)`, and
                 // `in oklch` pulled the pressed accent's hue off the primary.
                 pressed: { '--diff-accent': 'color-mix(in oklab, var(--hero-primary) 85%, var(--color-base-content))' },
@@ -5105,11 +6489,11 @@ export const diff: RecipeInput = {
 };
 
 export const recipes: RecipeInput[] = [
-    tabs, collapsible, switchRecipe, dialog, popover, tooltip, menu,
-    field, checkbox, radioGroup, progress, slider, accordion, select, button, avatar, toast, combobox,
-    toggle, toggleGroup, numberInput, ratingGroup, treeView, input, textarea,
+    tabs, collapsible, switchRecipe, dialog, popover, tooltip, hoverCard, menu, menubar,
+    field, fieldset, checkbox, checkboxGroup, radioGroup, progress, slider, accordion, select, button, avatar, avatarGroup, toast, combobox,
+    toggle, toggleGroup, chip, chipGroup, numberInput, ratingGroup, treeView, input, textarea,
     card, alert, emptyState, badge, divider, skeleton, spinner,
-    kbd, status, indicator, stats, timeline, chat, radialProgress, join,
+    kbd, status, indicator, stats, timeline, chat, chatLog, radialProgress, join,
     navbar, navList, breadcrumbs, pagination, steps, drawer,
     table,
     fileUpload,

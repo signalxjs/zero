@@ -14,10 +14,10 @@ export { Button, buttonAnatomy } from './components/button/index.js';
 export type { ButtonRootProps } from './components/button/index.js';
 
 export { Tabs, tabsAnatomy, useTabsContext } from './components/tabs/index.js';
-export type { TabsRootProps, TabsListProps, TabsTabProps, TabsPanelProps, TabsContext, TabsActivationMode } from './components/tabs/index.js';
+export type { TabsRootProps, TabsListProps, TabsTabProps, TabsTabLabelProps, TabsPanelProps, TabsContext, TabsActivationMode } from './components/tabs/index.js';
 
 export { Collapsible, collapsibleAnatomy, useCollapsibleContext } from './components/collapsible/index.js';
-export type { CollapsibleRootProps, CollapsibleTriggerProps, CollapsiblePanelProps } from './components/collapsible/index.js';
+export type { CollapsibleRootProps, CollapsibleTriggerProps, CollapsiblePanelProps, CollapsibleIndicatorProps } from './components/collapsible/index.js';
 
 export { Switch, switchAnatomy } from './components/switch/index.js';
 export type { SwitchRootProps } from './components/switch/index.js';
@@ -42,11 +42,27 @@ export type {
     PopoverTriggerProps,
     PopoverPopupProps,
     PopoverTitleProps,
+    PopoverDescriptionProps,
+    PopoverAnchorProps,
+    PopoverArrowProps,
     PopoverCloseProps,
 } from './components/popover/index.js';
 
 export { Tooltip, tooltipAnatomy, useTooltipContext } from './components/tooltip/index.js';
-export type { TooltipRootProps, TooltipTriggerProps, TooltipPopupProps } from './components/tooltip/index.js';
+export { HoverCard, hoverCardAnatomy, useHoverCardContext } from './components/hover-card/index.js';
+export type {
+    HoverCardRootProps,
+    HoverCardTriggerProps,
+    HoverCardPopupProps,
+    HoverCardArrowProps,
+} from './components/hover-card/index.js';
+export type {
+    TooltipRootProps,
+    TooltipGroupProps,
+    TooltipTriggerProps,
+    TooltipPopupProps,
+    TooltipArrowProps,
+} from './components/tooltip/index.js';
 
 export { Menu, menuAnatomy, useMenuContext, useMenuRadioGroupContext } from './components/menu/index.js';
 export type {
@@ -64,13 +80,22 @@ export type {
     MenuGroupProps,
     MenuGroupLabelProps,
     MenuSeparatorProps,
+    MenuArrowProps,
+    MenuShortcutProps,
 } from './components/menu/index.js';
+export { Menubar, menubarAnatomy, useMenubarContext } from './components/menubar/index.js';
+export type { MenubarRootProps, MenubarContext } from './components/menubar/index.js';
 
 export { Field, fieldAnatomy } from './components/field/index.js';
-export type { FieldRootProps, FieldLabelProps, FieldDescriptionProps, FieldErrorProps } from './components/field/index.js';
+export type { FieldRootProps, FieldLabelProps, FieldDescriptionProps, FieldErrorProps, FieldErrorMatch, FieldValidate, FieldValidateOn } from './components/field/index.js';
+
+export { Fieldset, fieldsetAnatomy } from './components/fieldset/index.js';
+export type { FieldsetRootProps, FieldsetLegendProps } from './components/fieldset/index.js';
 
 export { Checkbox, checkboxAnatomy } from './components/checkbox/index.js';
 export type { CheckboxRootProps } from './components/checkbox/index.js';
+export { CheckboxGroup, checkboxGroupAnatomy, useCheckboxGroupContext } from './components/checkbox-group/index.js';
+export type { CheckboxGroupRootProps, CheckboxGroupLabelProps, CheckboxGroupContext } from './components/checkbox-group/index.js';
 
 export { RadioGroup, radioGroupAnatomy, useRadioGroupContext } from './components/radio-group/index.js';
 export type { RadioGroupRootProps, RadioGroupItemProps, RadioGroupLabelProps } from './components/radio-group/index.js';
@@ -82,6 +107,8 @@ export type {
     ProgressTrackProps,
     ProgressRangeProps,
     ProgressValueTextProps,
+    ProgressGetValueText,
+    ProgressValueTextDetails,
 } from './components/progress/index.js';
 
 export { Slider, sliderAnatomy, useSliderContext } from './components/slider/index.js';
@@ -92,12 +119,13 @@ export type {
     SliderTrackProps,
     SliderRangeProps,
     SliderThumbProps,
+    SliderThumbValueProps,
     SliderValueTextProps,
     SliderMark,
 } from './components/slider/index.js';
 
 export { Accordion, accordionAnatomy, useAccordionContext } from './components/accordion/index.js';
-export type { AccordionRootProps, AccordionItemProps, AccordionTriggerProps, AccordionPanelProps } from './components/accordion/index.js';
+export type { AccordionRootProps, AccordionItemProps, AccordionTriggerProps, AccordionPanelProps, AccordionIndicatorProps } from './components/accordion/index.js';
 
 export { Select, selectAnatomy, useSelectContext, useSelectGroupContext } from './components/select/index.js';
 export type {
@@ -105,15 +133,19 @@ export type {
     SelectTriggerProps,
     SelectValueProps,
     SelectIndicatorProps,
+    SelectClearTriggerProps,
     SelectPopupProps,
     SelectGroupProps,
     SelectGroupLabelProps,
     SelectItemProps,
+    SelectSeparatorProps,
 } from './components/select/index.js';
 
 
 export { Avatar, avatarAnatomy, useAvatarContext } from './components/avatar/index.js';
 export type { AvatarStatus, AvatarRootProps, AvatarImageProps, AvatarFallbackProps } from './components/avatar/index.js';
+export { AvatarGroup, avatarGroupAnatomy } from './components/avatar-group/index.js';
+export type { AvatarGroupRootProps, AvatarGroupOverflowProps } from './components/avatar-group/index.js';
 
 export {
     Toast, toastAnatomy, useToastViewportContext, useToastItemContext,
@@ -125,6 +157,7 @@ export type {
     ToastRootProps,
     ToastTitleProps,
     ToastDescriptionProps,
+    ToastIndicatorProps,
     ToastActionProps,
     ToastCloseProps,
     Toaster,
@@ -133,13 +166,21 @@ export type {
     ToastOptions,
     ToastActionData,
     ToastRole,
+    ToastStatus,
+    ToastInput,
+    ToastPromiseOptions,
+    ToastDismissReason,
 } from './components/toast/index.js';
 
 export { Toggle, toggleAnatomy } from './components/toggle/index.js';
 export type { ToggleRootProps } from './components/toggle/index.js';
 
 export { ToggleGroup, toggleGroupAnatomy, useToggleGroupContext } from './components/toggle-group/index.js';
-export type { ToggleGroupRootProps, ToggleGroupItemProps } from './components/toggle-group/index.js';
+export type { ToggleGroupRootProps, ToggleGroupItemProps, ToggleGroupItemIndicatorProps } from './components/toggle-group/index.js';
+export { Chip, chipAnatomy, useChipContext } from './components/chip/index.js';
+export type { ChipRootProps, ChipActionProps, ChipSlotProps, ChipRemoveProps } from './components/chip/index.js';
+export { ChipGroup, chipGroupAnatomy, useChipGroupContext } from './components/chip-group/index.js';
+export type { ChipGroupRootProps, ChipGroupContext, ChipSelection } from './components/chip-group/index.js';
 
 export { NumberInput, numberInputAnatomy, useNumberInputContext } from './components/number-input/index.js';
 export type {
@@ -169,6 +210,7 @@ export type {
     TreeViewBranchTriggerProps,
     TreeViewBranchIndicatorProps,
     TreeViewBranchContentProps,
+    TreeViewNodeCheckboxProps,
 } from './components/tree-view/index.js';
 
 export { Combobox, comboboxAnatomy, useComboboxContext, useComboboxGroupContext, useComboboxTagContext } from './components/combobox/index.js';
@@ -184,11 +226,14 @@ export type {
     ComboboxItemInsertContext,
     ComboboxInputProps,
     ComboboxTriggerProps,
+    ComboboxClearTriggerProps,
     ComboboxPopupProps,
     ComboboxGroupProps,
     ComboboxGroupLabelProps,
     ComboboxItemProps,
     ComboboxEmptyProps,
+    ComboboxLoadingProps,
+    ComboboxSeparatorProps,
 } from './components/combobox/index.js';
 
 // Windowing for Select/Combobox (`virtual`, #96) — its own entry too
@@ -202,8 +247,16 @@ export type {
     InputLabelProps,
     InputControlProps,
     InputInputProps,
+    InputAdornmentProps,
+    InputAffixProps,
+    InputClearTriggerProps,
+    InputVisibilityTriggerProps,
+    InputOutlineProps,
     InputHandle,
     InputType,
+    InputMode,
+    EnterKeyHint,
+    Autocapitalize,
 } from './components/input/index.js';
 
 export { Textarea, textareaAnatomy, useTextareaContext } from './components/textarea/index.js';
@@ -215,7 +268,7 @@ export type {
 } from './components/textarea/index.js';
 
 export { Card, cardAnatomy } from './components/card/index.js';
-export type { CardRootProps, CardPartProps } from './components/card/index.js';
+export type { CardRootProps, CardMediaProps, CardPartProps, CardTextProps } from './components/card/index.js';
 
 export { Alert, alertAnatomy, useAlertContext } from './components/alert/index.js';
 export type {
@@ -230,7 +283,7 @@ export { Badge, badgeAnatomy } from './components/badge/index.js';
 export type { BadgeRootProps, BadgeDotProps } from './components/badge/index.js';
 
 export { Divider, dividerAnatomy } from './components/divider/index.js';
-export type { DividerRootProps } from './components/divider/index.js';
+export type { DividerLabelPlacement, DividerLabelProps, DividerRootProps } from './components/divider/index.js';
 
 export { Skeleton, skeletonAnatomy } from './components/skeleton/index.js';
 export type { SkeletonRootProps } from './components/skeleton/index.js';
@@ -246,6 +299,8 @@ export { Box, boxAnatomy } from './components/box/index.js';
 export type { BoxRootProps } from './components/box/index.js';
 export { Container, containerAnatomy } from './components/container/index.js';
 export type { ContainerRootProps } from './components/container/index.js';
+export { AppShell, appShellAnatomy } from './components/app-shell/index.js';
+export type { AppShellRootProps, AppShellBodyProps, AppShellMainProps, AppShellRegionProps } from './components/app-shell/index.js';
 
 export { Spinner, spinnerAnatomy } from './components/spinner/index.js';
 export type { SpinnerRootProps } from './components/spinner/index.js';
@@ -272,7 +327,7 @@ export type {
 } from './components/indicator/index.js';
 
 export { Stats, statsAnatomy, useStatsContext } from './components/stats/index.js';
-export type { StatsRootProps, StatsPartProps } from './components/stats/index.js';
+export type { StatsRootProps, StatsItemProps, StatsPartProps } from './components/stats/index.js';
 
 export { Timeline, timelineAnatomy, useTimelineContext } from './components/timeline/index.js';
 export type {
@@ -280,11 +335,14 @@ export type {
     TimelinePartProps,
     TimelineMarkerProps,
     TimelineContentProps,
+    TimelineTitleProps,
     TimelinePlacement,
 } from './components/timeline/index.js';
 
 export { Chat, chatAnatomy } from './components/chat/index.js';
 export type { ChatRootProps, ChatPartProps, ChatPlacement } from './components/chat/index.js';
+export { ChatLog, chatLogAnatomy, useChatLogContext } from './components/chat-log/index.js';
+export type { ChatLogRootProps, ChatLogContentProps, ChatLogJumpTriggerProps } from './components/chat-log/index.js';
 
 export {
     RadialProgress,
@@ -303,13 +361,15 @@ export type { JoinRootProps, JoinItemProps } from './components/join/index.js';
 export { Navbar, navbarAnatomy } from './components/navbar/index.js';
 export { NavList, navListAnatomy } from './components/nav-list/index.js';
 export type { NavListRootProps, NavListPartProps, NavListLinkProps } from './components/nav-list/index.js';
-export type { NavbarRootProps, NavbarSectionProps } from './components/navbar/index.js';
+export type { NavbarRootProps, NavbarScrollContainer, NavbarSectionProps } from './components/navbar/index.js';
 
-export { Breadcrumbs, breadcrumbsAnatomy } from './components/breadcrumbs/index.js';
+export { Breadcrumbs, breadcrumbsAnatomy, useBreadcrumbsContext } from './components/breadcrumbs/index.js';
 export type {
     BreadcrumbsRootProps,
     BreadcrumbsPartProps,
     BreadcrumbsLinkProps,
+    BreadcrumbsEllipsisTriggerProps,
+    BreadcrumbsContext,
 } from './components/breadcrumbs/index.js';
 
 export { Pagination, paginationAnatomy, paginationRow } from './components/pagination/index.js';
@@ -320,6 +380,9 @@ export type {
     StepsRootProps,
     StepsItemProps,
     StepsPartProps,
+    StepsTitleProps,
+    StepsContentProps,
+    StepsTriggerProps,
     StepsPhase,
 } from './components/steps/index.js';
 
@@ -335,19 +398,23 @@ export type {
     DrawerCloseDetail,
     DrawerModalRange,
 } from './components/drawer/index.js';
-export { Table, tableAnatomy, useTableContext } from './components/table/index.js';
-export type { TableRootProps, TablePartProps, TableRowProps, TableHeaderCellProps, TableCellProps, TableCellSpanProps, TableCellColumnProps, TableColumn } from './components/table/index.js';
+export { Table, tableAnatomy, useTableContext, nextTableSort } from './components/table/index.js';
+export type { TableRootProps, TablePartProps, TableCaptionProps, TableRowProps, TableHeaderCellProps, TableCellProps, TableCellSpanProps, TableCellColumnProps, TableColumn, TableSort, TableSortDirection } from './components/table/index.js';
 
-export { FileUpload, fileUploadAnatomy, acceptsFile, formatBytes, useFileUploadContext } from './components/file-upload/index.js';
+export { FileUpload, fileUploadAnatomy, acceptsFile, fileErrors, formatBytes, useFileUploadContext } from './components/file-upload/index.js';
 export type {
     FileUploadRootProps,
     FileUploadLabelProps,
     FileUploadTriggerProps,
+    FileUploadClearTriggerProps,
     FileUploadDropzoneProps,
     FileUploadItemGroupProps,
     FileUploadItemProps,
     FileUploadItemTextProps,
     FileUploadItemRemoveProps,
+    FileRejection,
+    FileRejectionCode,
+    FileConstraints,
 } from './components/file-upload/index.js';
 
 export { Carousel, carouselAnatomy, useCarouselContext } from './components/carousel/index.js';
@@ -372,3 +439,7 @@ export type { DiffRootProps, DiffPaneProps, DiffHandleProps } from './components
 // Not a scope — no anatomy, nothing for a design system to style (see its module).
 export { VisuallyHidden } from './components/visually-hidden/index.js';
 export type { VisuallyHiddenProps, VisuallyHiddenBag } from './components/visually-hidden/index.js';
+
+// Not a scope — renders nothing; `createHotkeys` as a component (see its module).
+export { Hotkeys } from './components/hotkeys/index.js';
+export type { HotkeysProps } from './components/hotkeys/index.js';

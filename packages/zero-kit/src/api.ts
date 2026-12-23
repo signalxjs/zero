@@ -17,7 +17,7 @@
  * a mapping the artifact doesn't implement — they are the same data.
  */
 import type { ManifestComponent } from './contract.js';
-import { RESERVED_AXES, TOKEN_KEY_PATTERN, VARIANT_AXES, carrierPart, resolveRoles, resolveSizes } from './contract.js';
+import { DOMAIN_FLAG_PREFIX, RESERVED_AXES, TOKEN_KEY_PATTERN, VARIANT_AXES, carrierPart, resolveRoles, resolveSizes } from './contract.js';
 import type { RolesDecl } from './tokens.js';
 import type { CompiledComponentAxes } from './design-system.js';
 import type { ValidationIssue } from './resolve/validate.js';
@@ -250,64 +250,73 @@ export interface ValidateApiOptions {
  * any drift.
  */
 export const RESERVED_PROPS_BY_SCOPE: Readonly<Record<string, readonly string[]>> = {
-    accordion: ['collapsible', 'defaultValue', 'id', 'multiple', 'role', 'title', 'value'],
-    alert: ['defaultOpen', 'id', 'title', 'value'],
+    accordion: ['collapsible', 'defaultValue', 'id', 'loop', 'multiple', 'regions', 'role', 'title', 'value'],
+    alert: ['defaultOpen', 'finalFocus', 'id', 'live', 'title', 'value'],
+    'app-shell': ['id', 'label', 'role', 'title'],
     avatar: ['id', 'role', 'title'],
+    'avatar-group': ['id', 'label', 'title'],
     badge: ['id', 'role', 'title'],
     box: ['id', 'pad', 'padX', 'padY', 'role', 'title'],
-    breadcrumbs: ['id', 'label', 'role', 'title'],
-    button: ['form', 'id', 'loading', 'name', 'onBlur', 'onClick', 'onFocus', 'onKeydown', 'role', 'title', 'type', 'value'],
+    breadcrumbs: ['defaultExpanded', 'id', 'itemsAfterCollapse', 'itemsBeforeCollapse', 'label', 'maxItems', 'role', 'title'],
+    button: ['focusableWhenDisabled', 'form', 'id', 'loading', 'name', 'onBlur', 'onClick', 'onFocus', 'onKeydown', 'role', 'title', 'type', 'value'],
     card: ['id', 'role', 'title'],
     carousel: ['defaultIndex', 'id', 'label', 'title', 'value'],
     center: ['axis', 'gap', 'id', 'pad', 'padX', 'padY', 'role', 'title'],
     chat: ['id', 'placement', 'role', 'title'],
-    checkbox: ['defaultChecked', 'form', 'hideLabel', 'id', 'indeterminate', 'invalid', 'name', 'required', 'title', 'value'],
-    collapsible: ['defaultOpen', 'id', 'role', 'title', 'value'],
+    'chat-log': ['defaultFollowing', 'id', 'label', 'threshold', 'title'],
+    checkbox: ['defaultChecked', 'form', 'hideLabel', 'id', 'indeterminate', 'invalid', 'name', 'parent', 'readonly', 'required', 'title', 'value'],
+    'checkbox-group': ['allValues', 'defaultValue', 'form', 'id', 'invalid', 'name', 'readonly', 'required', 'title', 'value'],
+    collapsible: ['defaultOpen', 'id', 'native', 'role', 'title', 'value'],
     container: ['id', 'measure', 'pad', 'padX', 'padY', 'role', 'title'],
-    combobox: ['allowCustom', 'anchor', 'defaultInputValue', 'defaultOpen', 'defaultValue', 'emptyText', 'estimateItemSize', 'filter', 'form', 'id', 'invalid', 'itemDisabled', 'itemGroup', 'itemInsert', 'itemKey', 'itemLabel', 'itemValue', 'items', 'multiple', 'name', 'placeholder', 'placement', 'positionStrategy', 'readonly', 'required', 'role', 'title', 'trigger', 'value', 'virtual'],
+    combobox: ['alignOffset', 'allowCustom', 'anchor', 'autoHighlight', 'clearable', 'collisionPadding', 'defaultInputValue', 'defaultOpen', 'defaultValue', 'emptyText', 'estimateItemSize', 'filter', 'filterItems', 'form', 'id', 'inlineComplete', 'invalid', 'itemDisabled', 'itemGroup', 'itemInsert', 'itemKey', 'itemLabel', 'itemValue', 'items', 'loading', 'loadingText', 'multiple', 'name', 'openOnClick', 'placeholder', 'placement', 'positionStrategy', 'readonly', 'required', 'role', 'title', 'trigger', 'value', 'virtual'],
     countdown: ['id', 'label', 'title'],
-    dialog: ['defaultOpen', 'dismissible', 'modal', 'role', 'value'],
+    dialog: ['defaultOpen', 'dismissible', 'finalFocus', 'initialFocus', 'modal', 'preventScroll', 'role', 'value'],
     diff: ['defaultValue', 'id', 'role', 'title', 'value'],
-    divider: ['id', 'orientation', 'title'],
+    divider: ['decorative', 'id', 'orientation', 'title'],
     'empty-state': ['id', 'role', 'title'],
-    drawer: ['defaultOpen', 'dismissible', 'label', 'modal', 'placement', 'value'],
-    field: ['id', 'invalid', 'readonly', 'required', 'role', 'title'],
+    drawer: ['defaultOpen', 'dismissible', 'finalFocus', 'initialFocus', 'label', 'modal', 'placement', 'preventScroll', 'value'],
+    field: ['id', 'invalid', 'readonly', 'required', 'role', 'title', 'validate', 'validateOn'],
+    fieldset: ['id', 'invalid', 'readonly', 'role', 'title'],
     grid: ['align', 'cols', 'gap', 'gapX', 'gapY', 'id', 'justify', 'pad', 'padX', 'padY', 'role', 'title', 'track'],
-    'file-upload': ['accept', 'defaultFiles', 'form', 'id', 'invalid', 'multiple', 'name', 'required', 'role', 'title', 'value'],
+    'hover-card': ['alignOffset', 'arrowPadding', 'closeDelay', 'collisionPadding', 'defaultOpen', 'offset', 'openDelay', 'openOnFocus', 'placement', 'positionStrategy', 'value'],
+    'file-upload': ['accept', 'capture', 'defaultFiles', 'directory', 'form', 'id', 'invalid', 'maxFileSize', 'maxFiles', 'minFileSize', 'multiple', 'name', 'required', 'role', 'title', 'validate', 'value'],
     indicator: ['id', 'role', 'title'],
-    input: ['autocomplete', 'defaultValue', 'form', 'id', 'invalid', 'maxlength', 'name', 'readonly', 'required', 'role', 'title', 'type', 'value'],
+    input: ['autocapitalize', 'autocomplete', 'autocorrect', 'autofocus', 'defaultValue', 'defaultVisible', 'enterkeyhint', 'form', 'id', 'inputmode', 'invalid', 'maxlength', 'minlength', 'name', 'pattern', 'readonly', 'required', 'role', 'spellcheck', 'title', 'type', 'value'],
     join: ['id', 'role', 'title'],
     kbd: ['id', 'role', 'title'],
-    menu: ['closeOnSelect', 'defaultOpen', 'offset', 'placement', 'positionStrategy', 'value'],
+    menubar: ['defaultValue', 'id', 'loop', 'title', 'value'],
+    menu: ['alignOffset', 'arrowPadding', 'closeOnSelect', 'collisionPadding', 'defaultOpen', 'loop', 'offset', 'placement', 'positionStrategy', 'value'],
     'nav-list': ['id', 'label', 'title'],
-    navbar: ['id', 'role', 'title'],
-    'number-input': ['allowWheel', 'clampOnBlur', 'defaultValue', 'form', 'format', 'id', 'invalid', 'max', 'min', 'name', 'parse', 'readonly', 'required', 'role', 'step', 'title', 'value'],
-    pagination: ['boundaryCount', 'count', 'defaultPage', 'id', 'label', 'nextLabel', 'pageLabel', 'prevLabel', 'role', 'siblingCount', 'title', 'value'],
-    popover: ['defaultOpen', 'offset', 'placement', 'positionStrategy', 'value'],
-    progress: ['id', 'max', 'min', 'title', 'value'],
-    'radial-progress': ['id', 'max', 'min', 'title', 'value'],
-    'radio-group': ['defaultValue', 'form', 'id', 'invalid', 'itemDisabled', 'itemKey', 'itemLabel', 'items', 'name', 'required', 'title', 'value'],
+    navbar: ['id', 'role', 'scrollContainer', 'title'],
+    'number-input': ['allowWheel', 'clampOnBlur', 'defaultValue', 'form', 'format', 'formatOptions', 'id', 'invalid', 'largeStep', 'locale', 'max', 'min', 'name', 'parse', 'readonly', 'required', 'role', 'step', 'title', 'value'],
+    pagination: ['boundaryCount', 'count', 'defaultPage', 'firstLabel', 'getPageHref', 'id', 'label', 'lastLabel', 'nextLabel', 'pageLabel', 'prevLabel', 'role', 'siblingCount', 'title', 'value', 'withEdges'],
+    popover: ['alignOffset', 'arrowPadding', 'collisionPadding', 'defaultOpen', 'finalFocus', 'initialFocus', 'offset', 'placement', 'positionStrategy', 'value'],
+    progress: ['formatOptions', 'getValueText', 'id', 'locale', 'max', 'min', 'title', 'value'],
+    'radial-progress': ['formatOptions', 'getValueText', 'id', 'locale', 'max', 'min', 'title', 'value'],
+    'radio-group': ['defaultValue', 'form', 'id', 'invalid', 'itemDisabled', 'itemKey', 'itemLabel', 'items', 'name', 'readonly', 'required', 'title', 'value'],
     'rating-group': ['allowHalf', 'count', 'defaultValue', 'deselectable', 'form', 'id', 'invalid', 'itemLabel', 'name', 'readonly', 'required', 'role', 'title', 'value'],
-    select: ['defaultOpen', 'defaultValue', 'estimateItemSize', 'form', 'id', 'invalid', 'itemDisabled', 'itemGroup', 'itemKey', 'itemLabel', 'itemValue', 'items', 'multiple', 'name', 'placeholder', 'placement', 'positionStrategy', 'required', 'role', 'title', 'value', 'virtual'],
+    select: ['alignOffset', 'clearable', 'collisionPadding', 'defaultOpen', 'defaultValue', 'estimateItemSize', 'form', 'id', 'invalid', 'itemDisabled', 'itemGroup', 'itemKey', 'itemLabel', 'itemValue', 'items', 'multiple', 'name', 'placeholder', 'placement', 'positionStrategy', 'readonly', 'required', 'role', 'title', 'value', 'virtual'],
     skeleton: ['defaultLoading', 'id', 'role', 'title', 'value'],
     spacer: ['id', 'role', 'space', 'title'],
-    slider: ['defaultValue', 'form', 'getValueText', 'id', 'invalid', 'marks', 'max', 'min', 'name', 'role', 'step', 'title', 'value'],
-    spinner: ['id', 'label', 'title'],
-    stack: ['align', 'gap', 'gapX', 'gapY', 'id', 'justify', 'pad', 'padX', 'padY', 'role', 'title', 'wrap'],
+    slider: ['defaultValue', 'form', 'getValueText', 'id', 'invalid', 'largeStep', 'marks', 'max', 'min', 'minStepsBetweenThumbs', 'name', 'readonly', 'role', 'step', 'title', 'value'],
+    spinner: ['decorative', 'id', 'label', 'title'],
+    stack: ['align', 'gap', 'gapX', 'gapY', 'grow', 'id', 'justify', 'pad', 'padX', 'padY', 'role', 'title', 'wrap'],
     stats: ['id', 'role', 'title'],
     status: ['id', 'label', 'title'],
-    steps: ['defaultStep', 'id', 'label', 'loop', 'title', 'value'],
+    steps: ['defaultStep', 'id', 'invalidLabel', 'label', 'lazyMount', 'linear', 'loop', 'title', 'value'],
     swap: ['defaultActive', 'id', 'interactive', 'label', 'role', 'title', 'value'],
-    switch: ['defaultChecked', 'form', 'hideLabel', 'id', 'invalid', 'name', 'required', 'title', 'value'],
-    table: ['columns', 'id', 'role', 'stack', 'title'],
-    tabs: ['activationMode', 'defaultValue', 'id', 'loop', 'role', 'title', 'value'],
-    textarea: ['autocomplete', 'defaultValue', 'form', 'id', 'invalid', 'maxRows', 'maxlength', 'minRows', 'name', 'readonly', 'required', 'role', 'rows', 'title', 'value'],
+    switch: ['defaultChecked', 'form', 'hideLabel', 'id', 'invalid', 'name', 'readonly', 'required', 'title', 'value'],
+    table: ['columns', 'defaultSort', 'id', 'role', 'sortCycle', 'stack', 'title'],
+    tabs: ['activationMode', 'defaultValue', 'id', 'lazyMount', 'loop', 'role', 'title', 'unmountOnExit', 'value'],
+    textarea: ['autocapitalize', 'autocomplete', 'autofocus', 'defaultValue', 'enterkeyhint', 'form', 'id', 'invalid', 'maxlength', 'maxRows', 'minlength', 'minRows', 'name', 'readonly', 'required', 'role', 'rows', 'spellcheck', 'title', 'value', 'wrap'],
     timeline: ['id', 'role', 'title'],
     toast: ['id', 'title', 'toast'],
     toggle: ['defaultPressed', 'id', 'label', 'title', 'value'],
+    chip: ['defaultSelected', 'id', 'label', 'removable', 'role', 'selectable', 'title', 'value'],
+    'chip-group': ['defaultValue', 'deselectable', 'form', 'id', 'invalid', 'label', 'loop', 'multiple', 'name', 'required', 'selectable', 'title', 'value'],
     'toggle-group': ['defaultValue', 'deselectable', 'form', 'id', 'invalid', 'label', 'loop', 'multiple', 'name', 'required', 'title', 'value'],
-    tooltip: ['closeDelay', 'defaultOpen', 'offset', 'openDelay', 'placement', 'positionStrategy', 'value'],
-    'tree-view': ['defaultExpandedValues', 'defaultValue', 'id', 'role', 'title', 'value'],
+    tooltip: ['alignOffset', 'arrowPadding', 'closeDelay', 'collisionPadding', 'defaultOpen', 'offset', 'openDelay', 'placement', 'positionStrategy', 'value'],
+    'tree-view': ['checkable', 'defaultCheckedValues', 'defaultExpandedValues', 'defaultValue', 'expandOnClick', 'id', 'multiple', 'role', 'title', 'value'],
 };
 
 /** The surface keys one tier of the declaration may carry. */
@@ -356,6 +365,10 @@ export function validateApi(
             error(where, `as: "${as}" is zero's own prop for an axis — a prop of that name could never route anywhere else`);
         } else if (RESERVED_AXES.has(as)) {
             error(where, `as: "${as}" is part of the anatomy contract — a prop of that name would shadow what zero already renders`);
+        } else if (as.startsWith('x-')) {
+            // `data-x-*` is the domain-flag namespace (#457): zero refuses an
+            // axis named there, so a prop routed to one could never render.
+            error(where, `as: "${as}" is inside the domain-flag namespace (${DOMAIN_FLAG_PREFIX}*) — zero refuses an axis there, so the prop could never render`);
         } else if (CONTRACT_PROPS.has(as)) {
             error(where, `as: "${as}" is a structural prop on every zero component — the adapter could never forward it`);
         }
