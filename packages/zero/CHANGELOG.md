@@ -244,6 +244,16 @@
 
 ### Fixed
 
+- **`@sigx/zero-basic` and `@sigx/zero-daisyui` work without
+  `@sigx/zero-kit` (#589).** Their main entry and `/design-system` imported
+  `@sigx/zero-kit/define`, which neither package declared, so
+  `import { installThemes } from '@sigx/zero-daisyui'` failed in a bundler
+  and in Node unless the app happened to have the kit. The helpers they use,
+  and the types their declarations name, are now part of each package. The
+  kit is an optional peer: install it to extend a skin with
+  `extendDesignSystem`. If you installed it only to make the import work, you
+  can remove it. The CSS and the manifests are unchanged.
+
 - **A list that follows its tail no longer resumes by itself (#580).**
   `createStickToBottom`, `ChatLog` and `createVirtualList({ stickToBottom })`
   could start following again right after the reader scrolled up: the list

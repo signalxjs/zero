@@ -55,6 +55,7 @@ import { validateApi } from '../api.js';
 import { BELOW_PREFIX, BUILTIN_CONDITIONS, resolveRecipeForTarget } from '../recipes.js';
 import type { DesignSystemInput } from '../design-system.js';
 import { compileDesignSystem } from '../design-system.js';
+import type { ValidationIssue } from './issue.js';
 import { validateRecipes } from './validate-recipes.js';
 import { hookIssues, privateNameIssues } from './hooks.js';
 import { tokenVocabulary } from './vocabulary.js';
@@ -63,36 +64,7 @@ import { tryBakeColorValue } from './color-bake.js';
 import { compositeOver, measureRolePair, parseCssColor, withDerivedSoft } from './role-contrast.js';
 import { CSS_BREAKOUT, DEFAULT_SOFT_MIX, PROPERTY_SYNTAX_PATTERN, badPropertySyntaxMessage, breakoutMessage, dependentInitialValue, resolveSystemTokens, softMixPercent, systemCustomProps } from '../targets/shared.js';
 
-export interface ValidationIssue {
-    level: 'error' | 'warning';
-    where: string;
-    message: string;
-    /**
-     * A stable id for the rule that raised the issue — for tooling that
-     * counts or filters by rule (an iteration log, a score). Rules gain ids
-     * as they need them; absence means the rule has none yet.
-     */
-    rule?: string;
-    /**
-     * The anatomy scope the issue is about, when it is about one. A
-     * structured field rather than something to be recovered from `where`,
-     * which stays a display string.
-     */
-    scope?: string;
-    /**
-     * The ecosystem package that owns `scope`, when a discovered pack does.
-     * Filled in after the fact by `attributeIssues`, from the merged
-     * manifest's provenance — so a design-system author reading a diagnostic
-     * about a recipe they did not write can see whose it is.
-     */
-    package?: string;
-    /**
-     * A concrete replacement the rule can vouch for: paste `value` in as
-     * the theme's `token` and this issue goes away. Only rules that can
-     * compute a fix carry it; the message repeats it in prose.
-     */
-    suggest?: { token: string; value: string };
-}
+export type { ValidationIssue };
 
 /** WCAG AA for text — the floor a suggested content colour must clear. */
 const CONTRAST_AA = 4.5;

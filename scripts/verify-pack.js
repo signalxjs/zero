@@ -10,6 +10,7 @@
  *   - dist/ produced by stale builds
  *   - non-JS artifacts dropped from the package (manifest.json, the CSS a
  *     design system IS)
+ *   - an import of a package the manifest does not declare (#589)
  *
  * What it does:
  *   1. Build every publishable package.
@@ -19,6 +20,9 @@
  *      several subpath entries, proving the published shape works.
  *   5. Resolve the non-JS artifacts from the installed packages, since a
  *      typecheck alone would never notice them missing.
+ *   6. Install each package alone, with only what its manifest requires, and
+ *      import every JavaScript entry point in plain Node. The scratch app has
+ *      every package side by side, so it cannot see a missing declaration.
  *
  * Usage:
  *   node scripts/verify-pack.js
@@ -26,7 +30,7 @@
  * No flags. Exits non-zero on any failure.
  */
 
-import { execSync } from 'child_process';
+import { execSync, spawnSync } from 'child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, readdirSync } from 'fs';
 import { gunzipSync } from 'zlib';
 import { join, dirname } from 'path';
@@ -149,6 +153,100 @@ function assertPublishListMatches() {
         );
     }
     console.log(`   ✓ package list matches scripts/publish.js (${PACKAGES.length} packages)`);
+}
+
+const byName = (packed, name) => packed.find((p) => p.name === name);
+const fileSpec = (p) => `file:${p.tarball.replace(/\\/g, '/')}`;
+
+/** Names a consumer gets without asking: dependencies and required peers. */
+function requiredNames(manifest) {
+    const optional = manifest.peerDependenciesMeta ?? {};
+    return [
+        ...Object.keys(manifest.dependencies ?? {}),
+        ...Object.keys(manifest.peerDependencies ?? {}).filter((name) => !optional[name]?.optional),
+    ];
+}
+
+/** `pkg` and the packed packages it requires, transitively. */
+function requiredPackages(packed, pkg, seen = new Set()) {
+    if (seen.has(pkg)) return seen;
+    seen.add(pkg);
+    for (const name of requiredNames(pkg.publishedManifest)) {
+        const dep = byName(packed, name);
+        if (dep) requiredPackages(packed, dep, seen);
+    }
+    return seen;
+}
+
+/** The specifiers of a package's JavaScript entry points, e.g. `@sigx/zero/tabs`. */
+function jsEntryPoints({ name, publishedManifest }) {
+    return Object.entries(publishedManifest.exports ?? {})
+        .filter(([key, value]) => !key.includes('*') && /\.m?js$/.test(value?.import ?? value?.default ?? value))
+        .map(([key]) => name + key.slice(1));
+}
+
+/**
+ * Each package on its own (#589): the scratch app above installs every
+ * package next to the others, which hides an import of one that the
+ * importing package never declared. npm adds the core peers by itself.
+ */
+function checkPackagesAlone(packed) {
+    const errors = [];
+    for (const pkg of packed) {
+        const dir = join(sandbox, 'alone', pkg.name.replace(/[@/]/g, '_'));
+        mkdirSync(dir, { recursive: true });
+        const needed = [...requiredPackages(packed, pkg)];
+        writeFileSync(join(dir, 'package.json'), JSON.stringify({
+            name: 'alone', version: '0.0.0', private: true, type: 'module',
+            dependencies: Object.fromEntries(needed.map((p) => [p.name, fileSpec(p)])),
+        }, null, 2));
+        run('npm install --no-audit --no-fund --loglevel=error --prefer-offline', { cwd: dir });
+
+        const specifiers = jsEntryPoints(pkg);
+        for (const specifier of specifiers) {
+            const result = spawnSync(
+                process.execPath,
+                ['--input-type=module', '--eval', `await import(${JSON.stringify(specifier)}); process.exit(0);`],
+                { cwd: dir, encoding: 'utf-8' }
+            );
+            if (result.status === 0) continue;
+            const reason = result.stderr.split('\n').find((line) => /Error/.test(line)) ?? result.stderr;
+            errors.push(`plain Node can't import ${specifier}: ${reason.trim()}`);
+        }
+        console.log(`   ${pkg.name}: ${specifiers.length} entry points, with ${needed.slice(1).map((p) => p.name).join(', ') || 'no other package of this repo'}`);
+
+        // A skin's declarations must hold without the kit, its optional peer,
+        // also in an app that checks its libraries. Only errors about the
+        // skin count: sigx's own declarations are not this package's matter.
+        if (pkg.publishedManifest.peerDependencies?.['@sigx/zero-kit']) errors.push(...checkSkinTypes(pkg, dir));
+    }
+    if (errors.length) throw new Error(`a package needs something it does not declare\n   - ${errors.join('\n   - ')}`);
+}
+
+function checkSkinTypes(pkg, dir) {
+    if (existsSync(join(dir, 'node_modules', '@sigx', 'zero-kit'))) {
+        return [`${pkg.name}: @sigx/zero-kit got installed with it, so its types were not checked without the kit`];
+    }
+    writeFileSync(join(dir, 'main.ts'), [
+        `import { designSystem, installThemes, recipes, tokens } from '${pkg.name}';`,
+        `import design from '${pkg.name}/design-system';`,
+        'installThemes();',
+        '// `any` would accept both: an unresolved type is one.',
+        '// @ts-expect-error — the name is a string',
+        'export const name: number = design.name;',
+        '// @ts-expect-error — a recipe names its component with a string',
+        'export const component: number = recipes[0]!.component;',
+        'export { designSystem, tokens };',
+        '',
+    ].join('\n'));
+    const tsc = join(appDir, 'node_modules', 'typescript', 'bin', 'tsc');
+    const result = spawnSync(process.execPath, [
+        tsc, '--noEmit', '--strict', '--target', 'ES2022', '--module', 'ESNext', '--moduleResolution', 'Bundler',
+        '--lib', 'ES2022,DOM,DOM.Iterable', '--skipLibCheck', 'false', '--types', '', '--pretty', 'false', 'main.ts',
+    ], { cwd: dir, encoding: 'utf-8' });
+    const own = result.stdout.split('\n').filter((line) => line.startsWith('main.ts') || line.includes(`node_modules/${pkg.name}/`));
+    console.log(`   ${pkg.name}: types ${own.length ? 'FAIL' : 'hold'} without @sigx/zero-kit`);
+    return own.map((line) => `${pkg.name} types without @sigx/zero-kit: ${line}`);
 }
 
 function main() {
@@ -467,6 +565,50 @@ function main() {
         ].join('\n')
     );
     run('node components-check.mjs', { cwd: appDir });
+
+    // A skin carries its own copy of the kit's helpers (#589), so extending
+    // one runs two copies: the skin's made the layout tier, the installed
+    // kit's has to recognize it and generate it again from the new tokens.
+    step('Extend each packed skin with the packed @sigx/zero-kit');
+    writeFileSync(
+        join(appDir, 'extend-check.mjs'),
+        [
+            "import { compileDesignSystem } from '@sigx/zero-kit';",
+            "import { extendDesignSystem, layoutCss, layoutRecipes } from '@sigx/zero-kit/define';",
+            "import { createRequire } from 'node:module';",
+            '',
+            'const manifest = createRequire(import.meta.url)("@sigx/zero/manifest.json");',
+            'const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);',
+            'for (const skin of ["@sigx/zero-basic", "@sigx/zero-daisyui"]) {',
+            '    const { designSystem: base } = await import(`${skin}/design-system`);',
+            '    // The layout CSS follows the breakpoints …',
+            '    const derived = extendDesignSystem(base, {',
+            '        name: "derived",',
+            '        tokens: { breakpoints: { md: "1234px" } },',
+            '        recipes: { button: { parts: { root: { base: { outline: "3px solid red" } } } } },',
+            '    });',
+            '    if (layoutCss(derived.tokens) === layoutCss(base.tokens)) throw new Error("the new breakpoint changes no layout CSS: this check proves nothing");',
+            '    if (!derived.css.includes(layoutCss(derived.tokens))) throw new Error(`${skin}: extendDesignSystem kept the base\'s layout CSS`);',
+            '    const { indexCss } = compileDesignSystem(derived, manifest);',
+            '    if (!indexCss.includes("1234px") || !indexCss.includes("3px solid red")) throw new Error(`${skin}: the compiled CSS lacks the extension`);',
+            '    // … and the layout recipes the roles.',
+            '    const { tokens, recipes } = extendDesignSystem(base, { name: "derived", tokens: { roles: { "pack-check": {} } } });',
+            '    const fresh = layoutRecipes(tokens);',
+            '    if (same(fresh, layoutRecipes(base.tokens))) throw new Error("the new role changes no layout recipe: this check proves nothing");',
+            '    for (const recipe of fresh) {',
+            '        if (!same(recipe, recipes.find((r) => r.component === recipe.component))) {',
+            '            throw new Error(`${skin}: extendDesignSystem kept the base\'s "${recipe.component}" layout recipe`);',
+            '        }',
+            '    }',
+            '    console.log(`   ✓ ${skin}: layout CSS and ${fresh.length} layout recipes generated again, one recipe patched, compiled`);',
+            '}',
+            '',
+        ].join('\n')
+    );
+    run('node extend-check.mjs', { cwd: appDir });
+
+    step('Install each package alone and import its entry points in plain Node');
+    checkPackagesAlone(packed);
 
     // The scaffold is only proven by what it writes AGAINST THE PUBLISHED
     // SHAPE: templates must travel in `files`, the bin must link, and the
