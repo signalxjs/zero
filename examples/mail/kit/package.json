@@ -18,8 +18,8 @@
     },
     "sideEffects": false,
     "scripts": {
-        "build": "vite build && tsgo --emitDeclarationOnly",
-        "typecheck": "tsgo --noEmit"
+        "build": "vite build && tsc --emitDeclarationOnly",
+        "typecheck": "tsc --noEmit"
     },
     "peerDependencies": {
         "@sigx/zero": "workspace:^",
@@ -33,6 +33,6 @@
         "@sigx/zero": "workspace:^",
         "sigx": "catalog:",
         "typescript": "^7.0.2",
-        "vite": "^8.3.0"
+        "vite": "^8.4.5"
     }
 }

@@ -33,12 +33,12 @@ const manifest = {
     components: Object.values(anatomies).map((a) => a.toJSON()) as ManifestComponent[],
 };
 
-// The workspace root's bin stub — the same tsgo `pnpm typecheck` runs.
+// The workspace root's bin stub — the same tsc `pnpm typecheck` runs.
 // (import.meta.dirname, not import.meta.url: the transform URL is not file:)
 // On Windows the extensionless shim is not spawnable; the .CMD twin is, and
 // .cmd files must go through a shell since Node's CVE-2024-27980 hardening.
 const win = process.platform === 'win32';
-const tsgo = resolve(import.meta.dirname, `../../../node_modules/.bin/tsgo${win ? '.CMD' : ''}`);
+const tsc = resolve(import.meta.dirname, `../../../node_modules/.bin/tsc${win ? '.CMD' : ''}`);
 
 const stub = [
     "declare module '@sigx/zero' {",
@@ -73,12 +73,12 @@ function compiles(name: string, dts: string): { ok: boolean; output: string } {
         },
     }));
     const run = spawnSync(
-        win ? `"${tsgo}"` : tsgo,
+        win ? `"${tsc}"` : tsc,
         ['--noEmit', '-p', win ? `"${caseDir}"` : caseDir],
         { encoding: 'utf8', shell: win },
     );
     // A spawn failure is NOT a compile failure — without this, the red cases
-    // below would pass vacuously on a platform where tsgo never ran (which is
+    // below would pass vacuously on a platform where tsc never ran (which is
     // exactly how the Windows CI leg first failed).
     if (run.error) throw run.error;
     return { ok: run.status === 0, output: `${run.stdout}\n${run.stderr}` };

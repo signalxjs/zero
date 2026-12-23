@@ -1,6 +1,6 @@
 /**
  * Compile-time assertion helpers for the type tests. There is no runtime —
- * `pnpm test:types` compiles each project with tsgo and a failing assertion
+ * `pnpm test:types` compiles each project with tsc and a failing assertion
  * is a compile error.
  */
 

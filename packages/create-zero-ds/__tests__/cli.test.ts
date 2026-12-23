@@ -155,7 +155,7 @@ describe('create-zero-ds', () => {
     describe('--workspace (#449)', () => {
         const hint = (r: Run): string | undefined => r.err.find((l) => l.includes('pass --workspace'));
 
-        it('writes workspace:^ ranges and tsgo scripts, and says tsgo in the next steps', async () => {
+        it('writes workspace:^ ranges and tsc scripts, and says tsc in the next steps', async () => {
             const cwd = tempDir();
             const r = await run(['zero-ws', '--brief', 'corporate', '--workspace'], cwd);
             expect(r.code).toBe(EXIT_OK);
@@ -168,8 +168,8 @@ describe('create-zero-ds', () => {
             expect(pkg.peerDependencies['@sigx/zero']).toBe('workspace:^');
             expect(pkg.devDependencies['@sigx/zero-kit']).toBe('workspace:^');
             expect(pkg.private).toBe(true);
-            expect(pkg.scripts.build).toMatch(/^tsgo /);
-            expect(r.out.join('\n')).toContain('# tsgo + compile');
+            expect(pkg.scripts.build).toMatch(/^tsc /);
+            expect(r.out.join('\n')).toContain('# tsc + compile');
         });
 
         it('hints at --workspace below a pnpm-workspace.yaml, without switching mode', async () => {
