@@ -129,13 +129,18 @@ jobs:
           path: ~/.cache/ms-playwright
           key: ms-playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
 
+      # Normally about 30 s (median 27 s for the system libraries, 40 s with
+      # the download, 95% within a minute), so 4 minutes per attempt means a
+      # hang. The step limit is a backstop for two attempts.
       - name: Install Playwright browsers
         if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: pnpm --filter zero-playground exec playwright install --with-deps chromium firefox webkit
+        timeout-minutes: 10
+        run: .github/scripts/install-with-retry.sh 4m pnpm --filter zero-playground exec playwright install --with-deps chromium firefox webkit
 
       - name: Install Playwright system dependencies
         if: steps.playwright-cache.outputs.cache-hit == 'true'
-        run: pnpm --filter zero-playground exec playwright install-deps chromium firefox webkit
+        timeout-minutes: 10
+        run: .github/scripts/install-with-retry.sh 4m pnpm --filter zero-playground exec playwright install-deps chromium firefox webkit
 
       # `exec`, not the `e2e` script: `pnpm --filter … e2e -- <args>` drops
       # the arguments (AGENTS.md).
