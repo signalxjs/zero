@@ -17,6 +17,8 @@
   that `package.json` does not declare: an app could not load it. Add the
   dependency, or pass `copyKit: false`. It only warns about an optional peer,
   about an import that is only in a `.d.ts` file, and in a `private` package.
+- **`@sigx/cli` is a peer dependency** (#596). List it in your project, as the
+  README says. npm and pnpm install it when it is missing.
 - `dist/zero-kit/` belongs to the build now. Rename a folder of that name in your
   sources.
 
@@ -27,6 +29,13 @@
   into `dist/zero-kit/`, with the licence, and points their imports there.
   Nothing is bundled and the kit has no new dependency. Skipped when the package
   lists the kit under `dependencies` or as a required peer.
+
+### Changed
+
+- **The kit no longer brings its own `@sigx/cli` (#596).** It depended on
+  `^0.12.0`, so a project on a newer cli got a second copy. It is a peer
+  dependency now, `>=0.12.0`, so the kit uses the project's copy. Projects from
+  `@sigx/create-zero-ds` start on `^0.15.0`.
 
 ## [0.18.0] - 2026-12-23
 

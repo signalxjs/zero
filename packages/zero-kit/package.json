@@ -58,12 +58,15 @@
         "url": "https://github.com/signalxjs/zero/issues"
     },
     "dependencies": {
-        "@sigx/cli": "^0.12.0",
         "ajv": "^8.20.0",
         "culori": "^4.0.2"
     },
+    "peerDependencies": {
+        "@sigx/cli": ">=0.12.0"
+    },
     "devDependencies": {
         "@sigx/args": "^0.13.0",
+        "@sigx/cli": "^0.15.0",
         "@sigx/zero": "workspace:^",
         "@types/culori": "^4.0.1",
         "@types/node": "^26.6.12",

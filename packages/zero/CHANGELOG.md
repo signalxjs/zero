@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- **The form prop types and `settleHiddenSelect` are exported (#595).** An
+  earlier changelog named them, but no entry point had them. `WithName`,
+  `WithForm`, `WithInvalid`, `WithRequired`, `WithReadonly`, `WithFormControl`
+  (the first four with `WithDisabled`) and `WithModelModifiers` are on
+  `@sigx/zero/contract`; `settleHiddenSelect` is on `@sigx/zero/behaviors`. Both
+  are on the package root too.
+
 ### Fixed
 
 - **A design system made with `@sigx/create-zero-ds` works in an app without

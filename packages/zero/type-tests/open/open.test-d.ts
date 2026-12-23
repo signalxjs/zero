@@ -17,6 +17,14 @@ import type {
     ZeroScope,
     ZeroBreakpointName,
     Responsive,
+    WithName,
+    WithForm,
+    WithDisabled,
+    WithInvalid,
+    WithRequired,
+    WithReadonly,
+    WithFormControl,
+    WithModelModifiers,
 } from '@sigx/zero';
 import type { Equal, MustBeTrue } from '../assert.js';
 
@@ -57,5 +65,14 @@ export type _breakpointsOpenUnaugmented = MustBeTrue<Equal<ZeroBreakpointName, s
 const anyBreakpoint: Responsive<'sm' | 'md'> = { base: 'sm', md: 'md', whatever: 'sm' };
 // @ts-expect-error — the VALUE stays closed even when the key is open
 const stillCheckedValue: Responsive<'sm' | 'md'> = { md: 'enormous' };
+
+// The prop fragments of a form control are public (#595), so an ecosystem
+// control declares the same props zero's own do.
+const formProps: WithFormControl & WithReadonly & WithModelModifiers = {
+    name: 'pin', form: 'checkout', disabled: false, invalid: false, required: true, readonly: false,
+    modelModifiers: { trim: true },
+};
+export type _formControl = MustBeTrue<Equal<WithFormControl, WithName & WithForm & WithDisabled & WithInvalid & WithRequired>>;
+export { formProps };
 
 export { typo, recommended, anyAxis, button, treeView, nope, anyBreakpoint, stillCheckedValue };
