@@ -18,12 +18,20 @@ import { component, compound } from 'sigx';
 import type { Define } from 'sigx';
 import { renderAsChild } from '../../contract/as-child.js';
 import { layoutAttrs } from '../../contract/layout-attrs.js';
-import type { LayoutProp } from '../../contract/layout-attrs.js';
+import type { LayoutProp, LayoutValue, Responsive } from '../../contract/layout-attrs.js';
 import { htmlAttrs } from '../../contract/props.js';
 import type { PartProps, WithAsChild, WithClass, WithHtmlAttrs } from '../../contract/props.js';
 import { gridAnatomy } from './anatomy.js';
 
 const SCOPE = gridAnatomy.scope;
+
+/**
+ * Where an item sits in its own column. Not Stack's whole vocabulary (#598):
+ * a Grid resolves `justify` to `justify-items`, which has no `space-*` value,
+ * and its columns are `1fr`, so there is no room between them to share out.
+ * `between`, `around` and `evenly` did nothing; now they are a type error.
+ */
+export type GridJustify = Exclude<LayoutValue<'justify'>, 'between' | 'around' | 'evenly'>;
 
 export type GridRootProps =
     & WithClass
@@ -37,7 +45,7 @@ export type GridRootProps =
     & Define.Prop<'padX', LayoutProp<'pad-x'>, false>
     & Define.Prop<'padY', LayoutProp<'pad-y'>, false>
     & Define.Prop<'align', LayoutProp<'align'>, false>
-    & Define.Prop<'justify', LayoutProp<'justify'>, false>
+    & Define.Prop<'justify', Responsive<GridJustify>, false>
     & WithAsChild
     & Define.Slot<'default', PartProps>;
 

@@ -17,6 +17,9 @@ import type {
     ZeroScope,
     ZeroBreakpointName,
     Responsive,
+    GridJustify,
+    GridRootProps,
+    StackRootProps,
 } from '@sigx/zero';
 import type { Equal, MustBeTrue } from '../assert.js';
 
@@ -58,4 +61,14 @@ const anyBreakpoint: Responsive<'sm' | 'md'> = { base: 'sm', md: 'md', whatever:
 // @ts-expect-error — the VALUE stays closed even when the key is open
 const stillCheckedValue: Responsive<'sm' | 'md'> = { md: 'enormous' };
 
+// Grid's `justify` places an item in its column, so it has no `between` (#598).
+export type _gridJustify = MustBeTrue<Equal<GridJustify, 'start' | 'center' | 'end'>>;
+const gridJustify: GridRootProps['justify'][] = ['start', 'center', 'end', { base: 'start', md: 'end' }];
+// @ts-expect-error — a value that has no effect in a Grid
+const gridBetween: GridRootProps['justify'] = 'between';
+// @ts-expect-error — nor at a breakpoint
+const gridEvenly: GridRootProps['justify'] = { md: 'evenly' };
+const rowBetween: StackRootProps['justify'] = 'between';
+
+export { gridJustify, gridBetween, gridEvenly, rowBetween };
 export { typo, recommended, anyAxis, button, treeView, nope, anyBreakpoint, stillCheckedValue };

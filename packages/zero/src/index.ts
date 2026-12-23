@@ -292,7 +292,7 @@ export type { StackRootProps, StackItemProps } from './components/stack/index.js
 export { Spacer, spacerAnatomy } from './components/spacer/index.js';
 export type { SpacerRootProps } from './components/spacer/index.js';
 export { Grid, gridAnatomy } from './components/grid/index.js';
-export type { GridRootProps, GridCellProps } from './components/grid/index.js';
+export type { GridRootProps, GridCellProps, GridJustify } from './components/grid/index.js';
 export { Center, centerAnatomy } from './components/center/index.js';
 export type { CenterRootProps } from './components/center/index.js';
 export { Box, boxAnatomy } from './components/box/index.js';

@@ -666,7 +666,8 @@ component renders; the root is called out separately where it carries props.
   role itself — a large area of `--color-error` is a warning label, not a
   container. display:flow-root, so a child's margin cannot collapse out
   through the padding.
-- Grid: Root(cols, track, gap/gapX/gapY, pad/padX/padY, align, justify)/
+- Grid: Root(cols, track, gap/gapX/gapY, pad/padX/padY, align,
+  justify start|center|end)/
   Cell(asChild, span) — two-dimensional layout where Stack is
   one-dimensional. cols is a twelve-column count or `auto`; `auto` is
   repeat(auto-fit, minmax(min(100%, track), 1fr)), which reflows by available
