@@ -4,6 +4,13 @@
 
 ### Fixed
 
+- **Layout props work with per-component CSS imports (#597).** With
+  `/css/tokens` and `/css/stack` instead of the full stylesheet,
+  `<Row gap="md">` had no gap and `<Grid cols={2}>` had one column: the rules
+  that give the props their values were in the full stylesheet only. They are
+  now in each design system's `/css/tokens` too, which grows by about 2 kB
+  gzipped. No import changes.
+
 - **A design system made with `@sigx/create-zero-ds` works in an app without
   `@sigx/zero-kit` (#591).** Its main entry and `/design-system` imported the
   kit, which the generated `package.json` listed only as a dev dependency. The
