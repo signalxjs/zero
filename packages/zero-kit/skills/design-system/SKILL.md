@@ -43,7 +43,8 @@ component's anatomy). No component code is ever written or changed.
    ```
    <name>/
      package.json        # peerDependency + devDependency on @sigx/zero,
-                         # devDependencies on @sigx/zero-kit, @sigx/cli, typescript
+                         # optional peer + devDependency on @sigx/zero-kit,
+                         # devDependencies on @sigx/cli, typescript
      tsconfig.json
      build.mjs           # runStandardBuild — validate → compile → report → writeArtifacts
      src/tokens.ts       # the brief's TokensInput (roles, system, themes)

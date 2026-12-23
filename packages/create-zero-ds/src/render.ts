@@ -67,8 +67,13 @@ export function renderPackageJson(ctx: RenderContext): string {
             build: 'tsc -p tsconfig.json && node build.mjs',
             typecheck: 'tsc --noEmit -p tsconfig.json',
             validate: 'tsc -p tsconfig.json && sigx zero:validate --report',
+            // `validate` compiles too, and leaves the kit's imports in `dist`.
+            prepack: 'npm run build',
         },
-        peerDependencies: { '@sigx/zero': range },
+        // The build copies what the package uses of the kit into `dist`, so an
+        // app needs it only to extend this design system.
+        peerDependencies: { '@sigx/zero': range, '@sigx/zero-kit': range },
+        peerDependenciesMeta: { '@sigx/zero-kit': { optional: true } },
         devDependencies: {
             '@sigx/cli': ctx.versions.sigxCli,
             '@sigx/zero': range,
@@ -90,7 +95,9 @@ export function renderBuildMjs(ctx: RenderContext): string {
         '// Compile the design system to CSS artifacts. Runs after tsc has emitted',
         '// dist/*.js (the design-system module) — see the package build script.',
         '// The pipeline (validate → compile → report → writeArtifacts) lives in',
-        "// @sigx/zero-kit/build; this file is only the package's data.",
+        "// @sigx/zero-kit/build; this file is only the package's data. It also copies",
+        '// the kit helpers dist/*.js uses to dist/zero-kit/, so an app that installs',
+        '// this package does not need the kit.',
         "import { fileURLToPath } from 'node:url';",
         "import { anatomies } from '@sigx/zero/anatomy';",
         "import { runStandardBuild } from '@sigx/zero-kit/build';",

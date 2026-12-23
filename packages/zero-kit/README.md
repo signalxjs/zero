@@ -480,6 +480,26 @@ audit (below) never fails the build: its findings are logged, written as
 `dist/audit.json`, summarised in `report.json` under `audit` and scored;
 `audit: false` skips all of that.
 
+**An app does not need the kit** (#591). Your modules import helpers from
+`@sigx/zero-kit/define`, and the kit is a build tool. So the build copies the
+kit's modules and types your compiled files use into `dist/zero-kit/`, with the
+licence, and points the imports in `dist/*.js` and `dist/*.d.ts` there. List the
+kit as a dev dependency, and as an optional peer for whoever extends your design
+system:
+
+```json
+"peerDependencies": { "@sigx/zero": "^0.18.0", "@sigx/zero-kit": "^0.18.0" },
+"peerDependenciesMeta": { "@sigx/zero-kit": { "optional": true } }
+```
+
+Nothing is copied when the kit is under `dependencies` or a required peer. The
+build then fails when the code behind an entry point still imports a package your
+`package.json` does not declare, and names the file and the import. It only warns
+about an optional peer, about an import that is only in a `.d.ts` file, and in a
+`private` package. `copyKit: false` turns all of this off. Compiling again without
+building, as `sigx zero:validate` scripts do, brings the kit's imports back:
+build last before you publish, for example with `"prepack": "npm run build"`.
+
 A rebuild into an existing `dist/` leaves nothing stale behind (#186):
 `css/components/` (and `lynx/components/`) is cleared before it is written,
 `components.{js,d.ts}`, `report.json` and `audit.json` are removed when the
@@ -488,7 +508,7 @@ target. So a removed recipe, a dropped api, `audit: false` or a dropped lynx
 target does not leave an importable, packable leftover. Nothing else in
 `outDir` is touched — tsc's emitted `dist/*.js` lives there too.
 Those paths — `dist/css/`, `dist/lynx/`, `dist/components.{js,d.ts}`,
-`manifest.json`, `register.{js,d.ts}`, `report.json` and `audit.json` — are
+`dist/zero-kit/`, `manifest.json`, `register.{js,d.ts}`, `report.json` and `audit.json` — are
 reserved kit output: don't route tsc emit (a `src/lynx/**` tree, a
 hand-written `src/components.ts`) there, or the next build overwrites or
 removes it.

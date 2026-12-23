@@ -16,9 +16,9 @@ npx sigx zero:validate --report
 
 ```
 zero-acme/
-  package.json        peer + dev dependency on @sigx/zero; dev on @sigx/zero-kit, @sigx/cli, typescript
+  package.json        peer + dev dependency on @sigx/zero; optional peer + dev on @sigx/zero-kit; dev on @sigx/cli, typescript
   tsconfig.json
-  build.mjs           runStandardBuild — validate → compile → report → writeArtifacts
+  build.mjs           runStandardBuild — validate → compile → report → writeArtifacts → copy the kit helpers in use
   README.md, .gitignore   (dist/, node_modules/, .zero-iterations.jsonl — the validate loop's log)
   src/tokens.ts       the brief's TokensInput (roles, system, themes), provenance-stamped
   src/button.ts       the brief's worked Button recipe
@@ -26,6 +26,9 @@ zero-acme/
   src/recipes.ts      [...fitRecipesToVocabulary(baseline, tokens) minus button, button]
   src/design-system.ts, src/index.ts
 ```
+
+An app that installs the published package does not need `@sigx/zero-kit`: the
+build copies the helpers the package uses into `dist/zero-kit/`.
 
 `baseline.ts` is why the first build styles every component rather than one.
 `fitRecipesToVocabulary` (from `@sigx/zero-kit/define`) keeps only what
@@ -87,7 +90,7 @@ rather than the one being edited, or fails before the first publish.
 `--workspace` writes the in-repo shape instead, the one `examples/mail/ds`
 carries:
 
-- `workspace:^` for `@sigx/zero` (peer and dev) and `@sigx/zero-kit`;
+- `workspace:^` for `@sigx/zero` and `@sigx/zero-kit` (peer and dev);
 - `"private": true`, version `0.0.0`, no `files`.
 
 It is never switched on for you. When `--workspace` is absent and a
