@@ -16,6 +16,11 @@ updates:
       - dependency-name: "sigx"
       - dependency-name: "@sigx/*"
       - dependency-name: "@typescript/native-preview"
+      # 7.1 elides core's recursive SlotContent to `any` in our built .d.ts
+      # files (signalxjs/core#776). Remove once zero builds on a core release
+      # with that fix.
+      - dependency-name: "typescript"
+        versions: [">=7.1.0"]
       # Majors of vitest are moved across all sigx repos together.
       - dependency-name: "vitest"
         update-types: ["version-update:semver-major"]
