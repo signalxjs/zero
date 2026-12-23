@@ -244,6 +244,14 @@
 
 ### Fixed
 
+- **A list that follows its tail no longer resumes by itself (#580).**
+  `createStickToBottom`, `ChatLog` and `createVirtualList({ stickToBottom })`
+  could start following again right after the reader scrolled up: the list
+  corrected its own scroll position within `threshold` of the end, and the
+  scroll event of that correction counted as the reader coming back. It
+  showed in WebKit, where a wheel scroll is smooth. Resuming now takes a
+  downward scroll into the threshold, or a position right at the end.
+
 - **The README no longer says Combobox filters hand-written items (#458).**
   Filtering by default applies in data mode (`items`); hand-written items
   are the consumer's to filter unless `filterItems` is set.
