@@ -664,6 +664,11 @@ typography font key (default `sans`), and `font-family` is written only when
 lands inside `@layer zero.recipes`, so unlayered app CSS still beats it.
 `create-zero-ds` scaffolds include it.
 
+A `css` entry lands in `index.css` only, so `./css/tokens` never restyles a
+page. The one exception is `layoutCss(tokens)`, which is in `tokens.css` as
+well: it says what `gap="md"` is, and an app that imports `./css/tokens` and
+`./css/stack` needs that (#597).
+
 ## Extending a design system
 
 A design system derived from another — a product skin on top of
