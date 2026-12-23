@@ -4,7 +4,7 @@
     "private": true,
     "type": "module",
     "scripts": {
-        "typecheck": "tsgo --noEmit -p tsconfig.register.json && tsgo --noEmit -p tsconfig.components.json && tsgo --noEmit -p tsconfig.api.json && tsgo --noEmit -p tsconfig.material.json"
+        "typecheck": "tsc --noEmit -p tsconfig.register.json && tsc --noEmit -p tsconfig.components.json && tsc --noEmit -p tsconfig.api.json && tsc --noEmit -p tsconfig.material.json"
     },
     "dependencies": {
         "@sigx/zero": "workspace:^",

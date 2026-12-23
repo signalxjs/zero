@@ -28,7 +28,7 @@ export interface ScaffoldOptions {
     targets?: readonly Target[];
     /**
      * Scaffold for a package inside the zero monorepo's pnpm workspace:
-     * `workspace:^` for `@sigx/zero` / `@sigx/zero-kit`, `tsgo` scripts,
+     * `workspace:^` for `@sigx/zero` / `@sigx/zero-kit`,
      * `private: true`, version 0.0.0, no `files`. Default false.
      */
     workspace?: boolean;

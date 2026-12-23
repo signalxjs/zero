@@ -22,8 +22,8 @@
         "requires": ">=0.2.0"
     },
     "scripts": {
-        "build": "vite build && tsgo --emitDeclarationOnly && sigx zero:fragment",
-        "typecheck": "tsgo --noEmit"
+        "build": "vite build && tsc --emitDeclarationOnly && sigx zero:fragment",
+        "typecheck": "tsc --noEmit"
     },
     "author": "Andreas Ekdahl",
     "license": "MIT",
@@ -41,6 +41,6 @@
         "@sigx/zero-kit": "workspace:^",
         "sigx": "catalog:",
         "typescript": "^7.0.2",
-        "vite": "^8.3.0"
+        "vite": "^8.4.5"
     }
 }
