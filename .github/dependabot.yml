@@ -11,6 +11,21 @@ updates:
       # `pnpm --filter @sigx/zero-kit gen:css-properties` and commit the
       # regenerated file, so it is a deliberate PR rather than a weekly one.
       - dependency-name: "@webref/css"
+      # Core and its siblings move with the release rollout (`pnpm sync:core`,
+      # sibling pins by hand), never one weekly PR at a time.
+      - dependency-name: "sigx"
+      - dependency-name: "@sigx/*"
+      - dependency-name: "@typescript/native-preview"
+      # 7.1 elides core's recursive SlotContent to `any` in our built .d.ts
+      # files (signalxjs/core#776). Remove once zero builds on a core release
+      # with that fix.
+      - dependency-name: "typescript"
+        versions: [">=7.1.0"]
+      # Majors of vitest are moved across all sigx repos together.
+      - dependency-name: "vitest"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@vitest/*"
+        update-types: ["version-update:semver-major"]
     groups:
       dev-dependencies:
         dependency-type: development
@@ -28,3 +43,7 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    groups:
+      github-actions:
+        patterns:
+          - "*"

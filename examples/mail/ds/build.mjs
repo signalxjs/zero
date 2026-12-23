@@ -1,4 +1,4 @@
-// Compile the design system to CSS artifacts. Runs after tsgo has emitted
+// Compile the design system to CSS artifacts. Runs after tsc has emitted
 // dist/*.js (the design-system module) — see the package build script.
 //
 // The mail kit's scopes join zero's through its manifest fragment: passed
