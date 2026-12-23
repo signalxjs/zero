@@ -24,7 +24,7 @@ design-system-neutral component foundation for the web: unstyled, accessible
 compound components that render a stable `data-scope`/`data-part`/`data-state`
 anatomy, plus the authoring kit that compiles typed tokens+recipes into plain
 CSS. Published to npm under the `@sigx` scope, **lockstep-versioned**.
-Tech stack: TypeScript (strict), tsgo, Vite 8, Vitest (happy-dom), oxlint.
+Tech stack: TypeScript (strict, `tsc` 7), Vite 8, Vitest (happy-dom), oxlint.
 
 ## Development workflow (issue → PR → Copilot review → merge)
 
@@ -112,13 +112,13 @@ Never commit straight to `main`.** Repo: `signalxjs/zero`, base branch `main`.
 
 ```bash
 pnpm install
-pnpm build         # all packages (vite lib build / tsgo per package + CSS compile for DS packages)
+pnpm build         # all packages (vite lib build / tsc per package + CSS compile for DS packages)
 pnpm test          # vitest run
 pnpm test -- packages/zero            # single test file/dir (substring match)
 pnpm test -- -t "name of test"        # single test by name (vitest -t)
 pnpm test:watch
 pnpm test:coverage
-pnpm typecheck     # tsgo --noEmit against package sources (path-aliased)
+pnpm typecheck     # tsc --noEmit against package sources (path-aliased)
 pnpm test:types    # compile-time type tests (zero's ZeroVocabulary seam), 7 isolated tsconfig projects under packages/zero/type-tests/
 pnpm lint          # oxlint packages
 pnpm lint:fix

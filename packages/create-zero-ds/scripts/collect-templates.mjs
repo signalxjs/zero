@@ -1,5 +1,5 @@
 // Collects the scaffold's templates from the workspace into templates/ as
-// the second half of the package build (after tsgo has emitted dist/). The
+// the second half of the package build (after tsc has emitted dist/). The
 // logic lives in src/collect.ts so the tests can run it typed; this file is
 // only the entry point. Same shape as zero-kit's copy-schemas.mjs.
 import { fileURLToPath } from 'node:url';

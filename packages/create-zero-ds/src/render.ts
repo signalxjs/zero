@@ -21,7 +21,7 @@ export interface RenderContext {
     versions: Versions;
     /**
      * A package inside a pnpm workspace that holds `@sigx/zero` itself (the
-     * zero monorepo): `workspace:^` ranges, `tsgo` scripts, private, no
+     * zero monorepo): `workspace:^` ranges, private, no
      * `files`. Off by default — the published scaffold's output never changes.
      */
     workspace: boolean;
@@ -31,7 +31,6 @@ const lynx = (ctx: RenderContext): boolean => ctx.targets.includes('lynx');
 
 export function renderPackageJson(ctx: RenderContext): string {
     const range = ctx.workspace ? 'workspace:^' : `^${ctx.versions.version}`;
-    const tsc = ctx.workspace ? 'tsgo' : 'tsc';
     const exports: Record<string, unknown> = {
         '.': { types: './dist/index.d.ts', import: './dist/index.js' },
         // The compiled input, so an app can run `sigx zero:extend` against
@@ -65,9 +64,9 @@ export function renderPackageJson(ctx: RenderContext): string {
         files: ['dist', 'src'],
         sideEffects: false,
         scripts: {
-            build: `${tsc} -p tsconfig.json && node build.mjs`,
-            typecheck: `${tsc} --noEmit -p tsconfig.json`,
-            validate: `${tsc} -p tsconfig.json && sigx zero:validate --report`,
+            build: 'tsc -p tsconfig.json && node build.mjs',
+            typecheck: 'tsc --noEmit -p tsconfig.json',
+            validate: 'tsc -p tsconfig.json && sigx zero:validate --report',
         },
         peerDependencies: { '@sigx/zero': range },
         devDependencies: {
@@ -88,7 +87,7 @@ export function renderPackageJson(ctx: RenderContext): string {
 
 export function renderBuildMjs(ctx: RenderContext): string {
     const lines = [
-        `// Compile the design system to CSS artifacts. Runs after ${ctx.workspace ? 'tsgo' : 'tsc'} has emitted`,
+        '// Compile the design system to CSS artifacts. Runs after tsc has emitted',
         '// dist/*.js (the design-system module) — see the package build script.',
         '// The pipeline (validate → compile → report → writeArtifacts) lives in',
         "// @sigx/zero-kit/build; this file is only the package's data.",
@@ -224,7 +223,7 @@ export function renderReadme(ctx: RenderContext): string {
         '',
         '```sh',
         'pnpm install',
-        `pnpm build                      # ${ctx.workspace ? 'tsgo' : 'tsc'}, then compile tokens + recipes to dist/css`,
+        'pnpm build                      # tsc, then compile tokens + recipes to dist/css',
         'export ZERO_ITERATION_LOG=.zero-iterations.jsonl  # optional: one trend line per run, gitignored',
         'npx sigx zero:validate --report # the generate → validate → fix loop',
         'npx sigx zero:audit             # …and the audit: does the compiled CSS say what it claims',

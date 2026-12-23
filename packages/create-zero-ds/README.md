@@ -55,7 +55,7 @@ create-zero-ds <name> --brief <id> [options]
   --dir <path>           output directory (default: ./<last segment of name>)
   --workspace            for a package inside a pnpm workspace that holds
                          @sigx/zero itself (this monorepo): workspace:^
-                         ranges, tsgo scripts, private, version 0.0.0
+                         ranges, private, version 0.0.0
   --dry-run              print the file plan, write nothing — it refuses a
                          non-empty directory exactly as the real run does
   --force                write into a non-empty directory; the file list
@@ -88,8 +88,6 @@ rather than the one being edited, or fails before the first publish.
 carries:
 
 - `workspace:^` for `@sigx/zero` (peer and dev) and `@sigx/zero-kit`;
-- `tsgo` in `build`, `typecheck` and `validate` — the repo's compiler (the
-  `typescript` devDependency stays, as in the repo's own design systems);
 - `"private": true`, version `0.0.0`, no `files`.
 
 It is never switched on for you. When `--workspace` is absent and a

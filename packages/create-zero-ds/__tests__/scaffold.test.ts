@@ -291,7 +291,7 @@ describe('workspace mode (#449)', () => {
         return { raw, pkg: JSON.parse(raw) as Pkg };
     };
 
-    it('links @sigx/zero and @sigx/zero-kit with workspace:^, builds with tsgo, and is private', () => {
+    it('links @sigx/zero and @sigx/zero-kit with workspace:^, builds with tsc, and is private', () => {
         const { pkg } = pkgOf(true);
         expect(pkg.peerDependencies['@sigx/zero']).toBe('workspace:^');
         expect(pkg.devDependencies['@sigx/zero']).toBe('workspace:^');
@@ -300,9 +300,9 @@ describe('workspace mode (#449)', () => {
         expect(pkg.version).toBe('0.0.0');
         expect(pkg.files).toBeUndefined();
         expect(pkg.scripts).toEqual({
-            build: 'tsgo -p tsconfig.json && node build.mjs',
-            typecheck: 'tsgo --noEmit -p tsconfig.json',
-            validate: 'tsgo -p tsconfig.json && sigx zero:validate --report',
+            build: 'tsc -p tsconfig.json && node build.mjs',
+            typecheck: 'tsc --noEmit -p tsconfig.json',
+            validate: 'tsc -p tsconfig.json && sigx zero:validate --report',
         });
         // Kept, like packages/zero-basic and examples/mail/ds.
         expect(pkg.devDependencies.typescript).toBe(templates.versions.typescript);
@@ -319,21 +319,20 @@ describe('workspace mode (#449)', () => {
             expect(pkg.version).toBe('0.1.0');
             expect(pkg.files).toEqual(['dist', 'src']);
             expect(pkg.scripts.build).toBe('tsc -p tsconfig.json && node build.mjs');
-            expect(raw).not.toMatch(/workspace:|tsgo/);
+            expect(raw).not.toMatch(/workspace:/);
         }
         const plan = planScaffold({ name: 'zero-ws', brief: 'corporate' }, templates);
-        for (const file of plan) expect(file.content, file.path).not.toMatch(/workspace:|tsgo/);
+        for (const file of plan) expect(file.content, file.path).not.toMatch(/workspace:/);
     });
 
-    it('only package.json, build.mjs and README.md differ from the default plan', () => {
+    it('only package.json differs from the default plan', () => {
         const byPath = (workspace: boolean): Map<string, string> =>
             new Map(planScaffold({ name: 'zero-ws', brief: 'corporate', workspace }, templates).map((f) => [f.path, f.content]));
         const ws = byPath(true);
         const std = byPath(false);
         expect([...ws.keys()]).toEqual([...std.keys()]);
         expect([...ws.keys()].filter((path) => ws.get(path) !== std.get(path)).sort())
-            .toEqual(['README.md', 'build.mjs', 'package.json']);
-        expect(ws.get('README.md')).toContain('# tsgo, then compile');
+            .toEqual(['package.json']);
     });
 });
 

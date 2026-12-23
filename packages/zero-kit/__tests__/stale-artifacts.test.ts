@@ -6,7 +6,7 @@
  * `components.{js,d.ts}` after the api is dropped, `audit.json` after
  * `audit: false`, and `lynx/` after the lynx target is dropped.
  *
- * What must survive is everything the kit did NOT write: tsgo emits the
+ * What must survive is everything the kit did NOT write: tsc emits the
  * design system's own `dist/*.js` into the same directory.
  */
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -36,7 +36,7 @@ afterAll(() => {
 // Each case runs two full builds of a real skin; under a loaded full-suite run
 // that outgrows vitest's 5s default.
 describe('stale dist artifacts (#186)', { timeout: 30_000 }, () => {
-    it('a rebuild removes a dropped recipe\'s CSS, audit.json and lynx/, and keeps tsgo output', async () => {
+    it('a rebuild removes a dropped recipe\'s CSS, audit.json and lynx/, and keeps tsc output', async () => {
         const outDir = tempDir();
         await runStandardBuild({
             designSystem: basicDS, manifest, outDir, targets: ['web', 'lynx'], ecosystem: false, logger: silent,
@@ -44,7 +44,7 @@ describe('stale dist artifacts (#186)', { timeout: 30_000 }, () => {
         expect(existsSync(join(outDir, 'css', 'components', 'stack.css'))).toBe(true);
         expect(existsSync(join(outDir, 'lynx', 'components', 'stack.css'))).toBe(true);
         expect(existsSync(join(outDir, 'audit.json'))).toBe(true);
-        // What tsgo would have emitted beside the kit's artifacts.
+        // What tsc would have emitted beside the kit's artifacts.
         writeFileSync(join(outDir, 'index.js'), 'export {};\n');
 
         const smaller = { ...basicDS, recipes: basicDS.recipes.filter((r) => r.component !== 'stack') };
