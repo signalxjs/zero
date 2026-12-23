@@ -1608,6 +1608,13 @@ first `node:` import, because the incident it encodes (a `defineApi` value
 import dragging the kit's Node surface into a design system's runtime
 graph) presented as a hung e2e suite, not as an error.
 
+The same contract lets an app install a design system without the kit. The
+last step of `runStandardBuild` (`src/kit-copy.ts`, #591) copies the `/define`
+modules the compiled files use into `dist/zero-kit/` and points their imports
+there. Copied, not bundled: the modules import nothing from outside, a bundler
+would be a dependency for every author, and an app's bundler drops what it does
+not use.
+
 **`runStandardBuild` makes a design-system package's build script data.**
 The pipeline — merge fragments → validate → throw before emitting anything
 on failure → compile → build the coverage report → `writeArtifacts` — used

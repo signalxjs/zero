@@ -283,6 +283,7 @@ describe('workspace mode (#449)', () => {
         files?: string[];
         scripts: Record<string, string>;
         peerDependencies: Record<string, string>;
+        peerDependenciesMeta: Record<string, { optional?: boolean }>;
         devDependencies: Record<string, string>;
     };
     const pkgOf = (workspace?: boolean): { raw: string; pkg: Pkg } => {
@@ -303,6 +304,7 @@ describe('workspace mode (#449)', () => {
             build: 'tsc -p tsconfig.json && node build.mjs',
             typecheck: 'tsc --noEmit -p tsconfig.json',
             validate: 'tsc -p tsconfig.json && sigx zero:validate --report',
+            prepack: 'npm run build',
         });
         // Kept, like packages/zero-basic and examples/mail/ds.
         expect(pkg.devDependencies.typescript).toBe(templates.versions.typescript);
@@ -315,6 +317,9 @@ describe('workspace mode (#449)', () => {
             expect(pkg.peerDependencies['@sigx/zero']).toBe(range);
             expect(pkg.devDependencies['@sigx/zero']).toBe(range);
             expect(pkg.devDependencies['@sigx/zero-kit']).toBe(range);
+            // An app needs the kit only to extend the design system (#591).
+            expect(pkg.peerDependencies['@sigx/zero-kit']).toBe(range);
+            expect(pkg.peerDependenciesMeta).toEqual({ '@sigx/zero-kit': { optional: true } });
             expect(pkg.private).toBeUndefined();
             expect(pkg.version).toBe('0.1.0');
             expect(pkg.files).toEqual(['dist', 'src']);

@@ -17,7 +17,7 @@ import { compileDesignSystem } from './design-system.js';
 import type { CompiledDesignSystem } from './design-system.js';
 import { readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import type { ManifestFragment } from './manifest.js';
 import { attributeFindings, mergeManifests, packagesByScope, whereWithOwner } from './manifest.js';
 import type { EcosystemOptions } from './discover.js';
@@ -35,6 +35,7 @@ export type { AuditArtifact, AuditFinding, AuditOptions, AuditResult, AuditRuleI
 import type { CompiledLynxTarget } from './targets/lynx/compile.js';
 import { compileDesignSystemLynx, writeLynxArtifacts } from './targets/lynx/compile.js';
 import { LynxRuntimePropertyError } from './targets/lynx/capabilities.js';
+import { copyKit } from './kit-copy.js';
 
 /** The logging surface the build reports through — `console` by default. */
 export interface StandardBuildLogger {
@@ -99,6 +100,17 @@ export interface StandardBuildOptions {
      * lives. Default `true`; `false` skips all of it.
      */
     audit?: boolean;
+    /**
+     * Copy the `@sigx/zero-kit/define` helpers and types that the compiled
+     * modules in `outDir` use into `<outDir>/zero-kit/`, and import them from
+     * there, so that an app can install this design system without the kit
+     * (#591). Nothing is copied when the package lists the kit under
+     * `dependencies` or as a required peer. The build then fails when an entry
+     * point still imports a package the manifest does not declare; for a
+     * `private` package that is a warning. Default `true`; `false` leaves the
+     * compiled modules alone.
+     */
+    copyKit?: boolean;
     logger?: StandardBuildLogger;
 }
 
@@ -236,6 +248,7 @@ export async function runStandardBuild(options: StandardBuildOptions): Promise<S
         await rm(join(outDir, 'lynx'), { recursive: true, force: true });
     }
     logger.log(`[${ds.name}] built ${written.length} artifacts`);
+    if (options.copyKit !== false) copyKit({ outDir: resolve(outDir), generated: written, name: ds.name, logger });
     return { result, written };
 }
 

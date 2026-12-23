@@ -528,9 +528,10 @@ slides, is fine).
   #11), and the design-system generation agent skill, and the JSON schemas
   for manifest/tokens/recipes (shipped in `schemas/`, referenced by
   `manifest.json`). devDependency of DS packages, and an optional peer for
-  whoever extends one; never a runtime dependency. A skin's build copies the
-  `/define` helpers and types it uses into its own `dist`
-  (`scripts/bundle-skin.mjs`, #589), so an app installs a skin without the kit.
+  whoever extends one; never a runtime dependency. `runStandardBuild` copies
+  the `/define` modules and types a design system uses into its `dist/zero-kit/`
+  and points the compiled imports there (`src/kit-copy.ts`, #589, #591), so an
+  app installs a design system without the kit.
   It ships no binary of its own — commands are discovered by `@sigx/cli`
   through the `"sigx-cli"` field in its package.json.
 - `packages/zero-basic` → `@sigx/zero-basic` — neutral starter design system

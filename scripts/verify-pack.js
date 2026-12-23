@@ -190,9 +190,9 @@ function jsEntryPoints({ name, publishedManifest }) {
  * package next to the others, which hides an import of one that the
  * importing package never declared. npm adds the core peers by itself.
  */
-function checkPackagesAlone(packed) {
+function checkPackagesAlone(packed, subjects = packed) {
     const errors = [];
-    for (const pkg of packed) {
+    for (const pkg of subjects) {
         const dir = join(sandbox, 'alone', pkg.name.replace(/[@/]/g, '_'));
         mkdirSync(dir, { recursive: true });
         const needed = [...requiredPackages(packed, pkg)];
@@ -213,6 +213,7 @@ function checkPackagesAlone(packed) {
             const reason = result.stderr.split('\n').find((line) => /Error/.test(line)) ?? result.stderr;
             errors.push(`plain Node can't import ${specifier}: ${reason.trim()}`);
         }
+        if (specifiers.length && pkg.publishedManifest.peerDependencies?.['@sigx/zero-kit']) errors.push(...checkViteBuild(pkg, dir, specifiers));
         console.log(`   ${pkg.name}: ${specifiers.length} entry points, with ${needed.slice(1).map((p) => p.name).join(', ') || 'no other package of this repo'}`);
 
         // A skin's declarations must hold without the kit, its optional peer,
@@ -221,6 +222,16 @@ function checkPackagesAlone(packed) {
         if (pkg.publishedManifest.peerDependencies?.['@sigx/zero-kit']) errors.push(...checkSkinTypes(pkg, dir));
     }
     if (errors.length) throw new Error(`a package needs something it does not declare\n   - ${errors.join('\n   - ')}`);
+}
+
+/** One app that imports all of the skin's entry points, bundled with this repo's Vite. */
+function checkViteBuild(pkg, dir, specifiers) {
+    writeFileSync(join(dir, 'main.js'), `${specifiers.map((s, i) => `import * as m${i} from ${JSON.stringify(s)};`).join('\n')}\nconsole.log(${specifiers.map((_, i) => `m${i}`).join(', ')});\n`);
+    writeFileSync(join(dir, 'index.html'), '<script type="module" src="/main.js"></script>\n');
+    const vite = join(rootDir, 'node_modules', 'vite', 'bin', 'vite.js');
+    const result = spawnSync(process.execPath, [vite, 'build', '--logLevel', 'error'], { cwd: dir, encoding: 'utf-8' });
+    console.log(`   ${pkg.name}: an app with it ${result.status === 0 ? 'builds' : 'does NOT build'} with Vite`);
+    return result.status === 0 ? [] : [`${pkg.name} in a Vite build: ${(result.stderr || result.stdout).trim().split('\n').slice(0, 4).join(' ')}`];
 }
 
 function checkSkinTypes(pkg, dir) {
@@ -653,6 +664,18 @@ function main() {
         }
         console.log(`   ✓ ${name} (--brief ${brief} --targets ${targets}) scaffolded, compiled and built`);
     }
+
+    // The author's next steps are publishing it and an app installing it
+    // (#591). `npm pack` runs the scaffold's `prepack`, so what `validate`
+    // left in dist — the kit's imports — must not get into the tarball.
+    step('Pack the scaffolded design systems, install each alone and import its entry points');
+    checkPackagesAlone(packed, scaffolds.map(({ name }) => {
+        run(`node ${JSON.stringify(tscBin)} -p ${name}/tsconfig.json`, { cwd: appDir });
+        run(`npm pack --loglevel=error --pack-destination ${JSON.stringify(tarballDir)}`, { cwd: join(appDir, name) });
+        const { version } = readJson(join(appDir, name, 'package.json'));
+        const tarball = join(tarballDir, `${name}-${version}.tgz`);
+        return { name, version, tarball, publishedManifest: JSON.parse(readFileFromTarball(tarball, 'package/package.json')) };
+    }));
 
     step('✅ Pack smoke test passed');
 }

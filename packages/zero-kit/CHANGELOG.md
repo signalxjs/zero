@@ -2,6 +2,32 @@
 
 ## [Unreleased]
 
+### Upgrading
+
+- **A design system you publish** (#591): build it with this version of the kit,
+  and an app can install it without `@sigx/zero-kit`. If you made it with
+  `@sigx/create-zero-ds` 0.18.0 or earlier, change your `package.json` like this:
+  - add `"@sigx/zero-kit"` to `peerDependencies` and
+    `"peerDependenciesMeta": { "@sigx/zero-kit": { "optional": true } }`,
+  - add the script `"prepack": "npm run build"`, because `validate` compiles
+    without copying the helpers.
+
+  `build.mjs` and the build script stay as they are.
+- **The build now fails** when an entry point of the package imports a package
+  that `package.json` lists neither under `dependencies` nor as a required peer:
+  an app could not load it. Add the dependency, or pass `copyKit: false`. A
+  `private` package gets a warning instead.
+- `dist/zero-kit/` belongs to the build now. Rename a folder of that name in your
+  sources.
+
+### Added
+
+- **`copyKit` in `runStandardBuild` (#591), on by default.** Copies the
+  `@sigx/zero-kit/define` helpers and types a design system's compiled files use
+  into `dist/zero-kit/`, with the licence, and points their imports there.
+  Nothing is bundled and the kit has no new dependency. Skipped when the package
+  lists the kit under `dependencies` or as a required peer.
+
 ## [0.18.0] - 2026-12-23
 
 ### Upgrading

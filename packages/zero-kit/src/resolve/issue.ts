@@ -2,7 +2,7 @@
  * The shape of a validator finding. Its own module because `api.ts` is in the
  * `/define` graph and names this type: the validator's module also declares
  * types from `culori`, which a package that carries the `/define` types
- * (`scripts/bundle-skin.mjs`) must not need.
+ * (`kit-copy.ts`) must not need.
  */
 export interface ValidationIssue {
     level: 'error' | 'warning';

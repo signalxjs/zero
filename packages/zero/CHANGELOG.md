@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **A design system made with `@sigx/create-zero-ds` works in an app without
+  `@sigx/zero-kit` (#591).** Its main entry and `/design-system` imported the
+  kit, which the generated `package.json` listed only as a dev dependency. The
+  build now copies the helpers it uses, and the kit is an optional peer. For a
+  design system you made earlier, see "Upgrading" in the kit's changelog.
+
 ## [0.18.0] - 2026-12-23
 
 ### Upgrading
