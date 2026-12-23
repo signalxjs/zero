@@ -74,7 +74,7 @@
     {
         "name": "@sigx/zero/anatomy (tooling entry)",
         "path": "packages/zero/dist/anatomy.js",
-        "limit": "4.72 kB",
+        "limit": "4.75 kB",
         "ignore": [
             "sigx",
             "@sigx/runtime-core",
@@ -240,7 +240,7 @@
     {
         "name": "@sigx/zero/textarea",
         "path": "packages/zero/dist/components/textarea/index.js",
-        "limit": "4.29 kB",
+        "limit": "4.3 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -492,7 +492,7 @@
     {
         "name": "@sigx/zero/table",
         "path": "packages/zero/dist/components/table/index.js",
-        "limit": "4.41 kB",
+        "limit": "4.43 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
