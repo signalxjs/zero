@@ -215,6 +215,9 @@
 
 ### Changed
 
+- The `sigx` peer range is now `^1.1.0` (was `^1.0.0`). The package's
+  declaration files name `SlotContent`, a type `sigx` exports since 1.1. The
+  other core peers stay at `^1.0.0`.
 - **`data-x-*` is reserved for domain flags (#457).** `htmlAttrs` throws on
   an app's `data-x-*` (a forged domain flag would make the skin paint a
   fact the part never said), `mergePartProps` drops the lender's, and
