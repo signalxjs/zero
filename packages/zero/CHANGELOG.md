@@ -14,6 +14,37 @@
   direction too: every custom property a component directory writes inline
   must be declared by that directory's anatomy.
 
+- **Overlay popups mirror their trigger's axes (#514).** Dialog, Drawer,
+  Popover, Tooltip, Menu and HoverCard take their axis props on the
+  Trigger, and the popup (Drawer's panel) is a top-layer sibling no
+  selector rooted there can reach. The popup now renders every axis
+  attribute the Trigger does (`data-color`, `data-size`, `data-variant`,
+  each custom `data-<axis>`, each `data-mod-*`), kept in step with the
+  Trigger's props and present in server markup, so a design system can
+  vary the surface per use (`<Dialog.Trigger variant="full-screen">`).
+  There is no second prop surface: a popup rendered without its Trigger
+  carries none. The anatomy declares it as `PartSpec.mirrorsAxes: true` on
+  the six popups, `manifest.json` carries the key, and `expectAnatomy`
+  accepts the named axes on a mirroring part. New
+  `createAxisMirror()` / `INERT_AXIS_MIRROR` (and the `AxisMirror` /
+  `AxisAttrs` types) on `./behaviors` and `./behaviors/core`, for an
+  ecosystem overlay doing the same.
+
+- **Tabs publish the active label's extent; Navbar knows when content is
+  scrolled under it (#530).** `Tabs.TabLabel` renders an optional
+  `tabs.tab-label` span (`parent: 'tab'`) around a tab's text. When the
+  active tab holds one, `Tabs.Indicator` also publishes that label's inline
+  extent as `--tabs-indicator-content-inset-inline-start` and
+  `--tabs-indicator-content-inline-size` (px, in the same list coordinates
+  as the full-tab quartet, RTL-correct); without a label the pair repeats
+  the tab's own extent. Both names join the tabs anatomy's
+  `runtimeProperties`. `scrolled` joins the shared flag vocabulary:
+  `Navbar.Root` carries `data-scrolled` while the document scroller, or the
+  container its new `scrollContainer` prop names (an element, a `{ current }`
+  ref or a getter), is scrolled past zero. It is set after mount only, so
+  server markup never carries it. New export type `NavbarScrollContainer`
+  and `TabsTabLabelProps`.
+
 - **Zero's own anatomies declare their runtime properties (#537).**
   Progress and RadialProgress (`--progress-percent`, shared so one recipe
   idiom serves both), Slider (`--slider-percent`), Diff (`--diff-percent`),
@@ -52,6 +83,22 @@
   reads them bare, web-only. Zero's own anatomies do not declare theirs yet:
   they are still listed in the kit's `RUNTIME_PROPERTIES`.
 
+- **`Input.Outline`, an outline a floated label can notch, and the
+  slider's handle geometry (#468, part of #413).** `Input.Outline`
+  (optional, inside `Input.Control`) renders `input.outline`, an
+  `aria-hidden` `<fieldset>`, holding `input.notch`, an empty `<legend>`.
+  The runtime publishes the input's visible label's layout inline size on
+  it as `--input-label-inline-size` (px, before transforms; `Input.Label`
+  or an adopted `Field.Label`; `0px` for a visually hidden label or none),
+  so a design system whose label floats onto the border sizes the notch
+  from it and the engine really cuts the border — no surface colour painted
+  behind the label. The slider root now also publishes `--slider-fraction`
+  (the highest value, unitless 0–1) and, while a range model has several
+  thumbs, `--slider-start-fraction` (the lowest), so a skin can cut the
+  track around a handle. Input's and Slider's anatomies declare the new
+  names as `runtimeProperties` (#537). Material uses both; the other five
+  skins leave the outline undisplayed.
+
 - **`Input.Affix`, prefix and suffix text as its own part (#467, part of
   #413).** `input.affix` (`placement="start" | "end"` → `data-placement`,
   the same press-to-focus as the adornment) holds text such as `https://`,
@@ -72,6 +119,24 @@
   notion of empty, or with no control, never carries it. Server markup
   carries none, since the control reports itself after the root renders.
 
+- **`Chip` and `ChipGroup` (#544, part of #413).** Two new components
+  for Material's assist, filter, input and suggestion chips, and for any
+  tag, filter pill or entity token. A chip mixes up to three behaviours.
+  `Chip.Action` is a button, or a link through `asChild`. A `selectable`
+  chip is a toggle: `aria-pressed`, with `on | off` on `root` and `action`,
+  and it binds its own `selected` model. A `removable` chip has a trailing
+  `Chip.Remove`, which is out of the tab order, and Backspace/Delete on the
+  action also emit `remove`. `ChipGroup.Root` is a `role="group"` with one
+  roving tab stop across the chips' actions. The arrows are orientation-
+  and RTL-aware, skip disabled chips and wrap by default. With `selectable`
+  it owns one value model, a `string`, or a `string[]` under `multiple`
+  (ToggleGroup's rule), and posts it through a hidden `<select>` while
+  `name` is set. Removing a chip inside a group first hands focus to the
+  next enabled chip, else the previous one, so focus never falls to
+  `<body>` when the app drops the chip. New anatomies: `chip` (`root`,
+  `action`, `icon`, `label`, `remove`) and `chip-group` (`root`,
+  `hidden-input`). Subpath exports `@sigx/zero/chip` and
+  `@sigx/zero/chip-group`.
 - **`Combobox.Root` `filterItems` (#458).** Hand-written `Combobox.Item`s
   are filtered by the query when it is set: each item's label (`textValue`,
   else its text) is matched with the default case-insensitive

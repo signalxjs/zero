@@ -425,7 +425,9 @@ export const BEHAVIOR_RUNTIME_PROPERTIES = [
  * `--tabs-indicator-*` quartet is written on Tabs' `indicator`: the active
  * tab's box relative to the list's padding box (px, logical — the inline
  * offset from the inline-start edge), so a recipe slides a mark between tabs
- * (#283). The `--toast-*` quartet is written on every Toast root: its
+ * (#283), and beside it the `--tabs-indicator-content-*` pair: the inline
+ * extent of the active tab's optional `tab-label` (the tab's own without
+ * one), for a content-width mark (#530). The `--toast-*` quartet is written on every Toast root: its
  * position in the stack (`--toast-index`, oldest first, of `--toast-count`)
  * and, measured, its own height and the summed heights of the newer toasts in
  * front of it (`--toast-height`, `--toast-offset`, px — #292), so a recipe can
@@ -438,7 +440,14 @@ export const BEHAVIOR_RUNTIME_PROPERTIES = [
  * swipe-to-dismiss behavior's drag offset (px, physical, clamped to the
  * dismiss axis — #293), written on a Toast root and a Drawer sheet while it
  * is being swiped and kept after a swipe dismisses it, so the exit leaves from
- * where it was let go. The `POSITION_PROPERTIES` five come from the anchored-position
+ * where it was let go. The slider's handle geometry (#468) is written on its
+ * root beside `--slider-percent`: `--slider-fraction` (the highest value,
+ * unitless 0–1) and, only while a range model has several thumbs,
+ * `--slider-start-fraction` (the lowest), so a recipe can cut the track
+ * around a handle. `--input-label-inline-size` (#468) is written on Input's
+ * optional `outline`: the layout inline size of the input's visible label
+ * (px, before transforms; `0px` without one), so a recipe sizes the notch
+ * the floated label sits in. The `POSITION_PROPERTIES` five come from the anchored-position
  * strategy, on every floating popup it positions, and the `ARROW_PROPERTIES`
  * pair from the same strategy, on a popup's arrow part.
  *
@@ -460,6 +469,8 @@ export const RUNTIME_PROPERTIES = [
     ...BEHAVIOR_RUNTIME_PROPERTIES,
     '--progress-percent',
     '--slider-percent',
+    '--slider-fraction',
+    '--slider-start-fraction',
     '--diff-percent',
     '--countdown-value',
     '--accordion-panel-height',
@@ -470,10 +481,13 @@ export const RUNTIME_PROPERTIES = [
     '--tabs-indicator-inset-block-start',
     '--tabs-indicator-inline-size',
     '--tabs-indicator-block-size',
+    '--tabs-indicator-content-inset-inline-start',
+    '--tabs-indicator-content-inline-size',
     '--toast-index',
     '--toast-count',
     '--toast-height',
     '--toast-offset',
+    '--input-label-inline-size',
     '--table-column-width',
     '--table-cell-align',
     '--textarea-min-rows',
@@ -589,6 +603,7 @@ export const FLAG_VOCABULARY = [
     'press-animating',
     'swiping',
     'clearable',
+    'scrolled',
 ] as const;
 
 /**
@@ -863,6 +878,19 @@ export interface ManifestPart {
      */
     carries?: readonly string[];
     /**
+     * Present when the part MIRRORS the carrier's whole axis surface (#514)
+     * — zero's `PartSpec.mirrorsAxes`. The runtime copies every axis
+     * attribute the carrier renders (named, custom and `data-mod-*`) onto
+     * the part, so it is an axis anchor of its own: the web compiler roots
+     * every axis rule for this part, and for each part inside it, here
+     * instead of on the carrier (`axisAnchor`). The fragment-rooted scopes'
+     * popups declare it — top-layer siblings the carrier can never reach.
+     * Presence-only. `mergeManifests` holds a fragment to the invariants:
+     * never the carrier, no `parent`, no `pseudo`, not `absorbable`, no
+     * `carries`.
+     */
+    mirrorsAxes?: true;
+    /**
      * States in which zero's runtime sets `hidden` on this part, so it paints
      * nothing while it is in them (avatar's `image` while `error`). Styling
      * such a state identically to a visible one is correct, not lazy — the
@@ -1006,6 +1034,24 @@ export function carrierPart(component: ManifestComponent): string {
 }
 
 /**
+ * Where `part`'s axis attributes are read from — the part that ANCHORS its
+ * axis rules: the nearest part up the declared tree (the part itself
+ * included) that is the scope's carrier or mirrors it (`mirrorsAxes`,
+ * #514). `undefined` when the chain reaches neither: a top-layer sibling of
+ * the carrier that mirrors nothing, where a carrier-anchored rule is dead.
+ */
+export function axisAnchor(component: ManifestComponent, part: string): string | undefined {
+    const byName = new Map(component.parts.map((p) => [p.name, p]));
+    const carrier = carrierPart(component);
+    let cursor = byName.get(part);
+    for (let hops = 0; cursor && hops <= component.parts.length; hops++) {
+        if (cursor.name === carrier || cursor.mirrorsAxes) return cursor.name;
+        cursor = cursor.parent === undefined ? undefined : byName.get(cursor.parent);
+    }
+    return undefined;
+}
+
+/**
  * The parts that carry `axis` for `part`, nearest first — the part itself
  * when it re-carries the axis (`ManifestPart.carries`, #94), then each
  * containing part up the declared tree that does. The scope's carrier is not
@@ -1020,7 +1066,9 @@ export function carriersOf(component: ManifestComponent, part: string, axis: str
     let cursor = byName.get(part);
     // Bounded like mergeManifests' acyclicity walk: a hand-built manifest
     // with a cycle must fail somewhere else, by name — not hang here.
-    for (let hops = 0; cursor && cursor.name !== carrier && hops <= component.parts.length; hops++) {
+    // A mirroring part (#514) ends the walk like the carrier: it anchors
+    // every axis for its subtree, and callers anchor on it separately.
+    for (let hops = 0; cursor && cursor.name !== carrier && !cursor.mirrorsAxes && hops <= component.parts.length; hops++) {
         if (cursor.carries?.includes(axis)) out.push(cursor.name);
         cursor = cursor.parent === undefined ? undefined : byName.get(cursor.parent);
     }

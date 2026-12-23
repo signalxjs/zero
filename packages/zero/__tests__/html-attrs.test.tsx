@@ -14,6 +14,7 @@ import { component, signal } from 'sigx';
 import { anatomies } from '@sigx/zero/anatomy';
 import {
     Accordion, Alert, Avatar, AvatarGroup, Badge, Box, Breadcrumbs, Button, Card, Carousel, Center, Chat, ChatLog, Checkbox, CheckboxGroup,
+    Chip, ChipGroup,
     Collapsible, Combobox, Container, Countdown, Dialog, Diff, Divider, Drawer, EmptyState, Field, Fieldset, FileUpload, Grid,
     HoverCard, Indicator, Input, Join, Kbd, Menu, Menubar, Navbar, NavList, NumberInput, Pagination, Popover, Progress,
     RadialProgress, RadioGroup, RatingGroup, Select, Skeleton, Slider, Spacer, Spinner, Stack, Stats,
@@ -472,6 +473,7 @@ describe('the pass-through reaches every part', () => {
                     <Input.Input {...p('input')} />
                     <Input.ClearTrigger {...p('clear-trigger')} />
                     <Input.VisibilityTrigger {...p('visibility-trigger')} />
+                    <Input.Outline {...p('outline')} />
                 </Input.Control>
             </Input.Root>
         ),
@@ -535,7 +537,7 @@ describe('the pass-through reaches every part', () => {
         tabs: () => (
             <Tabs.Root {...p('root')} defaultValue="a">
                 <Tabs.List {...p('list')}>
-                    <Tabs.Tab {...p('tab')} value="a">A</Tabs.Tab>
+                    <Tabs.Tab {...p('tab')} value="a"><Tabs.TabLabel {...p('tab-label')}>A</Tabs.TabLabel></Tabs.Tab>
                     <Tabs.Indicator {...p('indicator')} />
                 </Tabs.List>
                 <Tabs.Panel {...p('panel')} value="a">Body</Tabs.Panel>
@@ -546,6 +548,17 @@ describe('the pass-through reaches every part', () => {
                 <Textarea.Label {...p('label')}>Bio</Textarea.Label>
                 <Textarea.Textarea {...p('textarea')} />
             </Textarea.Root>
+        ),
+        chip: () => (
+            <Chip.Root {...p('root')} removable>
+                <Chip.Action {...p('action')}><Chip.Icon {...p('icon')}>*</Chip.Icon><Chip.Label {...p('label')}>Ada</Chip.Label></Chip.Action>
+                <Chip.Remove {...p('remove')} />
+            </Chip.Root>
+        ),
+        'chip-group': () => (
+            <ChipGroup.Root {...p('root')} label="Filters">
+                <Chip.Root value="a"><Chip.Action>A</Chip.Action></Chip.Root>
+            </ChipGroup.Root>
         ),
         toggle: () => <Toggle {...p('root')} label="Bold">B</Toggle>,
         'toggle-group': () => (
@@ -729,6 +742,7 @@ describe('the pass-through reaches every part', () => {
         select: ['item-indicator', 'hidden-input', 'spacer', 'group-heading'],
         countdown: ['digits'],
         'file-upload': ['input'],
+        input: ['notch'],
         'number-input': ['hidden-input'],
         pagination: ['item', 'ellipsis', 'first-trigger', 'prev-trigger', 'next-trigger', 'last-trigger'],
         'radio-group': ['item-control', 'item-indicator', 'item-label', 'hidden-input'],
@@ -736,6 +750,7 @@ describe('the pass-through reaches every part', () => {
         slider: ['mark', 'hidden-input'],
         switch: ['control', 'thumb', 'label', 'hidden-input'],
         'toggle-group': ['hidden-input'],
+        'chip-group': ['hidden-input'],
     };
 
     /**

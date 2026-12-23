@@ -24,7 +24,7 @@ express M3 is filed as an `m3-finding` issue rather than worked around quietly.
 | M3 Expressive's springs (spatial and effects × fast/default/slow) | simulated and sampled into `linear()` easings, each with a same-named duration |
 | Elevation `level0`–`level5` | open keys inside the closed `shadow` category, deepened under dark themes |
 | State layers: hover 8%, focus 10%, pressed 10%, dragged 16% | `--state-*` custom tokens, including the focus layer beside the focus ring. Theme-independent, so they are set once in `system.custom` and emitted under `:root` rather than in each of the six themes (#424) |
-| Window size classes at 600 / 840 / 1200 / 1600 | `breakpoints` `sm` / `md` / `lg` / `xl`, driving a full-screen dialog below `sm` |
+| Window size classes at 600 / 840 / 1200 / 1600 | `breakpoints` `sm` / `md` / `lg` / `xl`, the ramp responsive props and the layout tier resolve against. The full-screen dialog is not tied to one: M3 picks it per use, so it is a variant (#514) |
 
 ## The M3 component API (#415)
 
@@ -73,7 +73,7 @@ by default, outlined with `variant="outlined"`.
 | Filled field: surface-container-highest, top corners extra-small, a 1dp active indicator that turns 2dp and primary on focus | the box (`control`, `textarea`, `trigger`) reads `--tf-*` custom properties that the variant sets on the root. The indicator is an inset shadow, so nothing reflows |
 | Outlined field: a 1dp outline, 2dp and primary on focus, extra-small corners | the same properties. The focused outline is an inset ring added to the border |
 | The floating label: resting over the input while the field is empty and unfocused, floating to the top edge (filled) or onto the outline (outlined) otherwise | `Input.Label` and friends, or a `Field.Label` over any text field. It rests on `data-placeholder`, which the runtime stamps on an empty field's root and control and on the select trigger (#416) and mirrors onto the `Field.Root` holding one (#469), so a `Field.Label` reads its own field rather than a `:has()` into the control, and floats on `:focus-within`. Every one of its cells is measured by the static contrast matrix, which answers the remaining "holds a text field" `:has()` from the probe chain (#469). It moves by `transform`, on M3's short3 duration |
-| The notch in the outline behind the floated label | the label's background is `--tf-surface`, a theme token that defaults to `surface`. A container sets it to its own fill (#468) |
+| The notch in the outline behind the floated label | a real cut: an input holding `Input.Outline` draws its outline as that fieldset, and the notch legend takes the runtime-published `--input-label-inline-size` at the 0.75 the label floats with, opening as the label floats (#468). The label behind it paints nothing, so the notch is right over any background. Textarea, NumberInput, Select and Combobox declare no outline part yet, so there, and on an input without one, the label's background is still `--tf-surface`, a theme token that defaults to `surface` and that a container sets to its own fill. Under forced colours the outline hides and the box's system border returns, the floated label backed with `Canvas` |
 | The placeholder shows only once the label has floated | while a visible label rests, `::placeholder` and an empty select's value are transparent |
 | Hover, error, disabled | the 8% on-surface state layer in a filled field's fill, a darker outline, the error role on the indicator, label and trailing icon, and M3's 38% / 4% disabled colours |
 | Leading and trailing icons, prefix and suffix, trailing icon buttons | an icon is `Input.Adornment`: the 24dp slot 12dp from the edge, centred in the container, and the resting label moves past a leading one. Prefix and suffix text is `Input.Affix` (#467): body-large on the input's own text line, 16dp from the edge and 2dp from the text. It never moves the label, and while a visible label rests in the empty field it keeps its room but paints nothing, appearing once the label floats. The anatomy says which is which, so nothing is guessed from the content. The clear and visibility triggers and NumberInput's steppers are 40dp icon buttons in the trailing slot |
@@ -87,7 +87,7 @@ by default, outlined with `variant="outlined"`.
 | Checkbox: an 18dp box with a 2dp corner and a 2dp on-surface-variant outline (on-surface on hover), the stroked check drawn on, a 40dp state layer | `--checkbox-size` is 18dp at `md` (14 / 16 / 18 / 22 / 26 across the ramp), the 2dp corner is half the `extra-small` step (M3 states it as a component token, off the corner scale), and the halo is 40/18 of the box |
 | Radio: a 20dp ring, a 10dp dot, a 40dp state layer | `--radio-size` is 20dp at `md` (16 / 18 / 20 / 24 / 28), and the halo is twice the ring |
 | Switch: a 52 × 32 track in surface-container-highest, the handle 16 → 24dp when selected and 28dp while pressed, on-surface-variant / primary-container on hover | the handle travels and grows on the fast spatial spring; the press and hover colours hang off the control's flags |
-| Slider (M3 Expressive): a 16dp track, a 4 × 44dp bar handle in a 6dp gap that narrows to 2dp while pressed, a stop indicator at the track's end, dot stops | `--slider-track-size` / `--slider-handle-size` / `--slider-handle-width` / `--slider-gap`, read by both projections (native and composed) and by the vertical rail. The size axis steps Expressive's tracks (8 / 12 / 16 / 24 / 40dp). The gap is painted with `--tf-surface` (#468). The inactive track stays surface-container-highest, not Expressive's secondary-container, which in the high-contrast schemes sits within 1.6:1 of primary. A stop on the active track is on-primary and one on the inactive track primary, painted above the filled span (the mark's `active`/`inactive` state), and `Slider.ThumbValue` is M3's value indicator: an inverse-surface bubble in label-large over the handle, grown in while it is dragged or keyboard-focused (#490) |
+| Slider (M3 Expressive): a 16dp track, a 4 × 44dp bar handle in a 6dp gap that narrows to 2dp while pressed, a stop indicator at the track's end, dot stops | `--slider-track-size` / `--slider-handle-size` / `--slider-handle-width` / `--slider-gap`, read by both projections (native and composed) and by the vertical rail. The size axis steps Expressive's tracks (8 / 12 / 16 / 24 / 40dp). The gap is a real cut (#468): the runtime publishes each handle's position (`--slider-fraction`, and `--slider-start-fraction` for the low thumb of a range), so the native track's gradient and the composed inactive track stop short of the handle, and the filled span ends a gap before it. Nothing is painted in the gap, so it is right over any background. The focus ring is an outline offset by the gap. The inactive track stays surface-container-highest, not Expressive's secondary-container, which in the high-contrast schemes sits within 1.6:1 of primary. A stop on the active track is on-primary and one on the inactive track primary, painted above the filled span (the mark's `active`/`inactive` state), and `Slider.ThumbValue` is M3's value indicator: an inverse-surface bubble in label-large over the handle, grown in while it is dragged or keyboard-focused (#490) |
 | Disabled | M3's explicit colours in place of an opacity fade: outlines, fills and handles at 38% on-surface, tracks at 12%, a selected checkbox's mark and a selected switch's handle in `surface` |
 
 ## M3 containment and overlays (#418)
@@ -96,10 +96,11 @@ by default, outlined with `variant="outlined"`.
 |---|---|
 | Motion: a surface enters on emphasized-decelerate (400ms) and leaves on emphasized-accelerate (200ms) | `popupPresence` puts the entry on `open` and the exit on the base, so menus, popovers, tooltips and dialogs share M3's pair |
 | Cards: elevated (surface-container-low, level 1), filled (surface-container-highest), outlined (surface under a 1dp outline-variant), on the medium corner, 16dp in | Card's `variant`. A `color` makes it tonal: the role's container under its on-container ink |
-| Dialog: surface-container-high on the extra-large corner at level 3, 280–560dp wide, headline-small over body-medium, text-button actions, the scrim at 32% | full-screen below `sm`. A full-screen dialog chosen per use rather than per viewport needs a popup variant zero can't pass (#514) |
+| Dialog: surface-container-high on the extra-large corner at level 3, 280–560dp wide, headline-small over body-medium, text-button actions, the scrim at 32% | Dialog, `variant="basic"` (the default) at every width |
+| Full-screen dialog, chosen per use (a long form) rather than per viewport | Dialog, `variant="full-screen"` on the trigger: the popup mirrors its trigger's axes (#514), so the variant reaches the surface — the whole viewport, square and flat |
 | Menus and listboxes: surface-container at level 2 on the extra-small corner, 48dp label-large items 12dp in, outline-variant dividers | Menu, submenus, and the Select and Combobox listboxes |
-| Plain tooltip: inverse-surface, body-small, 24dp tall at least, 200dp wide at most | Tooltip |
-| Rich tooltip: surface-container at level 2 on the medium corner, a title-small subhead, body-medium text, text-button actions | Popover and HoverCard. Tooltip can't take a `rich` variant: its popup can't see the trigger's axes (#514) |
+| Plain tooltip: inverse-surface, body-small, 24dp tall at least, 200dp wide at most | Tooltip, `variant="plain"` (the default) |
+| Rich tooltip: surface-container at level 2 on the medium corner, a title-small subhead, body-medium text, text-button actions | Tooltip, `variant="rich"` on the trigger, for the surface (#514: the popup mirrors its trigger's axes). A tooltip is never interactive and has no title or action parts, so a rich tooltip with a subhead or actions is a Popover or a HoverCard, which wear the same surface |
 | Snackbar: inverse-surface at level 3 on the extra-small corner, body-medium, an inverse-primary action | Toast. A role colours the leading marker as its container, ringed in the snackbar's ink. The promise indicator is monochrome, because no role has an ink for the inverse surface in every scheme |
 | Sheets: surface-container-low, the large corner on a side sheet's inner edge, the bottom sheet's extra-large top and its 32 × 4dp drag handle, level 1 once modal | Drawer |
 | Overlay triggers and dismiss actions | the outlined button and the text button from #415, with M3's disabled colours |
@@ -109,13 +110,29 @@ by default, outlined with `variant="outlined"`.
 
 | M3 | How it lands |
 |---|---|
-| Tabs: primary (3dp rounded indicator, the active label in the role) and secondary (2dp flat indicator, the active label on-surface); 48dp title-small tabs over a 1dp outline-variant divider | Tabs' `variant`. The indicator spans the tab: zero publishes the tab's box, not its label's (#530) |
-| Top app bar: small (64dp, a title-large headline), center-aligned, medium and large (112 / 152dp, the headline on its own row in headline-small / headline-medium); bottom app bar (80dp, surface-container) | Navbar's `variant`. The `center` part is the headline for center-aligned, medium and large. There is no scrolled-under fill: the bar publishes no scroll state (#530) |
+| Tabs: primary (3dp rounded indicator, the active label in the role) and secondary (2dp flat indicator, the active label on-surface); 48dp title-small tabs over a 1dp outline-variant divider | Tabs' `variant`. The primary indicator is content-width (at least 24dp) under the active tab's `Tabs.TabLabel`, the secondary one spans the tab; a tab with no label gets a full-width indicator (#530) |
+| Top app bar: small (64dp, a title-large headline), center-aligned, medium and large (112 / 152dp, the headline on its own row in headline-small / headline-medium); bottom app bar (80dp, surface-container) | Navbar's `variant`. The `center` part is the headline for center-aligned, medium and large. A top bar with content scrolled under it fills with surface-container, off the root's `data-scrolled` (#530); a coloured bar keeps its role |
 | Navigation drawer: 56dp pill rows, label-large, the active row on secondary-container, title-small headings | NavList, `variant="drawer"` (the default) |
 | Navigation rail and navigation bar: icon over label-medium label, the active pill (56 × 32dp) behind the icon alone; the bar is 80dp on surface-container | NavList, `variant="rail"` / `"bar"`. The pill rides the `icon` part, so no new component was needed (settles #420's rail/bar question) |
-| Linear progress: 4dp, the active bar in a 4dp gap, a stop indicator at the end | Progress. The gap is painted in `--tf-surface` (#468). No Expressive wavy variant yet |
+| Linear progress: 4dp, the active bar in a 4dp gap, a stop indicator at the end | Progress. The gap is still painted in `--tf-surface`: the indeterminate sweep's position is a keyframe, not published geometry, so unlike the slider's handles (#468) there is nothing to cut the track at. No Expressive wavy variant yet |
 | Circular progress: 48dp determinate over a surface-container-highest track, 40dp indeterminate with no track, 4dp stroke | RadialProgress and Spinner |
 | Badge: 16dp, fully round, label-small, error / on-error | Badge |
+
+## M3 chips (#544)
+
+M3's assist, filter, input and suggestion chips are zero's `Chip` inside an
+optional `ChipGroup` (M3's chip set). The four types are the behaviours a chip
+mixes (an action, `selectable`, `removable`), not four components.
+
+| M3 | How it lands |
+|---|---|
+| Container: 32dp, small (8dp) corner, 1dp outline-variant stroke, label-large | the chip's `root`. The `size` ramp steps the height 24 / 28 / 32 / 40 / 48dp around M3's single 32dp chip |
+| Flat and elevated chips | the `variant` axis on chip, `outlined` (the default) or `elevated`: surface-container-low on level 1, lifting to level 2 on hover |
+| Leading icon: 18dp in primary, 8dp inset | `Chip.Icon`. The action's start padding drops from 16dp to 8dp beside it |
+| Selected filter or input chip: secondary-container with no stroke, the check before the label | the root's `on` state. The check is segmented button's, grown from zero width, and it takes a leading icon's slot. `color` on the chip, or on its group, rebinds the container role |
+| Input chip's trailing remove icon | `Chip.Remove`: 18dp with its own circular state layer, 8dp from the end |
+| State layers: hover 8%, focus and pressed 10% | the action's state layer in its current ink. The check gives up the ripple, as the segmented button does |
+| Disabled | the label at 38% on-surface and the stroke at 12%. A selected chip keeps a 12% container |
 
 ## What the recipes prove
 

@@ -14,7 +14,7 @@ export { Button, buttonAnatomy } from './components/button/index.js';
 export type { ButtonRootProps } from './components/button/index.js';
 
 export { Tabs, tabsAnatomy, useTabsContext } from './components/tabs/index.js';
-export type { TabsRootProps, TabsListProps, TabsTabProps, TabsPanelProps, TabsContext, TabsActivationMode } from './components/tabs/index.js';
+export type { TabsRootProps, TabsListProps, TabsTabProps, TabsTabLabelProps, TabsPanelProps, TabsContext, TabsActivationMode } from './components/tabs/index.js';
 
 export { Collapsible, collapsibleAnatomy, useCollapsibleContext } from './components/collapsible/index.js';
 export type { CollapsibleRootProps, CollapsibleTriggerProps, CollapsiblePanelProps, CollapsibleIndicatorProps } from './components/collapsible/index.js';
@@ -177,6 +177,10 @@ export type { ToggleRootProps } from './components/toggle/index.js';
 
 export { ToggleGroup, toggleGroupAnatomy, useToggleGroupContext } from './components/toggle-group/index.js';
 export type { ToggleGroupRootProps, ToggleGroupItemProps, ToggleGroupItemIndicatorProps } from './components/toggle-group/index.js';
+export { Chip, chipAnatomy, useChipContext } from './components/chip/index.js';
+export type { ChipRootProps, ChipActionProps, ChipSlotProps, ChipRemoveProps } from './components/chip/index.js';
+export { ChipGroup, chipGroupAnatomy, useChipGroupContext } from './components/chip-group/index.js';
+export type { ChipGroupRootProps, ChipGroupContext, ChipSelection } from './components/chip-group/index.js';
 
 export { NumberInput, numberInputAnatomy, useNumberInputContext } from './components/number-input/index.js';
 export type {
@@ -247,6 +251,7 @@ export type {
     InputAffixProps,
     InputClearTriggerProps,
     InputVisibilityTriggerProps,
+    InputOutlineProps,
     InputHandle,
     InputType,
     InputMode,
@@ -354,7 +359,7 @@ export type { JoinRootProps, JoinItemProps } from './components/join/index.js';
 export { Navbar, navbarAnatomy } from './components/navbar/index.js';
 export { NavList, navListAnatomy } from './components/nav-list/index.js';
 export type { NavListRootProps, NavListPartProps, NavListLinkProps } from './components/nav-list/index.js';
-export type { NavbarRootProps, NavbarSectionProps } from './components/navbar/index.js';
+export type { NavbarRootProps, NavbarScrollContainer, NavbarSectionProps } from './components/navbar/index.js';
 
 export { Breadcrumbs, breadcrumbsAnatomy, useBreadcrumbsContext } from './components/breadcrumbs/index.js';
 export type {
