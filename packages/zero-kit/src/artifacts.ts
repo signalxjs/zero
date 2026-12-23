@@ -299,7 +299,7 @@ export async function writeArtifacts(
     ];
     for (const file of stale) await rm(join(outDir, file), { force: true });
 
-    await write(join(cssDir, 'tokens.css'), compiled.tokensCss);
+    await write(join(cssDir, 'tokens.css'), [compiled.tokensCss, ...(compiled.layoutTableCss ? [compiled.layoutTableCss] : [])].join('\n'));
     for (const [scope, css] of Object.entries(compiled.componentCss)) {
         // Each per-component file is public (`./css/*`) and importable on its
         // own, so it states the layer order itself: imported first, a bare

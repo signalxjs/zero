@@ -378,7 +378,8 @@ What makes the tier worth having in the contract rather than in an app is
 that its CSS is generated per design system by `@sigx/zero-kit`'s layout pack
 and emitted in two layers. A scope-agnostic **step table**
 (`[data-l-gap="md"] { --l-gap: var(--space-md) }`) is emitted once per design
-system through `DesignSystemInput.css`; each layout part declares its
+system through `DesignSystemInput.css` — into `index.css`, and into `tokens.css`
+for an app that imports per component (#597) — and each layout part declares its
 defaults as component tokens and consumes them (`column-gap: var(--l-gap-x)`).
 A growing stack part (root or item, `[data-l-grow="1"]`) also gets
 `flex-basis: 0` and `min-block-size: 0`, so a region inside it can scroll

@@ -238,6 +238,15 @@ export function layoutCss(tokens: Pick<TokensInput, 'breakpoints' | 'system'>): 
 }
 
 /**
+ * Whether a design system's `css` entry carries the step table. Read off the
+ * rules rather than compared with `layoutCss(tokens)`, so an entry an author
+ * extended still counts.
+ */
+export function isLayoutCss(entry: string): boolean {
+    return entry.includes(`[data-scope][data-part][${LAYOUT_ATTR_PREFIX}`);
+}
+
+/**
  * The per-scope vocabulary narrowing every adopting design system needs.
  *
  * Not decoration, and not something the recipes can express. The
