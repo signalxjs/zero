@@ -11,6 +11,9 @@ updates:
       # `pnpm --filter @sigx/zero-kit gen:css-properties` and commit the
       # regenerated file, so it is a deliberate PR rather than a weekly one.
       - dependency-name: "@webref/css"
+      # 0.4.0 breaks zero-material's gen-scheme.mjs: its ESM imports do not
+      # resolve in Node, and DynamicScheme takes other options. Remove with #576.
+      - dependency-name: "@material/material-color-utilities"
       # Core and its siblings move with the release rollout (`pnpm sync:core`,
       # sibling pins by hand), never one weekly PR at a time.
       - dependency-name: "sigx"
