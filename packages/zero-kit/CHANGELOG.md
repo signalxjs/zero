@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-23
+
+### Upgrading
+
+For design systems. No export was removed.
+
+- **A theme can fail validation where it passed before** (#421). `<role>-soft`
+  is now measured against its ink. Set `<role>-soft-content` to the value the
+  message suggests.
+- **A design system that builds for lynx** and reads `--table-cell-align` in a
+  shared recipe section moves the default and the reads into `targets.web`
+  (#538).
+- **`Stack.Item grow` compiles to `flex-basis: 0` and `min-block-size: 0`**
+  (#454, #459). Rebuild, and check a stack recipe you patched.
+- **Axis names starting with `x-` are refused** (#457), and these prop names are
+  reserved, so an api axis can't take them: `grow` on stack, `scrollContainer`
+  on navbar, `filterItems` on combobox.
+- **`:has()` in the static contrast matrix** now gives an answer where it was
+  "unknown" (#469), so an audit can report cells it skipped before.
+- **Upgrade the kit together with `@sigx/zero`.** An older kit rejects a manifest
+  or fragment that uses this release's new keys (`mirrorsAxes`, `domainFlags`,
+  `runtimeProperties`, `typeRoles`).
+
 ### Added
 
 - **`layoutRecipes` emits `app-shell` (#459, #542).** `LAYOUT_SCOPES`
@@ -109,6 +132,7 @@
   manifest schema's component (and so the fragment schema's) accepts the
   key. `FRAGMENT_VERSION` stays 1, since the change is additive, but **an
   older kit's schema rejects a fragment carrying the key**.
+
 - **`runtimePropertiesOf(manifest)`, `BEHAVIOR_RUNTIME_PROPERTIES` and
   `runtimePropertyMatcher` (#456).** `runtimePropertiesOf` is
   `RUNTIME_PROPERTIES` plus every component's declared names: validation,
@@ -131,6 +155,7 @@
   `--chip-group-*`, and a chip falls back to it, so a chip outside any
   group still renders. A reference without a fallback is still an error,
   and a token another recipe declares without publishing it stays private.
+
 - **`RoleDecl.axis` (#425, part of #413).** A role can now say whether it
   is a value of the `color` axis. Left out, membership is inferred as
   before: a role with `content: false` or `soft: false` is a fill, every
@@ -141,6 +166,7 @@
   axis. The tokens, DS-manifest and lynx-manifest schemas accept the key.
   `axis: true` with `content: false` is a validation error, because an axis
   value needs the `-content` ink a control paints its label with.
+
 - **`<role>-soft-content`, the soft tint's own ink (#421, part of #413).**
   Every role that emits `-soft` now also emits `--color-<role>-soft-content`.
   A theme may set it, and it defaults to `var(--color-<role>)`, so a theme
@@ -152,35 +178,6 @@
   back to `base-content`, and the manifest's colour convention gains
   `softContentSuffix`. `derivePalette` emits the token only for a role
   that does not reach `floors.content` on its own tint.
-
-### Changed
-
-- **Axis names starting `x-` are refused (#457).** `tokens.axes`,
-  `tokens.scopes.*.axes` and an api `as:` rename in the `x-` prefix would
-  render inside the `data-x-` domain-flag namespace, which zero's runtime
-  refuses.
-
-- **The static contrast matrix answers `:has()` from the probe chain (#469,
-  part of #413).** A probe is a closed world: below a node there is exactly
-  the declared chain, which is also all the browser probe renders. So
-  `:has()` on a chain node now reads the chain's own nodes, and a relative
-  selector that no chain node satisfies is `no`, where it was `unknown`
-  and left the cell `unsupported-selector`. A sibling step inside the argument is `no`, since
-  every node below the root is an only child, and a leading `+`/`~` on the
-  chain root stays unknown. `:has()` now takes its most specific argument's
-  specificity, as the browser does. zero-material's five floating-label
-  cells (`field.label`, `select.value`) are now measured, and every skin
-  measures 100% of its cells apart from daisyui's and heroui's paint.
-
-- **The layout Box inks a coloured surface with `-soft-content` (#421).**
-  `--box-ink` was the role itself, which only reads while the tint stays a
-  light wash of the role. A design system whose roles already read on their
-  tints renders unchanged. One whose soft fill inverts, like Material's
-  containers in the high-contrast schemes, sets the ink.
-- **A theme whose role does not read on its own tint now fails validation
-  (#421).** The pair was never measured before, so a theme that validated
-  clean may now report `contrast <role>-soft vs <role>-soft-content`. Set
-  `<role>-soft-content` to the suggested value.
 
 - **`typography.roles`: composite type roles (#423, part of #413).**
   `system.typography.roles` declares a role whole — name →
@@ -210,7 +207,53 @@
   `@layer zero.recipes`, so unlayered app CSS still wins. Zero's own CSS
   stays free of visual design; `create-zero-ds` scaffolds now include it.
 
+- **`system.structural` maps the structural roles onto a design system's own
+  keys (#422).** The recommended `radius` (`selector`/`field`/`box`) and
+  `text` (`xs`…`3xl`) keys are the names zero reads by — the anatomy's
+  `radius-*` token hints, the structural fallbacks, the layout Box — and a
+  design system that names its scale its own way now maps them instead of
+  declaring aliases: `structural: { radius: { box: 'medium' } }`. An
+  unmapped role resolves to its own name, so nothing changes for a design
+  system without a map. A mapped role is emitted as `--radius-box:
+  var(--radius-medium)` (restated by every theme block that re-emits the
+  key; inlined to a literal on lynx), the layout Box reads the resolved
+  token, and the DS manifest (and the lynx one) gains
+  `tokens.structural`: every recommended structural token → the token that
+  plays it. `sigx zero:validate` refuses a mapping onto an undeclared key, a
+  role both mapped and declared by its own name, an unknown category or
+  role, and a remap in `systemDark` or a theme. New exports:
+  `STRUCTURAL_ROLES`, `StructuralMap`, `StructuralCategory`,
+  `resolveStructural`, `structuralToken`, `structuralTokenMap`.
+
 ### Changed
+
+- **Axis names starting `x-` are refused (#457).** `tokens.axes`,
+  `tokens.scopes.*.axes` and an api `as:` rename in the `x-` prefix would
+  render inside the `data-x-` domain-flag namespace, which zero's runtime
+  refuses.
+
+- **The static contrast matrix answers `:has()` from the probe chain (#469,
+  part of #413).** A probe is a closed world: below a node there is exactly
+  the declared chain, which is also all the browser probe renders. So
+  `:has()` on a chain node now reads the chain's own nodes, and a relative
+  selector that no chain node satisfies is `no`, where it was `unknown`
+  and left the cell `unsupported-selector`. A sibling step inside the argument is `no`, since
+  every node below the root is an only child, and a leading `+`/`~` on the
+  chain root stays unknown. `:has()` now takes its most specific argument's
+  specificity, as the browser does. zero-material's five floating-label
+  cells (`field.label`, `select.value`) are now measured, and every skin
+  measures 100% of its cells apart from daisyui's and heroui's paint.
+
+- **The layout Box inks a coloured surface with `-soft-content` (#421).**
+  `--box-ink` was the role itself, which only reads while the tint stays a
+  light wash of the role. A design system whose roles already read on their
+  tints renders unchanged. One whose soft fill inverts, like Material's
+  containers in the high-contrast schemes, sets the ink.
+
+- **A theme whose role does not read on its own tint now fails validation
+  (#421).** The pair was never measured before, so a theme that validated
+  clean may now report `contrast <role>-soft vs <role>-soft-content`. Set
+  `<role>-soft-content` to the suggested value.
 
 - **The stack recipe grows its root, and floors whatever grows (part of
   #459).** `layoutRecipes()`'s stack root declares `--l-grow: 0` with its
@@ -235,24 +278,6 @@
   height. Written as the `flex-basis` longhand, so the lynx target passes
   it through unchanged. Every design system's compiled `stack` CSS gains
   the rule.
-
-- **`system.structural` maps the structural roles onto a design system's own
-  keys (#422).** The recommended `radius` (`selector`/`field`/`box`) and
-  `text` (`xs`…`3xl`) keys are the names zero reads by — the anatomy's
-  `radius-*` token hints, the structural fallbacks, the layout Box — and a
-  design system that names its scale its own way now maps them instead of
-  declaring aliases: `structural: { radius: { box: 'medium' } }`. An
-  unmapped role resolves to its own name, so nothing changes for a design
-  system without a map. A mapped role is emitted as `--radius-box:
-  var(--radius-medium)` (restated by every theme block that re-emits the
-  key; inlined to a literal on lynx), the layout Box reads the resolved
-  token, and the DS manifest (and the lynx one) gains
-  `tokens.structural`: every recommended structural token → the token that
-  plays it. `sigx zero:validate` refuses a mapping onto an undeclared key, a
-  role both mapped and declared by its own name, an unknown category or
-  role, and a remap in `systemDark` or a theme. New exports:
-  `STRUCTURAL_ROLES`, `StructuralMap`, `StructuralCategory`,
-  `resolveStructural`, `structuralToken`, `structuralTokenMap`.
 
 - **The disclosure guidance knows the optional indicator (#437).** With
   collapsible and accordion now declaring an optional `indicator`, the
