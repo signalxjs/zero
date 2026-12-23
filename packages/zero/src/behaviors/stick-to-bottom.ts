@@ -25,8 +25,11 @@
  *   leaving, and a list the browser clamps as it shrinks is not the reader
  *   either. A gesture over a container with nothing to scroll lets go of
  *   nothing.
- * - **Resuming.** Scrolling back to the end (within `threshold`) follows
- *   again; `scrollToEnd()` jumps there and follows.
+ * - **Resuming.** Scrolling back DOWN to the end (within `threshold`) follows
+ *   again; `scrollToEnd()` jumps there and follows. A list correcting its own
+ *   position inside the threshold is not the reader coming back; only a
+ *   viewport right at the end follows without a downward move, which is where
+ *   a shrinking list leaves it.
  * - **The anchor.** While not following, the first row (a direct child of
  *   the content) still showing at the top of the viewport is the anchor: a
  *   size change — rows prepended above it ("load earlier"), a row above it
@@ -112,7 +115,11 @@ export function followTail(options: StickToBottomOptions & { onLetGo?: () => voi
             // position AT the end — the browser clamping a shrinking list —
             // is not the reader leaving.
             if (scrollTop < lastScrollTop - 1 && gap > 1) state.value = false;
-            else if (gap <= threshold() && !state.value) state.value = true;
+            // Resuming takes a downward move: the event may only report the
+            // list's own correction, which settle() already recorded (#580).
+            // AT the end is enough by itself, because a clamp that settle()
+            // recorded looks the same as a correction that landed there.
+            else if (!state.value && (gap <= 1 || (gap <= threshold() && scrollTop > lastScrollTop))) state.value = true;
         }
         lastScrollTop = scrollTop;
         options.onScroll?.(scrollTop);
