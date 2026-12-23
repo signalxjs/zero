@@ -134,9 +134,11 @@ jobs:
 
       # 140 MB of packages per shard: at the 200 KB/s a slow mirror gave, that
       # outlasted both attempts below (#587). A new runner image starts from
-      # the previous one's packages.
-      - name: Cache apt packages
-        uses: actions/cache@v6
+      # the previous one's packages. Pull requests and the merge queue read what
+      # a push to main saved.
+      - name: Restore apt packages
+        id: apt-cache
+        uses: actions/cache/restore@v6
         with:
           path: ~/.cache/apt-archives/*.deb
           key: apt-playwright-${{ steps.playwright.outputs.version }}-${{ steps.playwright.outputs.image }}
@@ -152,20 +154,32 @@ jobs:
 
       # Normally about 30 s (median 27 s for the system libraries, 40 s with
       # the download, 95% within a minute), so 4 minutes per attempt means a
-      # hang. The step limit is a backstop for two attempts.
+      # hang. The step limit is a backstop for two attempts. Without cached apt
+      # packages both are longer: 140 MB at 200 KB/s takes 12 minutes, and the
+      # second attempt continues where the first one stopped.
       - name: Install Playwright browsers
         if: steps.playwright-cache.outputs.cache-hit != 'true'
-        timeout-minutes: 10
-        run: .github/scripts/install-with-retry.sh 4m pnpm --filter zero-playground exec playwright install --with-deps chromium firefox webkit
+        timeout-minutes: ${{ steps.apt-cache.outputs.cache-matched-key && 10 || 18 }}
+        run: .github/scripts/install-with-retry.sh ${{ steps.apt-cache.outputs.cache-matched-key && '4m' || '8m' }} pnpm --filter zero-playground exec playwright install --with-deps chromium firefox webkit
 
       - name: Install Playwright system dependencies
         if: steps.playwright-cache.outputs.cache-hit == 'true'
-        timeout-minutes: 10
-        run: .github/scripts/install-with-retry.sh 4m pnpm --filter zero-playground exec playwright install-deps chromium firefox webkit
+        timeout-minutes: ${{ steps.apt-cache.outputs.cache-matched-key && 10 || 18 }}
+        run: .github/scripts/install-with-retry.sh ${{ steps.apt-cache.outputs.cache-matched-key && '4m' || '8m' }} pnpm --filter zero-playground exec playwright install-deps chromium firefox webkit
 
       # Packages a newer version replaced would otherwise stay in the cache.
       - name: Drop outdated apt packages
+        if: steps.apt-cache.outputs.cache-hit != 'true'
         run: sudo apt-get autoclean
+
+      # Here rather than at the end of the job, so that a failing test doesn't
+      # throw the download away.
+      - name: Save apt packages
+        if: steps.apt-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cache/apt-archives/*.deb
+          key: ${{ steps.apt-cache.outputs.cache-primary-key }}
 
       # `exec`, not the `e2e` script: `pnpm --filter … e2e -- <args>` drops
       # the arguments (AGENTS.md).
