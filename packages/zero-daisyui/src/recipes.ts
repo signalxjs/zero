@@ -8738,6 +8738,7 @@ export const navList: RecipeInput = {
                 font: 'inherit',
                 textAlign: 'start',
                 inlineSize: '100%',
+                boxSizing: 'border-box',
                 cursor: 'pointer',
                 color: 'var(--nav-ink)',
                 padding: 'var(--space-sm) var(--space-lg)',

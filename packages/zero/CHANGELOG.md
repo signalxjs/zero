@@ -4,6 +4,15 @@
 
 ### Fixed
 
+- **The Spinner is large enough to see (#599).** In zero-basic, zero-brutalist,
+  zero-carbon and zero-heroui it was a dot of a few pixels in every `size`. The
+  recipes took `--size-field`, the 4px unit, for the height of a field. The
+  standard spinner is now 20 or 24px and grows with `size`. Layouts that made up
+  for the dot may need a look.
+- **A `NavList.Link` with an `href` fits its list (#600).** Without an app-wide
+  `box-sizing` reset it was wider by its own padding, in every design system but
+  zero-material.
+
 - **A design system made with `@sigx/create-zero-ds` works in an app without
   `@sigx/zero-kit` (#591).** Its main entry and `/design-system` imported the
   kit, which the generated `package.json` listed only as a dev dependency. The

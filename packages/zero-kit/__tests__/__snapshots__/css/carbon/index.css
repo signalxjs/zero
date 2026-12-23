@@ -5880,7 +5880,7 @@
 
 @layer zero.recipes {
     [data-scope="spinner"][data-part="root"] {
-        --spinner-size: calc(var(--size-field) * 0.5);
+        --spinner-size: calc(var(--size-field) * 5);
         --spinner-ink: var(--carbon-interactive);
         --spinner-track: var(--carbon-line);
     }
@@ -5897,19 +5897,19 @@
     }
 
     [data-scope="spinner"][data-part="root"][data-size="sm"] {
-        --spinner-size: calc(var(--size-field) * 0.4);
+        --spinner-size: calc(var(--size-field) * 4);
     }
 
     [data-scope="spinner"][data-part="root"][data-size="lg"] {
-        --spinner-size: calc(var(--size-field) * 0.7);
+        --spinner-size: calc(var(--size-field) * 7);
     }
 
     [data-scope="spinner"][data-part="root"][data-size="xl"] {
-        --spinner-size: calc(var(--size-field) * 0.9);
+        --spinner-size: calc(var(--size-field) * 9);
     }
 
     [data-scope="spinner"][data-part="root"][data-size="2xl"] {
-        --spinner-size: var(--size-field);
+        --spinner-size: calc(var(--size-field) * 10);
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -6866,6 +6866,7 @@
         font: inherit;
         text-align: start;
         inline-size: 100%;
+        box-sizing: border-box;
         cursor: pointer;
         color: var(--color-base-content);
         padding: var(--space-sm) var(--space-lg);

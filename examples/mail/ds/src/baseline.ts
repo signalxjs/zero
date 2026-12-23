@@ -5502,7 +5502,7 @@ export const skeleton: RecipeInput = {
 export const spinner: RecipeInput = {
     component: 'spinner',
     tokens: {
-        '--spinner-size': 'calc(var(--size-field) * 0.6)',
+        '--spinner-size': 'calc(var(--size-field) * 6)',
         '--spinner-ink': 'var(--color-primary)',
         '--spinner-track': 'var(--color-base-300)',
     },
@@ -5528,11 +5528,11 @@ export const spinner: RecipeInput = {
             '--spinner-ink': `var(--color-${c})`,
         } } }])),
         size: {
-            xs: { root: { base: { '--spinner-size': 'calc(var(--size-field) * 0.4)' } } },
-            sm: { root: { base: { '--spinner-size': 'calc(var(--size-field) * 0.5)' } } },
+            xs: { root: { base: { '--spinner-size': 'calc(var(--size-field) * 4)' } } },
+            sm: { root: { base: { '--spinner-size': 'calc(var(--size-field) * 5)' } } },
             md: {},
-            lg: { root: { base: { '--spinner-size': 'calc(var(--size-field) * 0.8)' } } },
-            xl: { root: { base: { '--spinner-size': 'var(--size-field)' } } },
+            lg: { root: { base: { '--spinner-size': 'calc(var(--size-field) * 8)' } } },
+            xl: { root: { base: { '--spinner-size': 'calc(var(--size-field) * 10)' } } },
         },
     },
     keyframes: { 'zero-basic-spin': 'to { transform: rotate(360deg); }' },

@@ -1,6 +1,6 @@
 @layer zero.recipes {
     [data-scope="spinner"][data-part="root"] {
-        --spinner-size: calc(var(--size-field) * 0.5);
+        --spinner-size: calc(var(--size-field) * 5);
         --spinner-ink: var(--hero-primary);
         --spinner-track: var(--hero-line);
     }
@@ -17,11 +17,11 @@
     }
 
     [data-scope="spinner"][data-part="root"][data-size="sm"] {
-        --spinner-size: calc(var(--size-field) * 0.4);
+        --spinner-size: calc(var(--size-field) * 4);
     }
 
     [data-scope="spinner"][data-part="root"][data-size="lg"] {
-        --spinner-size: calc(var(--size-field) * 0.7);
+        --spinner-size: calc(var(--size-field) * 7);
     }
 
     @media (prefers-reduced-motion: reduce) {
