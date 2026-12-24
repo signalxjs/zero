@@ -67,6 +67,34 @@ describe('measureCaret', () => {
         expect(mirror.textContent).toBe('a @b');
     });
 
+    it('is as wide as the control to the fraction, without its scrollbar (#607)', () => {
+        const widthOf = (css: Partial<CSSStyleDeclaration>, clientWidth: number): number => {
+            const el = textarea('@a');
+            const real = window.getComputedStyle.bind(window);
+            vi.spyOn(window, 'getComputedStyle').mockImplementation((node, pseudo) => {
+                const style = real(node, pseudo);
+                return node === el
+                    ? Object.assign(Object.create(null), { getPropertyValue: (name: string) => style.getPropertyValue(name), whiteSpace: 'pre-wrap' }, css) as CSSStyleDeclaration
+                    : style;
+            });
+            Object.defineProperty(el, 'clientWidth', { value: clientWidth });
+            let width = '';
+            const append = document.body.appendChild.bind(document.body);
+            vi.spyOn(document.body, 'appendChild').mockImplementation(<T extends Node>(node: T): T => {
+                width = (node as unknown as HTMLElement).style.width;
+                return append(node);
+            });
+            measureCaret(el, 0);
+            vi.restoreAllMocks();
+            return parseFloat(width);
+        };
+        const edges = { borderLeftWidth: '1px', borderRightWidth: '1px', paddingLeft: '12px', paddingRight: '12px' };
+        expect(widthOf({ ...edges, boxSizing: 'border-box', width: '114.391px' }, 112)).toBeCloseTo(112.39, 1);
+        expect(widthOf({ ...edges, boxSizing: 'content-box', width: '88.391px' }, 112)).toBeCloseTo(112.39, 1);
+        expect(widthOf({ ...edges, boxSizing: 'border-box', width: '114.391px' }, 97)).toBeCloseTo(97.39, 1); // a 15px scrollbar
+        expect(widthOf({ ...edges, boxSizing: 'border-box', width: 'auto' }, 112)).toBe(112); // no layout to read
+    });
+
     it('stands a zero-width space in for a line break or the end of the text', () => {
         const el = textarea('a\n');
         let seen: HTMLElement | null = null;

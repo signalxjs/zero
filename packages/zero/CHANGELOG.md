@@ -12,6 +12,12 @@
 
 ### Fixed
 
+- **`caretAnchor` finds the right line in a textarea that fits its text
+  (#607).** A mention list opened one line too low, at the start of the line,
+  when the textarea was just as wide as its text, as it is with `minRows` and
+  no width of its own. The measurement rounded the width down, so its text
+  wrapped where the textarea's didn't.
+
 - **Layout props work with per-component CSS imports (#597).** With
   `/css/tokens` and `/css/stack` instead of the full stylesheet,
   `<Row gap="md">` had no gap and `<Grid cols={2}>` had one column: the rules
