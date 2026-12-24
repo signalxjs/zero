@@ -23,9 +23,9 @@
  * <form>
  *     <Field.Root validate={(v) => (v === 'admin' ? 'That name is taken.' : null)} validateOn="blur">
  *         <Field.Label>Username</Field.Label>
- *         <Input.Root name="user" required minlength={3}>…</Input.Root>
+ *         <Input.Root name="user" required pattern="[a-z]{3,}">…</Input.Root>
  *         <Field.Error match="valueMissing">Pick a username.</Field.Error>
- *         <Field.Error match="tooShort">At least three characters.</Field.Error>
+ *         <Field.Error match="patternMismatch">Three or more lowercase letters.</Field.Error>
  *         <Field.Error match="custom" />
  *     </Field.Root>
  * </form>

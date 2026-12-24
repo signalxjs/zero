@@ -159,6 +159,31 @@ test('the list opens at the typed @, on its own line (#105)', async ({ page }) =
     expect(list.y).toBeGreaterThan(tall.y);
 });
 
+test('a textarea that just fits its text: the list opens at the @, on its line (#607)', async ({ page }) => {
+    const { popup, textarea } = demo(page);
+    // A fractional width, as `field-sizing: content` gives: the text just fits.
+    for (const prefix of ['Hi ', 'Hi there ', 'me@x.y and ', 'Will it fit, ']) {
+        await textarea.fill('');
+        await textarea.evaluate((el, text) => {
+            const cs = getComputedStyle(el);
+            const ctx = document.createElement('canvas').getContext('2d')!;
+            ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+            // LayoutUnits are 1/64 px: round up to the next one.
+            const fit = Math.ceil(ctx.measureText(text).width * 64 + 1) / 64;
+            el.style.cssText = `box-sizing: content-box; min-width: 0; max-width: none; width: ${fit}px`;
+        }, `${prefix}@a`);
+        await textarea.click();
+        await page.keyboard.type(`${prefix}@a`);
+        await expect(popup).toHaveAttribute('data-state', 'open');
+        const box = await settledBox(textarea, 'the composer');
+        const list = await settledBox(popup, 'the mention list');
+        expect(Math.abs(list.x - await inlineStartAfter(textarea, prefix)), prefix).toBeLessThan(3);
+        const line = await textarea.evaluate((el) => el.clientHeight);
+        expect(list.y, prefix).toBeLessThan(box.y + line + 12);
+        await page.keyboard.press('Escape');
+    }
+});
+
 test('under rtl the list opens from the @ towards the reading direction (#105)', async ({ page }) => {
     const { popup, textarea } = demo(page);
     await textarea.evaluate((el) => { (el as HTMLTextAreaElement).dir = 'rtl'; });

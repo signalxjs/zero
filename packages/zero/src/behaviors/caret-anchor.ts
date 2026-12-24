@@ -52,6 +52,25 @@ export interface CaretPoint {
 }
 
 /**
+ * `clientWidth` with its fraction. The property is a whole number, and a
+ * control that fits its text (`field-sizing: content`) is rarely that wide:
+ * rounded down, the mirror wraps a line the control doesn't (#607). The
+ * computed width carries the fraction; what is left between the two, in
+ * whole pixels, is the scrollbar.
+ */
+function paddingBoxWidth(el: HTMLElement, computed: CSSStyleDeclaration): number {
+    const px = (name: 'width' | 'borderLeftWidth' | 'borderRightWidth' | 'paddingLeft' | 'paddingRight'): number =>
+        parseFloat(computed[name]) || 0;
+    let width = px('width');
+    if (width === 0) return el.clientWidth;
+    if (computed.boxSizing === 'border-box') width -= px('borderLeftWidth') + px('borderRightWidth');
+    else width += px('paddingLeft') + px('paddingRight');
+    // Layout counts in 1/64px, and the computed value is rounded to print it:
+    // one step more, so the rounding never costs the last word.
+    return width - Math.round(width - el.clientWidth) + 1 / 64;
+}
+
+/**
  * Measure where the character at `index` of `el`'s value is laid out. The
  * point is relative to the control's border box and ignores its scroll.
  */
@@ -74,7 +93,7 @@ export function measureCaret(el: HTMLTextAreaElement | HTMLInputElement, index: 
     style.boxSizing = 'border-box';
     // The padding box without a scrollbar: the text wraps where the
     // control's does.
-    style.width = `${el.clientWidth}px`;
+    style.width = `${paddingBoxWidth(el, computed)}px`;
     // A textarea wraps the way its own computed style says (pre-wrap by
     // default); an input never wraps.
     style.whiteSpace = el.tagName === 'TEXTAREA' ? computed.whiteSpace || 'pre-wrap' : 'pre';
