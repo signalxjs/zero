@@ -27,6 +27,7 @@ function escape(target: Element, init: KeyboardEventInit = {}): KeyboardEvent {
 const cleanups: (() => void)[] = [];
 afterEach(() => {
     while (cleanups.length) cleanups.pop()!();
+    vi.restoreAllMocks();
     document.body.innerHTML = '';
 });
 
@@ -107,5 +108,45 @@ describe('createDismissable — Escape', () => {
         expect(outer.dismiss).not.toHaveBeenCalled();
         escape(host.querySelector('#b')!);
         expect(outer.dismiss).toHaveBeenCalledTimes(1);
+    });
+
+    describe('with a modal dialog open', () => {
+        /** happy-dom matches no `:modal`: stand in for the engine. */
+        function modals(...open: Element[]) {
+            const real = document.querySelectorAll.bind(document);
+            vi.spyOn(document, 'querySelectorAll').mockImplementation(((sel: string) =>
+                sel.startsWith('dialog:modal') ? open : real(sel)) as typeof document.querySelectorAll);
+        }
+
+        it('leaves the Escape to a modal beside the surface (#605)', () => {
+            const host = mount('<div id="find"></div><dialog id="m"><button id="b">x</button></dialog>');
+            const find = layer(host.querySelector('#find')!);
+            cleanups.push(find.close);
+            modals(host.querySelector('#m')!);
+            for (const from of [host.querySelector('#b')!, document.body]) {
+                expect(escape(from).defaultPrevented).toBe(false);
+            }
+            expect(find.dismiss).not.toHaveBeenCalled();
+        });
+
+        it('dismisses a surface inside the modal, whatever is open behind it', () => {
+            const host = mount('<div id="find"></div><dialog id="m"><div id="list"><button id="b">x</button></div></dialog>');
+            const list = layer(host.querySelector('#list')!);
+            const find = layer(host.querySelector('#find')!);
+            cleanups.push(list.close, find.close);
+            modals(host.querySelector('#m')!);
+            escape(host.querySelector('#b')!);
+            expect(list.dismiss).toHaveBeenCalledTimes(1);
+            expect(find.dismiss).not.toHaveBeenCalled();
+        });
+
+        it('dismisses a surface in the upper of two modals side by side', () => {
+            const host = mount('<dialog id="under"></dialog><dialog id="m"><div id="list"><button id="b">x</button></div></dialog>');
+            const list = layer(host.querySelector('#list')!);
+            cleanups.push(list.close);
+            modals(host.querySelector('#under')!, host.querySelector('#m')!);
+            escape(host.querySelector('#b')!);
+            expect(list.dismiss).toHaveBeenCalledTimes(1);
+        });
     });
 });

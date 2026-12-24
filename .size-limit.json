@@ -38,7 +38,7 @@
     {
         "name": "@sigx/zero/dialog",
         "path": "packages/zero/dist/components/dialog/index.js",
-        "limit": "7.53 kB",
+        "limit": "7.6 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -120,7 +120,7 @@
     {
         "name": "@sigx/zero/combobox",
         "path": "packages/zero/dist/components/combobox/index.js",
-        "limit": "14.94 kB",
+        "limit": "15.06 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -672,7 +672,7 @@
     {
         "name": "@sigx/zero/drawer",
         "path": "packages/zero/dist/components/drawer/index.js",
-        "limit": "8.56 kB",
+        "limit": "8.61 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",

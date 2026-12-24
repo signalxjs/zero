@@ -15,6 +15,9 @@
  * inline Drawer). The browser closes that inner `popover="auto"` itself;
  * dismissing the outer layer too would take the whole stack down at once.
  *
+ * A layer behind an open modal `<dialog>` is inert and takes no Escape
+ * either (#605): that key is the modal's own close request.
+ *
  * Both dismissals are preventable (#277): `onEscapeKeyDown` and
  * `onInteractOutside` run before the layer dismisses, and a handler that
  * calls `preventDefault()` keeps it open. That is what a component's
@@ -153,6 +156,24 @@ function insideNestedTopLayer(target: EventTarget | null, surface: HTMLElement |
     return !!inner && inner !== surface && !!surface?.contains(inner);
 }
 
+/**
+ * The layer an Escape from `target` belongs to: the topmost one that no open
+ * modal covers. A modal covers what it does not hold; of two modals side by
+ * side only focus says which is on top, so the one holding `target` decides
+ * (the innermost, last in document order, when nested).
+ * A zero dialog that is animating out is `:modal` until its native close (#17)
+ * and covers nothing any more.
+ */
+function escapeLayer(target: EventTarget | null): Layer | undefined {
+    let modals: Element[] = [];
+    try {
+        modals = [...document.querySelectorAll('dialog:modal:not([data-state="closed"])')];
+    } catch { /* an engine without `:modal` */ }
+    if (modals.length === 0) return layerStack[layerStack.length - 1];
+    const top = modals.filter((m) => m.contains(target as Node | null)).pop();
+    return layerStack.filter((l) => (top ? [top] : modals).some((m) => m.contains(l.getElement()))).pop();
+}
+
 export function createDismissable(opts: DismissableOptions): void {
     if (typeof document === 'undefined') return;
 
@@ -190,7 +211,7 @@ export function createDismissable(opts: DismissableOptions): void {
                 if (e.key !== 'Escape') return;
                 // An inner widget already consumed this Escape.
                 if (e.defaultPrevented) return;
-                if (layerStack[layerStack.length - 1] !== layer) return;
+                if (escapeLayer(e.target) !== layer) return;
                 // A nested popup (native popover / modal dialog) inside this
                 // surface closes itself; this layer waits for the next one.
                 if (insideNestedTopLayer(e.target, opts.getElement())) return;
