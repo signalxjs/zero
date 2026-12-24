@@ -27,6 +27,10 @@
 - **A `NavList.Link` with an `href` fits its list (#600).** Without an app-wide
   `box-sizing` reset it was wider by its own padding, in every design system but
   zero-material.
+- **Escape closes the modal on top, not a non-modal dialog behind it (#605).**
+  With a non-modal `Dialog` or an inline `Drawer` open, the first Escape in a
+  modal dialog closed the one behind and left the modal open. The same is true
+  for every layer of `createDismissable`: behind a modal it takes no Escape.
 - **A design system made with `@sigx/create-zero-ds` works in an app without
   `@sigx/zero-kit` (#591).** Its main entry and `/design-system` imported the
   kit, which the generated `package.json` listed only as a dev dependency. The

@@ -216,6 +216,27 @@ test('non-modal: Escape closes via the dismiss-layer fallback and restores focus
     await expect(trigger).toBeFocused();
 });
 
+test('non-modal: with a modal open over it, Escape closes the modal first (#605)', async ({ page }) => {
+    const findBar = findTrigger(page);
+    await findBar.focus();
+    await page.keyboard.press('Enter');
+    const find = await controlledPopup(page, findBar, 'the find bar trigger');
+    await expect(find).toHaveAttribute('data-state', 'open');
+    const trigger = modalTrigger(page);
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+    const popup = await controlledPopup(page, trigger, 'the modal dialog trigger');
+    await expect(popup).toHaveAttribute('data-state', 'open');
+
+    // The find bar is inert behind the modal: this Escape is the modal's.
+    await page.keyboard.press('Escape');
+    await expect(popup).toHaveAttribute('data-state', 'closed');
+    await expect(find).toHaveAttribute('data-state', 'open');
+
+    await page.keyboard.press('Escape');
+    await expect(find).toHaveAttribute('data-state', 'closed');
+});
+
 test('non-modal: Escape in a nested Menu closes only the menu, the next closes the dialog (#261)', async ({ page }, testInfo) => {
     // Linux WebKit headless does not reliably synthesize keyboard input.
     test.skip(testInfo.project.name === 'webkit' && process.platform === 'linux', 'headless WPE keyboard');
