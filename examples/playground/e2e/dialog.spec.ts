@@ -28,7 +28,7 @@
  *   the real backdrop.
  */
 import { test, expect, type Page } from '@playwright/test';
-import { bootPage } from './nav';
+import { bootPage, gotoPage } from './nav';
 import { controlledPopup, settledBox } from './demo';
 
 test.beforeEach(async ({ page }) => {
@@ -233,6 +233,34 @@ test('non-modal: with a modal open over it, Escape closes the modal first (#605)
     await expect(popup).toHaveAttribute('data-state', 'closed');
     await expect(find).toHaveAttribute('data-state', 'open');
 
+    await page.keyboard.press('Escape');
+    await expect(find).toHaveAttribute('data-state', 'closed');
+});
+
+test('non-modal: a modal that is animating out no longer holds the Escape back (#605)', async ({ page }) => {
+    // Where CSS `overlay` is missing (WebKit, Firefox) the native close waits
+    // for the exit, so the closing dialog is still `:modal`. Every engine
+    // takes that path here.
+    await page.addInitScript(() => {
+        const supports = CSS.supports.bind(CSS) as (...args: string[]) => boolean;
+        CSS.supports = ((...args: string[]) => args[0] !== 'overlay' && supports(...args)) as typeof CSS.supports;
+    });
+    await page.reload();
+    await gotoPage(page, 'dialog', 'basic');
+    const findBar = findTrigger(page);
+    await findBar.focus();
+    await page.keyboard.press('Enter');
+    const find = await controlledPopup(page, findBar, 'the find bar trigger');
+    const trigger = modalTrigger(page);
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+    const popup = await controlledPopup(page, trigger, 'the modal dialog trigger');
+    await expect(popup).toHaveAttribute('data-state', 'open');
+    await popup.evaluate((el) => { (el as HTMLElement).style.transition = 'opacity 5s'; });
+
+    await page.keyboard.press('Escape');
+    await expect(popup).toHaveAttribute('data-state', 'closed');
+    expect(await popup.evaluate((el) => el.matches(':modal'))).toBe(true);
     await page.keyboard.press('Escape');
     await expect(find).toHaveAttribute('data-state', 'closed');
 });

@@ -161,11 +161,13 @@ function insideNestedTopLayer(target: EventTarget | null, surface: HTMLElement |
  * modal covers. A modal covers what it does not hold; of two modals side by
  * side only focus says which is on top, so the one holding `target` decides
  * (the innermost, last in document order, when nested).
+ * A zero dialog that is animating out is `:modal` until its native close (#17)
+ * and covers nothing any more.
  */
 function escapeLayer(target: EventTarget | null): Layer | undefined {
     let modals: Element[] = [];
     try {
-        modals = [...document.querySelectorAll('dialog:modal')];
+        modals = [...document.querySelectorAll('dialog:modal:not([data-state="closed"])')];
     } catch { /* an engine without `:modal` */ }
     if (modals.length === 0) return layerStack[layerStack.length - 1];
     const top = modals.filter((m) => m.contains(target as Node | null)).pop();

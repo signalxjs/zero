@@ -115,7 +115,7 @@ describe('createDismissable — Escape', () => {
         function modals(...open: Element[]) {
             const real = document.querySelectorAll.bind(document);
             vi.spyOn(document, 'querySelectorAll').mockImplementation(((sel: string) =>
-                sel === 'dialog:modal' ? open : real(sel)) as typeof document.querySelectorAll);
+                sel.startsWith('dialog:modal') ? open : real(sel)) as typeof document.querySelectorAll);
         }
 
         it('leaves the Escape to a modal beside the surface (#605)', () => {
