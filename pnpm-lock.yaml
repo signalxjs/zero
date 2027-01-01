@@ -76,8 +76,8 @@ importers:
         version: 1.1.0
     devDependencies:
       '@fontsource/inter':
-        specifier: ^5.3.2
-        version: 5.3.2
+        specifier: ^6.0.1
+        version: 6.0.1
       '@sigx/vite':
         specifier: 'catalog:'
         version: 1.1.0(@sigx/server-renderer@1.1.0(sigx@1.1.0))(sigx@1.1.0)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.1))
@@ -173,8 +173,8 @@ importers:
         specifier: ^5.3.1
         version: 5.3.1
       '@fontsource/inter':
-        specifier: ^5.3.2
-        version: 5.3.2
+        specifier: ^6.0.1
+        version: 6.0.1
       '@fontsource/roboto':
         specifier: ^5.3.1
         version: 5.3.1
@@ -615,8 +615,8 @@ packages:
   '@fontsource/ibm-plex-sans@5.3.1':
     resolution: {integrity: sha512-hoPG0UApEs3Ih291ylTaf0nRsX8XJOC6xixDJrjyycEUtsNaEG7u4d2YSljBtxfeMtyBJYITGZXq2ssa1J4nQA==}
 
-  '@fontsource/inter@5.3.2':
-    resolution: {integrity: sha512-I+pXQo1WKffhFiryhbijhnUhoTYAy5WXaAXrRWe7VzMFEKUyQEnSrbNB3IogsYpw1rD0RUNm5SzrV5CCuBMQ7w==}
+  '@fontsource/inter@6.0.1':
+    resolution: {integrity: sha512-OEfXjNhEHDwkhyLHPWjk3ru0vV65JPP8eL5ga9n28bENQk7YPkkSOzcHwOkuFECruvrKhT1j0a7ezGOVhdIGwg==}
 
   '@fontsource/roboto-mono@5.3.1':
     resolution: {integrity: sha512-yjxz2b7hK2UgC+cL2GTslEH5lQwSiG9kjryGvUek1lySCq/3Z04k4CqDeho0CAEo/v9zGDXK7HFZ/F3tt47HsA==}
@@ -906,6 +906,7 @@ packages:
 
   '@sigx/server-renderer@1.1.0':
     resolution: {integrity: sha512-vdTXGu4Z+XmKUPn6MBmZARhFImfWb18MPSKVNBd/r64+70c9cjutSSOHF42p78XNRzzB6TqM+gZcu5XBdnbehA==}
+    deprecated: 'Security fix in 1.1.4, please update: GHSA-92x3-2fj3-52fm'
     peerDependencies:
       sigx: ^1.1.0
 
@@ -1436,6 +1437,7 @@ packages:
   sigx@1.1.0:
     resolution: {integrity: sha512-xe7qWnavAkH1m9E7T0Y1WynYQOFHVrFT0cnyiAzdCMiVuaGlWqvaykEghPAtSNgSo5YYh44CuhZxdwsrbComrg==}
     engines: {node: ^20.19.0 || >=22.12.0}
+    deprecated: 'Security fix in 1.1.4, please update: GHSA-92x3-2fj3-52fm'
 
   size-limit@12.1.0:
     resolution: {integrity: sha512-VnDS2fycANrJFVPQwjaD+h+hkISY7EB3LsPsYWje4lBCjQwwsZLxjwwRwVJKHrcj2ZqyG+DdXykWm9mbZklZrw==}
@@ -1697,7 +1699,7 @@ snapshots:
 
   '@fontsource/ibm-plex-sans@5.3.1': {}
 
-  '@fontsource/inter@5.3.2': {}
+  '@fontsource/inter@6.0.1': {}
 
   '@fontsource/roboto-mono@5.3.1': {}
 
