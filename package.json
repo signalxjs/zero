@@ -34,7 +34,7 @@
         "@size-limit/preset-small-lib": "^12.1.0",
         "@types/node": "^26.6.12",
         "@vitest/coverage-v8": "^4.1.12",
-        "happy-dom": "^20.14.5",
+        "happy-dom": "^21.0.4",
         "oxlint": "^1.100.0",
         "size-limit": "^12.1.0",
         "typescript": "^7.0.2",
