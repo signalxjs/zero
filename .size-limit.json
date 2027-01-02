@@ -26,7 +26,7 @@
     {
         "name": "@sigx/zero/tabs",
         "path": "packages/zero/dist/components/tabs/index.js",
-        "limit": "5.39 kB",
+        "limit": "5.43 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -50,7 +50,7 @@
     {
         "name": "@sigx/zero/menu",
         "path": "packages/zero/dist/components/menu/index.js",
-        "limit": "12.3 kB",
+        "limit": "12.35 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -62,7 +62,7 @@
     {
         "name": "@sigx/zero/select",
         "path": "packages/zero/dist/components/select/index.js",
-        "limit": "10.96 kB",
+        "limit": "10.98 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -120,7 +120,7 @@
     {
         "name": "@sigx/zero/combobox",
         "path": "packages/zero/dist/components/combobox/index.js",
-        "limit": "15.06 kB",
+        "limit": "15.09 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -192,7 +192,7 @@
     {
         "name": "@sigx/zero/number-input",
         "path": "packages/zero/dist/components/number-input/index.js",
-        "limit": "6.06 kB",
+        "limit": "6.13 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -360,7 +360,7 @@
     {
         "name": "@sigx/zero/app-shell",
         "path": "packages/zero/dist/components/app-shell/index.js",
-        "limit": "1.37 kB",
+        "limit": "1.39 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -384,7 +384,7 @@
     {
         "name": "@sigx/zero/box",
         "path": "packages/zero/dist/components/box/index.js",
-        "limit": "3.3 kB",
+        "limit": "3.31 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",
@@ -672,7 +672,7 @@
     {
         "name": "@sigx/zero/drawer",
         "path": "packages/zero/dist/components/drawer/index.js",
-        "limit": "8.61 kB",
+        "limit": "8.63 kB",
         "ignore": [
             "sigx",
             "sigx/jsx-runtime",

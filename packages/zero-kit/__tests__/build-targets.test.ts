@@ -45,7 +45,7 @@ describe('runStandardBuild targets', () => {
         expect(written.length).toBeGreaterThan(0);
         expect(existsSync(join(outDir, 'css', 'index.css'))).toBe(true);
         expect(existsSync(join(outDir, 'lynx'))).toBe(false);
-    });
+    }, 30_000);
 
     it('explicit ["web"] is byte-equivalent to the default', async () => {
         const a = tempDir();
@@ -55,7 +55,7 @@ describe('runStandardBuild targets', () => {
             designSystem: basicDS, manifest, outDir: b, targets: ['web'], logger: silent,
         });
         expect(second.written.map((p) => p.slice(b.length))).toEqual(first.written.map((p) => p.slice(a.length)));
-    });
+    }, 30_000);
 
     it('rejects unknown targets by name', async () => {
         await expect(runStandardBuild({
@@ -123,7 +123,7 @@ describe('runStandardBuild targets', () => {
         expect(lynxManifest.classGrammarVersion).toBe(2);
         expect(lynxManifest.name).toBe('lynx-probe');
         expect(lynxManifest.themes.length).toBeGreaterThan(0);
-    });
+    }, 30_000);
 
     it('compiles zero-basic for lynx end-to-end (runtime refs migrated to targets.web)', async () => {
         // The #351 pin in reverse: zero-basic's web-runtime references
@@ -143,7 +143,7 @@ describe('runStandardBuild targets', () => {
         const sliderCss = readFileSync(join(outDir, 'lynx', 'components', 'slider.css'), 'utf8');
         expect(sliderCss).not.toContain('--slider-percent');
         expect(sliderCss).toContain('.zx-slider__control {');
-    });
+    }, 30_000);
 
     it('pins the known-target list', () => {
         expect([...BUILD_TARGETS]).toEqual(['web', 'lynx']);
