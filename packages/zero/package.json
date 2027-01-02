@@ -375,7 +375,7 @@
         "@sigx/runtime-dom": "catalog:",
         "@sigx/server-renderer": "catalog:",
         "@sigx/vite": "catalog:",
-        "happy-dom": "^20.14.5",
+        "happy-dom": "^21.0.4",
         "sigx": "catalog:",
         "typescript": "^7.0.2",
         "vite": "^8.4.6",
