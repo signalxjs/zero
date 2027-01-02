@@ -378,7 +378,7 @@
         "happy-dom": "^20.14.5",
         "sigx": "catalog:",
         "typescript": "^7.0.2",
-        "vite": "^8.4.5",
+        "vite": "^8.4.6",
         "vitest": "^4.1.12"
     },
     "publishConfig": {
